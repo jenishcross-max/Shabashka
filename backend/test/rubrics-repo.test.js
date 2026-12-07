@@ -13,8 +13,9 @@ const repo = requireSrc('rubricsRepo.js');
 
 let userId;
 test.before(async () => {
-  // Эту колонку добавляет не schema.sql, а db/index.js при старте.
+  // Эти колонки добавляет не schema.sql, а db/index.js при старте.
   await db.query('ALTER TABLE vacancies ADD COLUMN IF NOT EXISTS is_example BOOLEAN NOT NULL DEFAULT false');
+  await db.query('ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_example BOOLEAN NOT NULL DEFAULT false');
   const { rows } = await db.query(
     `INSERT INTO users (name, email, phone, password_hash, email_verified, role)
      VALUES ('Бот', 'repo@test.kg', '+996700004002', 'x', true, 'customer') RETURNING id`
@@ -95,4 +96,62 @@ test('сколько вакансий вышло за сутки — откры�
   );
   assert.equal(n, rows[0].n);
   assert.ok(n > 0);
+});
+
+// Ревью 3 декабря 2026: в подборках рядом с работой стояли сетевой найм и «Ищу
+// работу, 60 000 сом». Поданное на сайте с сайта не снимаем — это решает админ, а
+// в посты подписчикам не берём.
+test('сетевой найм и соискателей в подборки не берём, место занимает следующее', async () => {
+  await db.query("UPDATE vacancies SET status = 'closed'");
+  await db.query("UPDATE orders SET status = 'closed'");
+  const mlm = 'MLM проект, финансовая независимость за полгода, пиши в лс 0700111222';
+  const cook = await vacancy({ title: 'Повар', phone: '+996700000301', hours: 3, salary: 2000 });
+  const waiter = await vacancy({ title: 'Официант', phone: '+996700000302', hours: 2, salary: 1500 });
+  const partner = await vacancy({ title: 'Партнёр', phone: '+996700000303', salary: 4000 });
+  await vacancy({ title: 'Ищу работу', phone: '+996700000304', salary: 3500 });
+  await db.query('UPDATE vacancies SET description = $1, for_students = true WHERE id = $2', [mlm, partner]);
+  await db.query('UPDATE vacancies SET for_students = true');
+
+  const ids = (items) => items.map((v) => v.id);
+  assert.deepEqual(ids(await repo.topSalary({ limit: 2 })), [cook, waiter]);
+  assert.deepEqual(ids(await repo.dailyPay({ limit: 2 })), [cook, waiter]);
+  assert.deepEqual(ids(await repo.forStudents({ limit: 2 })), [waiter, cook]);
+  assert.deepEqual(ids(await repo.byCategories(['Общепит'], { limit: 2 })), [waiter, cook]);
+  assert.deepEqual(ids(await repo.freshVacancies({ limit: 2 })).sort(), [cook, waiter].sort());
+
+  // Схема может сидеть и в условиях.
+  await db.query("UPDATE vacancies SET conditions = $1 WHERE id = $2", [mlm, waiter]);
+  assert.deepEqual(ids(await repo.topSalary({ limit: 2 })), [cook]);
+
+  // За рекламу заплачено: сетевой маркетинг за деньги выкладывать можно.
+  await db.query(
+    "INSERT INTO imported_listings (source, parsed, status, vacancy_id, is_ad) VALUES ('bot', '{}', 'published', $1, true)",
+    [partner]
+  );
+  assert.deepEqual(ids(await repo.topSalary({ limit: 2 })), [partner, cook]);
+
+  const order = async (title, phone) =>
+    (
+      await db.query(
+        `INSERT INTO orders (user_id, title, description, category, city, budget, whatsapp_phone)
+         VALUES ($1, $2, 'Описание', 'Другое', 'Бишкек', 1000, $3) RETURNING id`,
+        [userId, title, phone]
+      )
+    ).rows[0].id;
+  const fence = await order('Покрасить забор', '+996700000401');
+  await order('Ищу работу', '+996700000402');
+  assert.deepEqual(ids(await repo.freshOrders({ limit: 1 })), [fence]);
+});
+
+// Повтор заказа из чата теперь поднимает старую карточку (см. imports.js): в
+// подборку она должна попасть как свежая, иначе постов станет меньше.
+test('поднятый сегодня заказ — свежий', async () => {
+  await db.query("UPDATE orders SET status = 'closed'");
+  const { rows } = await db.query(
+    `INSERT INTO orders (user_id, title, description, category, city, whatsapp_phone, created_at, bumped_at)
+     VALUES ($1, 'Грузчики', 'Описание', 'Другое', 'Бишкек', '+996700000501', NOW() - INTERVAL '5 days', NOW() - INTERVAL '1 hour')
+     RETURNING id`,
+    [userId]
+  );
+  assert.deepEqual((await repo.freshOrders()).map((o) => o.id), [rows[0].id]);
 });

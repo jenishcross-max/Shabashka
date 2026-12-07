@@ -190,3 +190,31 @@ test('пробный ролик: пометка уходит в Instagram и в�
     trialRejected = false;
   }
 });
+
+// Ревью 3 декабря 2026: пробный ролик не виден в профиле, а рекламодатель свой
+// ролик ищет именно там. Рубрика — лицо профиля, её тоже выпускаем обычной.
+test('реклама и рубрика пробными не выходят', async () => {
+  done.length = 0;
+  reels.length = 0;
+  room.reels = 5;
+  room.hard = 10;
+  trialOn = true;
+  try {
+    const [parsed, type, link, ctx] = job('Бариста в кофейню', 11);
+    await social.shareListing(parsed, type, link, ctx, { priority: true });
+    await settle();
+    await settle();
+    assert.deepEqual(reels, [{ trial: false }], 'реклама');
+    reels.length = 0;
+    await social.shareRubric({
+      text: 'Топ дня',
+      items: [{ parsed, listingType: 'vacancy' }],
+      collection: 'Топ-5 по зарплате',
+      cta: 'все вакансии на сайте',
+    });
+    await settle();
+    assert.deepEqual(reels, [{ trial: false }], 'рубрика');
+  } finally {
+    trialOn = false;
+  }
+});

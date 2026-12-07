@@ -15,16 +15,16 @@ import { BOT_UA_RE } from '../lib/bots.js';
 export default async (request, context) => {
   const url = new URL(request.url);
   const landing = landingBySlug(url.pathname.replace(/^\/rabota\//, '').replace(/\/$/, ''));
-  if (!landing) return context.next();
-
   const response = await context.next();
+  // Такой страницы нет: SPA нарисует «Не найдено», а поисковику — честный 404.
+  if (!landing) return new Response(response.body, { status: 404, headers: response.headers });
   if (!(response.headers.get('content-type') || '').includes('text/html')) return response;
 
   const isBot = BOT_UA_RE.test(request.headers.get('user-agent') || '');
   const items = isBot ? await listItems(landing) : [];
-  // Страница работодателя, где сейчас пусто, — роботу noindex: пустая «Вакансии
-  // в Глобусе» обещала бы то, чего нет. Бэкенд не ответил (null) — не прячем.
-  const noindex = isBot && landing.hideEmpty && items?.length === 0;
+  // Страница, где сейчас пусто, — роботу noindex: «Работа в Таласе» без единого
+  // объявления обещала бы то, чего нет. Бэкенд не ответил (null) — не прячем.
+  const noindex = isBot && items?.length === 0;
   const html = landingHtml(await response.text(), {
     landing,
     url: `${url.origin}${url.pathname}`,

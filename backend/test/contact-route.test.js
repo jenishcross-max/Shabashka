@@ -85,3 +85,16 @@ test('сигнал с сайта: WhatsApp и звонок по источник
   assert.equal((await send(JSON.stringify({ how: 'sms', from: 'x' }))).status, 204);
   assert.deepEqual(bumps, ['contact.wa.threads', 'contact.tel.direct', 'contact.tel.bot']);
 });
+
+// До 6 декабря 2026 у заказа не было ни «Позвонить», ни счётчика: сколько людей
+// откликнулось на подработку, не знал никто.
+test('заказ: отклик считается так же, как у вакансии', async () => {
+  bumps.length = 0;
+  const res = await fetch(`${base}/order/7`, {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify({ how: 'tel', from: 'threads' }),
+  });
+  assert.equal(res.status, 204);
+  assert.deepEqual(bumps, ['contact.tel.threads']);
+});

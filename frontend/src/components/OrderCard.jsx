@@ -1,4 +1,5 @@
 import { relativeDate } from '../formatDate';
+import { formatBudget, JUNK_BELOW } from '../salary';
 import ListingCard from './ListingCard';
 
 export default function OrderCard({ order }) {
@@ -11,8 +12,8 @@ export default function OrderCard({ order }) {
       favorite={{ type: 'order', id: order.id }}
       title={order.title}
       description={order.description}
-      price={order.budget ? `${order.budget.toLocaleString('ru-RU')} сом` : 'По договорённости'}
-      priceMuted={!order.budget}
+      price={formatBudget(order.budget)}
+      priceMuted={!(order.budget >= JUNK_BELOW)}
       flags={{
         online: order.work_format === 'online',
         students: !!order.for_students,

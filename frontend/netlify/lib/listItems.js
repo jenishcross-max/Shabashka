@@ -2,7 +2,7 @@
 // edge-functions/landing-meta.js и section-meta.js): за ними ходим в API на
 // Render. Бэкенд не ответил за 4 секунды — null, и робот получает страницу без
 // списка, а не ошибку. null, а не [] — чтобы «пусто» отличить от «не знаем»
-// (landing.hideEmpty: пустую страницу прячем, а не ответивший бэкенд — нет).
+// (пустую страницу прячем от поиска, а не ответивший бэкенд — нет).
 import { BACKEND_ORIGIN } from './bots.js';
 
 const LIST_TIMEOUT_MS = 4000;
@@ -26,5 +26,6 @@ export async function listItems(page) {
     fetchList(page.kind, page.params, 24),
     page.orders ? fetchList('orders', page.params, 12) : [],
   ]);
-  return main && [...main, ...(orders || [])];
+  if (!main || (!main.length && !orders)) return null;
+  return [...main, ...(orders || [])];
 }

@@ -7,7 +7,7 @@ const crypto = require('crypto');
 
 const card = require('./card');
 const music = require('./music');
-const { money } = require('../money');
+const { payText } = require('../salaryUnit');
 const students = require('../students');
 
 // Бинарник ffmpeg приходит npm-пакетом под текущую платформу — на Render его
@@ -213,13 +213,13 @@ function hashtagsFor(items) {
 // кликабельной не делает ни в подписи, ни в комментариях, её набирают руками —
 // а без адреса из ленты не найти именно это объявление среди трёх.
 function captionBlock({ parsed, listingType, siteLink }, index, total) {
-  const isVacancy = listingType === 'vacancy';
   const number = total > 1 ? `${index + 1}. ` : '';
   const lines = [`${number}${label(listingType, parsed)}: ${parsed.title || ''}`.trim()];
 
   const meta = metaLine(parsed, listingType);
   if (meta) lines.push(meta);
-  if (parsed.budget) lines.push(`💰 ${money(parsed.budget)} сом${isVacancy ? ' (от)' : ''}`);
+  const pay = payText(listingType, parsed.budget);
+  if (pay) lines.push(`💰 ${pay}`);
   // Телефон в подписи обязателен, если он есть: ссылки в Instagram не работают,
   // и без номера откликнуться прямо из ленты нечем.
   if (parsed.phone) lines.push(`📞 ${parsed.phone}`);
@@ -303,13 +303,13 @@ const THREADS_LIMIT = 500;
 // threads.js); решётки в тексте, кроме первой, оставались просто словами и
 // занимали место у описания.
 function threadsText(parsed, listingType, siteLink, { ad = false, follow = '', more = '' } = {}) {
-  const isVacancy = listingType === 'vacancy';
   const head = [`${label(listingType, parsed)}: ${parsed.title || ''}`.trim()];
   if (ad && adLine()) head.unshift(adLine());
 
   const meta = metaLine(parsed, listingType);
   if (meta) head.push(meta);
-  if (parsed.budget) head.push(`💰 ${money(parsed.budget)} сом${isVacancy ? ' (от)' : ''}`);
+  const pay = payText(listingType, parsed.budget);
+  if (pay) head.push(`💰 ${pay}`);
   if (parsed.phone) head.push(`📞 ${parsed.phone}`);
 
   // Хвост собираем раньше описания: ссылка обязательна, а описание ужимается

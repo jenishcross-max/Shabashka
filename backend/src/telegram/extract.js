@@ -2,6 +2,7 @@ const categoriesRepo = require('../categoriesRepo');
 const KNOWN_CITIES = require('../cities');
 const { abroadWork } = require('../abroad');
 const spam = require('../spam');
+const { isSeekerListing } = require('../seekers');
 const { forStudents, refused, invites } = require('../students');
 const { normalizePhone, hasPhone, phoneFrom, phonesIn } = require('../phone');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
@@ -109,7 +110,7 @@ const GROQ = {
 // модель клала официантов и грузчиков в «Другое»: список категорий писался под
 // услуги. Строка — только когда эти категории есть в списке.
 const PROFESSION_HINT =
-  '- У вакансии и заказа на работника категория — по профессии: официант, повар, посудомойщица → «Общепит»; продавец, кассир, торговый агент → «Продажи»; швея → «Швейный цех»; мойщик, вулканизация, заправка → «Автомойка, СТО и АЗС»; водитель, курьер → «Водители и курьеры»; грузчик, упаковщица → «Склад и грузчики»; разнорабочий, подсобник, сварщик → «Стройка и разнорабочие»; охранник → «Охрана»; администратор, оператор → «Офис».';
+  '- У вакансии и заказа на работника категория — по профессии: официант, повар, посудомойщица → «Общепит»; продавец, кассир, торговый агент → «Продажи»; швея → «Швейный цех»; мойщик, вулканизация, заправка → «Автомойка, СТО и АЗС»; водитель, курьер → «Водители и курьеры»; грузчик, упаковщица → «Склад и грузчики»; разнорабочий, подсобник, сварщик → «Стройка и разнорабочие»; охранник → «Охрана»; бухгалтер, секретарь, оператор колл-центра → «Офис».';
 
 function buildSystem(categories) {
   return [
@@ -169,7 +170,8 @@ function normalize(raw, { foreign = false } = {}) {
   const listingType = clean(raw.listing_type);
 
   const listing = {
-    is_listing: Boolean(raw.is_listing),
+    // Слабая модель лесенки пишет и строкой — «false».
+    is_listing: raw.is_listing === true || /^true$/i.test(clean(raw.is_listing)),
     listing_type: LISTING_TYPES.includes(listingType) ? listingType : 'order',
     title: clean(raw.title).slice(0, 120),
     description: clean(raw.description),
@@ -981,10 +983,17 @@ const TEXT_STEPS = [2000, 1200, 800];
 // них говорит прямо. Смотрим каждое объявление отдельно, а не всё сообщение:
 // в пачке из пяти один сетевой не должен утянуть за собой четыре настоящих.
 // forbidden — запрещено и за деньги: такую рекламу «как есть» тоже не выкладываем.
-function screen(listing, { ad = false } = {}) {
+//
+// Соискателя («Жумуш керек») модель нередко называет вакансией — такому место в
+// «Объявлениях», в виде «Ищу работу» (см. seekers.js). seekers: false — реклама: за
+// неё заплачено, и тип остаётся какой есть.
+function screen(listing, { ad = false, seekers = true } = {}) {
   if (!listing.is_listing) return listing;
   const found = spam.check([listing.title, listing.description].join('\n'), { ad });
-  if (!found) return listing;
+  if (!found) {
+    if (!seekers || listing.listing_type === 'board' || !isSeekerListing(listing)) return listing;
+    return { ...listing, listing_type: 'board', ad_kind: 'job_search', ad_category: 'other', for_students: false };
+  }
   console.log(`[extract] отсеял по словам: ${spam.describe(found)}`);
   return { ...listing, is_listing: false, note: spam.describe(found), spam: found.kind, forbidden: found.kind === 'drop' };
 }
@@ -1025,7 +1034,9 @@ async function fromText(text, { ad = false, background = false, trusted = false 
   for (const maxTokens of TEXT_STEPS) {
     try {
       const listings = await ask(task, ad ? AD_SUFFIX : undefined, { maxTokens, kind, foreign: ad });
-      return studentsAsSaid(shareSolePhone(listings, text, { foreign: ad }), text).map((l) => screen(l, { ad: ad || trusted }));
+      return studentsAsSaid(shareSolePhone(listings, text, { foreign: ad }), text).map((l) =>
+        screen(l, { ad: ad || trusted, seekers: !ad })
+      );
     } catch (err) {
       // Подвинуться можно только местом, зарезервированным под ответ.
       // Остальные отказы на второй попытке повторятся один в один.

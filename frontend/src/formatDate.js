@@ -1,3 +1,5 @@
+import { plural } from './plural.js';
+
 export function relativeDate(isoString) {
   // Postgres timestamptz сериализуется в валидный ISO ("...T...Z") — парсим как есть.
   const date = new Date(isoString);
@@ -6,6 +8,6 @@ export function relativeDate(isoString) {
 
   if (diffDays <= 0) return 'сегодня';
   if (diffDays === 1) return 'вчера';
-  if (diffDays < 7) return `${diffDays} дня назад`;
+  if (diffDays < 7) return `${diffDays} ${plural(diffDays, 'день', 'дня', 'дней')} назад`;
   return date.toLocaleDateString('ru-RU');
 }

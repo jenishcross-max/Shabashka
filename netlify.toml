@@ -58,8 +58,132 @@
   to = "https://shabashka-zvkc.onrender.com/api/go/whatsapp/:from"
   status = 302
 
-# SPA-роутинг: любой путь отдаём index.html, React Router разбирается сам.
+# SPA-роутинг: страницы сайта отдаём index.html, дальше разбирается React Router.
+# Новая страница в App.jsx — новое правило здесь: без него она откроется, но с
+# кодом 404 (за этим следит frontend/test/netlify-routes.test.js).
+[[redirects]]
+  from = "/orders"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/orders/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/vacancies"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/vacancies/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/tasks"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/tasks/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/ads"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/ads/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/rabota/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/messages"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/messages/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/board"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/login"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/register"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/favorites"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/terms"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/privacy"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/verify-email"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/my-orders"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/my-vacancies"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/my-tasks"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/my-ads"
+  to = "/index.html"
+  status = 200
+
+# Остальное — та же SPA («Не найдено»), но с честным 404: на 200 поисковик
+# принимал любой мусорный адрес за настоящую страницу.
 [[redirects]]
   from = "/*"
   to = "/index.html"
-  status = 200
+  status = 404

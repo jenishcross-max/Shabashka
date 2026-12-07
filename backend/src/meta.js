@@ -4,7 +4,6 @@ const asyncHandler = require('./asyncHandler');
 const { ORDER_FIELDS, VACANCY_FIELDS } = require('./sqlFields');
 const EMPLOYMENT_TYPES = require('./employmentTypes');
 const EXPERIENCE_LEVELS = require('./experienceLevels');
-const { money } = require('./money');
 const landings = require('./landings');
 const { BOT_UA_RE } = require('./bots');
 const { VACANCY_DAYS } = require('./staleListings');
@@ -63,12 +62,7 @@ const posted = (date) =>
   new Date(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bishkek' });
 
 // Как на карточке вакансии на сайте (formatSalary во фронтенде).
-function salary(min, max) {
-  if (!min && !max) return 'По договорённости';
-  if (min && max) return `${money(min)}–${money(max)} сом`;
-  if (min) return `от ${money(min)} сом`;
-  return `до ${money(max)} сом`;
-}
+const salary = (min, max) => salaryUnit.payText('vacancy', min, max) || 'По договорённости';
 
 // schema.org JobPosting ждёт свои значения employmentType — как в VacancyDetail.
 const SCHEMA_EMPLOYMENT_TYPE = {
@@ -281,7 +275,7 @@ listingPage({
   fields: ORDER_FIELDS,
   moreHeading: 'Ещё заказы',
   describe: (order) => {
-    const budget = order.budget ? `${money(order.budget)} сом` : '';
+    const budget = salaryUnit.payText('order', order.budget);
     return {
       description: `${order.category} · ${order.city}${budget ? ` · ${budget}` : ''} — ${order.description}`,
       facts: [order.category, order.city, place(order), budget || 'Цена договорная', `опубликовано ${posted(order.created_at)}`],
@@ -317,7 +311,8 @@ listingPage({
       ],
       // Закрытой вакансии разметка вредна: Google показал бы её в блоке
       // вакансий как открытую.
-      jsonLd: closed ? null : jobPosting(vacancy),
+      // Примеру — тоже: такой вакансии нет.
+      jsonLd: closed || vacancy.is_example ? null : jobPosting(vacancy),
     };
   },
 });

@@ -15,11 +15,11 @@ function entrySource() {
   }
 }
 
-// how — 'wa' или 'tel'. sendBeacon доходит, даже когда страница уже уходит в
+// kind — 'vacancy' или 'order', how — 'wa' или 'tel'. sendBeacon доходит, даже когда страница уже уходит в
 // WhatsApp; нет его — отклик просто не посчитается, кнопка работает всё равно.
-export function trackContact(vacancyId, how) {
+export function trackContact(kind, id, how) {
   try {
-    navigator.sendBeacon?.(`${API_BASE}/contact/vacancy/${vacancyId}`, JSON.stringify({ how, from: entrySource() }));
+    navigator.sendBeacon?.(`${API_BASE}/contact/${kind}/${id}`, JSON.stringify({ how, from: entrySource() }));
   } catch {
     // счётчик не должен мешать отклику
   }

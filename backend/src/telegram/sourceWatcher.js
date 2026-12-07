@@ -30,6 +30,7 @@ const bot = require('./bot');
 const feedStats = require('./feedStats');
 const blocklist = require('./blocklist');
 const rejected = require('./rejected');
+const groupInbox = require('./groupInbox');
 const adGroups = require('./adGroups');
 const spam = require('../spam');
 const { ADMIN_IDS } = require('./notify');
@@ -136,9 +137,9 @@ function repeated(text, now = Date.now()) {
   return false;
 }
 
-// Разбор не удался (лимит модели, пост устарел в очереди) — текст забываем:
-// автор повторит его вечером, когда лимит отпустит, и повтор должен дойти до
-// модели, а не отсеяться как уже виденный.
+// Разбор не удался (сбой модели, пост устарел в очереди) — текст забываем: автор
+// повторит его вечером, и повтор должен дойти до модели, а не отсеяться как уже
+// виденный. Пост, который ждёт, пока отпустит лимит (см. hold), не забываем.
 function forget(text) {
   seenTexts.delete(textKey(text));
 }
@@ -155,11 +156,14 @@ function soleNumber(text) {
 // Render, а в чате в это время было пусто — и «в группах ничего не пишут» ничем
 // не отличалось от «мы стоим до утра». Говорим один раз в сутки: повторять на
 // каждом посте незачем, их за остаток дня наберутся десятки.
+// Короткий лимит — минутный или на исходе суточный — проходит сам, о нём молчим.
+const LIMIT_NOTE_MS = 10 * 60 * 1000;
 let limitNotedOn = null;
 
 async function noteLimit(err) {
   const day = new Date().toISOString().slice(0, 10);
   if (!err.rateLimited || limitNotedOn === day) return;
+  if (err.retryAt && err.retryAt - Date.now() < LIMIT_NOTE_MS) return;
   limitNotedOn = day;
   // По Бишкеку, а не по UTC, в котором живёт Render: иначе бот обещает
   // освобождение вчерашним вечером, когда на часах у админа час ночи.
@@ -172,7 +176,9 @@ async function noteLimit(err) {
       [
         '🧠 Суточная норма разбора выбрана на всех моделях, кроме резервной, — объявления из групп пока не публикуются.',
         'Резервная модель бережётся под рекламу: /ad по-прежнему разбирается.',
-        until ? `Освободится к ${until}.` : 'Когда отпустит, Groq не сказал.',
+        until
+          ? `Посты из групп не потеряны: ждут и выйдут сами. Норма начнёт освобождаться к ${until}.`
+          : 'Когда отпустит, Groq не сказал.',
         'Проверить расход: /stats',
       ].join('\n')
     )
@@ -252,6 +258,11 @@ async function handleMessage(message) {
     return;
   }
 
+  // После простоя сюда приходит всё, что написали за это время (см. startPoint), —
+  // старое отбрасываем сразу. Дата у Telegram в секундах; если её нет, считаем свежим.
+  const postedAt = Number(message.date || 0) * 1000 || Date.now();
+  if (expired(message.id, postedAt)) return;
+
   // Номер уже попадался на мусоре (см. blocklist.js) — дальше не смотрим.
   const blocked = await blocklist.blockedIn(text).catch(() => null);
   if (blocked) {
@@ -281,21 +292,62 @@ async function handleMessage(message) {
     return;
   }
 
-  // В общую очередь разбора (backend/src/telegram/queue.js) — она же держит
-  // темп для объявлений из личных сообщений и не даёт улететь в лимит Groq,
-  // если из канала и от админа прилетело одновременно. Фоном: то, что админ
-  // прислал руками, должно обгонять поток из чужих групп.
+  // В базу — чтобы пост пережил перезапуск, пока ждёт (см. groupInbox.js). Не
+  // записалось — разбираем и так.
+  const inboxId = await groupInbox.add({ text, postedAt }).catch((err) => {
+    console.error('[источник] пост не записан в базу:', err.message);
+    return null;
+  });
+  enqueue({ id: message.id, text, postedAt, inboxId, message });
+}
+
+// Пост пролежал дольше MAX_AGE_MS — публиковать его уже незачем.
+function expired(id, postedAt) {
+  const ageMs = Date.now() - postedAt;
+  if (ageMs <= MAX_AGE_MS) return false;
+  console.log(`[источник] сообщение ${id} пролежало ${Math.round(ageMs / 3600000)} ч — уже неактуально, не разбираю`);
+  feedStats.bump('grp.stale');
+  return true;
+}
+
+// Забрать пост из базы: false — его уже взял другой экземпляр (см. claim).
+const take = (post) => (post.inboxId ? groupInbox.claim(post.inboxId).catch(() => true) : Promise.resolve(true));
+
+// Упёрлись в норму модели — пост не выбрасываем, а ждём названного срока и
+// возвращаем в очередь. До 6 декабря 2026 он пропадал, и за день терялась часть
+// потока. Таймер один на всех: срок у лимита общий, а кому он снова не дастся,
+// встанет ждать опять — пока пост не протухнет (MAX_AGE_MS).
+const WAIT_MARGIN_MS = 15 * 1000;
+const waiting = [];
+let wakeTimer = null;
+let wakeAt = 0;
+
+function hold(post, retryAt) {
+  waiting.push(post);
+  const now = Date.now();
+  const at = Math.max(retryAt, now) + WAIT_MARGIN_MS;
+  if (wakeTimer && wakeAt <= at) return;
+  clearTimeout(wakeTimer);
+  wakeAt = at;
+  wakeTimer = setTimeout(() => {
+    wakeTimer = null;
+    console.log(`[источник] возвращаю в очередь отложенные посты: ${waiting.length}`);
+    for (const ready of waiting.splice(0)) enqueue(ready);
+  }, at - now);
+}
+
+// В общую очередь разбора (backend/src/telegram/queue.js) — она же держит темп
+// для объявлений из личных сообщений и не даёт улететь в лимит Groq, если из
+// канала и от админа прилетело одновременно. Фоном: то, что админ прислал руками,
+// должно обгонять поток из чужих групп.
+// message — само сообщение Telegram; у поста, поднятого после перезапуска, его нет.
+function enqueue(post) {
+  const { id, text, postedAt, message } = post;
   queue.add(async () => {
     try {
-      // Пока пост стоял в очереди, перед ним разбирались другие — мог и
-      // устареть. Дата у Telegram в секундах; если её нет, считаем свежим.
-      const postedAt = Number(message.date || 0) * 1000;
-      const ageMs = postedAt ? Date.now() - postedAt : 0;
-      if (ageMs > MAX_AGE_MS) {
-        console.log(
-          `[источник] сообщение ${message.id} пролежало ${Math.round(ageMs / 3600000)} ч — уже неактуально, не разбираю`
-        );
-        feedStats.bump('grp.stale');
+      // Пока пост стоял в очереди, перед ним разбирались другие — мог и устареть.
+      if (expired(id, postedAt)) {
+        await take(post);
         forget(text);
         return;
       }
@@ -303,6 +355,10 @@ async function handleMessage(message) {
       // background — посты из чужих групп. Последнюю, резервную модель лесенки
       // они не трогают: она отложена под рекламу (см. modelsFor в extract.js).
       const listings = await extract.fromText(text, { background: true });
+      if (!(await take(post))) {
+        console.log(`[источник] сообщение ${id} уже взял другой экземпляр — пропускаю`);
+        return;
+      }
 
       console.log(
         `[источник] Groq разобрал: ${listings
@@ -340,36 +396,56 @@ async function handleMessage(message) {
       await bot.ingestFromSource(REPORT_CHAT_ID, filtered, {
         source: 'channel',
         rawText: text || null,
-        author: await authorOf(message),
+        author: message ? await authorOf(message) : null,
       });
     } catch (err) {
       console.error('Автоимпорт из канала:', err.message);
-      forget(text);
+      if (err.rateLimited && err.retryAt) {
+        hold(post, err.retryAt);
+      } else {
+        await take(post);
+        forget(text);
+      }
       await noteLimit(err);
       await noteFailure(err);
     }
   }, { background: true });
 }
 
+// Поднять посты, которые ждали разбора, когда сервис перезапустился.
+async function restore() {
+  const rows = await groupInbox.restorable(MAX_AGE_MS);
+  for (const { id, text, postedAt } of rows) {
+    repeated(text); // тот же текст из группы второй раз не разбираем
+    enqueue({ id: `из базы #${id}`, text, postedAt, inboxId: id, message: null });
+  }
+  if (rows.length) console.log(`[источник] после перезапуска дочитываю постов: ${rows.length}`);
+  return rows.length;
+}
+
 // Что уже видели: ключ — источник как он записан в SOURCE_CHANNEL, значение —
-// id последнего разобранного сообщения. Живёт в памяти: после перезапуска
-// отсчёт начинается заново от самого свежего поста, и старое не переезжает на
-// сайт повторно — при рестарте на Render это как раз то, что нужно.
+// id последнего прочитанного сообщения. Хранится и в базе: Render ночью спит и
+// перезапускается, а отсчёт от самого свежего поста терял всё, что написали за
+// это время (ревью 3 декабря 2026). Старьё при этом на сайт не едет — см. expired.
 const lastSeen = new Map();
+const cursorKey = (source) => `src:last:${source}`;
+
+// Откуда читать. Без точки отсчёта опрашивать нельзя: с reverse и пустым minId
+// Telegram отдаст начало истории группы, и всё это уедет на сайт как «новое».
+// Первый запуск — от самого свежего поста; место из базы новее группы (её завели
+// заново) — тоже.
+async function startPoint(client, source) {
+  const [latest] = await client.getMessages(source, { limit: 1 });
+  if (!latest) return;
+  const saved = Number(await feedStats.getSetting(cursorKey(source)).catch(() => null)) || latest.id;
+  lastSeen.set(source, Math.min(saved, latest.id));
+  console.log(`[источник] ${source}: читаю с сообщения ${lastSeen.get(source)} (последнее ${latest.id})`);
+}
 
 async function pollSource(client, source) {
   const since = lastSeen.get(source);
-  // Без точки отсчёта опрашивать нельзя: с reverse и пустым minId Telegram
-  // отдаст начало истории группы, и всё это уедет на сайт как «новое».
-  // Пробуем взять точку заново — источник мог быть недоступен на старте.
-  if (!since) {
-    const [latest] = await client.getMessages(source, { limit: 1 });
-    if (latest) {
-      lastSeen.set(source, latest.id);
-      console.log(`[источник] ${source}: точка отсчёта восстановлена на ${latest.id}`);
-    }
-    return;
-  }
+  // Источник мог быть недоступен на старте — пробуем взять точку заново.
+  if (!since) return startPoint(client, source);
 
   // minId с reverse работает как offsetId и не включает само сообщение, так
   // что своё же последнее второй раз не придёт. reverse — чтобы разбирать в
@@ -387,6 +463,9 @@ async function pollSource(client, source) {
     lastSeen.set(source, Math.max(lastSeen.get(source) || 0, message.id));
     await handleMessage(message);
   }
+  await feedStats
+    .setSetting(cursorKey(source), lastSeen.get(source))
+    .catch((err) => console.error(`[источник] ${source}: не записал, докуда прочитал:`, err.message));
 }
 
 let client = null;
@@ -410,18 +489,12 @@ async function start() {
   });
   await client.connect();
 
-  // Точка отсчёта — самый свежий пост на момент запуска. Без неё первый же
-  // опрос вытащил бы всю доступную историю группы и попытался опубликовать её
-  // целиком.
   for (const source of SOURCES) {
-    try {
-      const [latest] = await client.getMessages(source, { limit: 1 });
-      if (latest) lastSeen.set(source, latest.id);
-      console.log(`[источник] ${source}: старт с сообщения ${latest ? latest.id : '—'}`);
-    } catch (err) {
-      console.error(`[источник] не смог открыть "${source}": ${err.message}`);
-    }
+    await startPoint(client, source).catch((err) =>
+      console.error(`[источник] не смог открыть "${source}": ${err.message}`)
+    );
   }
+  await restore().catch((err) => console.error('[источник] отложенные посты не прочитать:', err.message));
 
   // Тем же аккаунтом (или отдельным, см. TELEGRAM_AD_SESSION_STRING) реклама
   // уходит в эти группы. Своим ходом: опрос не должен ждать, пока он поднимется.
@@ -448,4 +521,4 @@ async function start() {
   );
 }
 
-module.exports = { start, isConfigured, handleMessage, repeated };
+module.exports = { start, isConfigured, handleMessage, pollSource, restore, repeated };

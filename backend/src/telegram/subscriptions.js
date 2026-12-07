@@ -13,6 +13,7 @@
 const db = require('../db');
 const landings = require('../landings');
 const { money } = require('../money');
+const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { esc } = require('./api');
 const feedStats = require('./feedStats');
@@ -276,7 +277,8 @@ const linkTo = (url, pretty) => `<a href="${esc(tag(url, 'bot'))}">${esc(pretty(
 // netlify.toml): номера в подборке нет, а без кнопки человек шёл на сайт искать
 // её там. Нет номера — нет и кнопки: писать некуда, карточка по ссылке рядом.
 function vacancyLine(v, { siteUrl, pretty }) {
-  const pay = v.salary_min ? `, от ${money(v.salary_min)} сом` : '';
+  const sum = payText('vacancy', v.salary_min);
+  const pay = sum ? `, ${sum}` : '';
   const phone = String(v.whatsapp_phone || '').replace(/\D/g, '');
   const write = phone ? ` · <a href="${esc(`${siteUrl}/c/${v.id}/digest`)}">💬 Написать</a>` : '';
   return `• ${esc(v.title)} — ${esc(v.city)}${pay}\n${linkTo(`${siteUrl}/vacancies/${v.id}`, pretty)}${write}`;

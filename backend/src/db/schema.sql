@@ -235,6 +235,14 @@ CREATE TABLE IF NOT EXISTS deferred_parses (
 
 CREATE INDEX IF NOT EXISTS idx_deferred_retry ON deferred_parses(retry_at);
 
+-- Посты из групп, которые ждут разбора (см. telegram/groupInbox.js): строка живёт,
+-- пока пост не разобрали, и переживает перезапуск Render.
+CREATE TABLE IF NOT EXISTS group_inbox (
+  id         SERIAL PRIMARY KEY,
+  text       TEXT NOT NULL,
+  posted_at  TIMESTAMPTZ NOT NULL -- когда написали в группе: старое не дочитываем
+);
+
 -- Настройки, которые приложение меняет само. Сейчас это продлённые токены Meta:
 -- переменную окружения на Render изнутри не поменять, а токен живёт шестьдесят
 -- дней и продлевается раз в неделю (см. social/tokens.js).

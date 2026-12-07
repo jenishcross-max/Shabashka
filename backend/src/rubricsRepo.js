@@ -1,8 +1,22 @@
 const db = require('./db');
+const spam = require('./spam');
+const { isSeekerListing } = require('./seekers');
 
 // Выборки для рубрик (см. telegram/rubrics.js): утренний топ по зарплате,
 // дневная подработка, подборка для студентов и воскресная сводка зарплат. Всё —
 // из уже опубликованного на сайте; примеры (is_example) не берём.
+//
+// Сетевой найм и «Ищу работу», поданные на сайте, с сайта не снимаем (решает админ,
+// см. spam.forbidden), но и в посты подписчикам не берём: до 6 декабря 2026 они
+// стояли в подборках рядом с работой. Проверяем уже выбранное, поэтому из базы
+// берём с запасом.
+const SPARE = 4;
+const decent = (row) =>
+  !isSeekerListing(row) &&
+  // За рекламу заплачено: сетевой маркетинг в ней можно (см. spam.check).
+  !spam.check([row.title, row.description, row.requirements, row.conditions].filter(Boolean).join('\n'), {
+    ad: row.is_ad,
+  });
 
 // Зарплату выше считаем ошибкой разбора: «300000» вместо «30000» первым номером
 // топа — враньё на всю ленту.
@@ -48,7 +62,8 @@ const order = (row) => ({
 // объявления слиплись бы в одно.
 const WHO = "COALESCE(NULLIF(whatsapp_phone, ''), id::text)";
 const VACANCY_FIELDS = `id, title, description, category, city, salary_min, salary_max,
-       whatsapp_phone AS phone, for_students, created_at`;
+       whatsapp_phone AS phone, for_students, created_at, requirements, conditions,
+       EXISTS (SELECT 1 FROM imported_listings il WHERE il.vacancy_id = vacancies.id AND il.is_ad) AS is_ad`;
 
 async function topSalary({ days = 2, limit = 5 } = {}) {
   const { rows } = await db.query(
@@ -59,9 +74,9 @@ async function topSalary({ days = 2, limit = 5 } = {}) {
           AND created_at > NOW() - make_interval(days => $1)
         ORDER BY ${WHO}, salary_min DESC
      ) v ORDER BY salary_min DESC LIMIT $2`,
-    [days, limit, SALARY_MAX]
+    [days, limit * SPARE, SALARY_MAX]
   );
-  return rows.map(vacancy);
+  return rows.filter(decent).slice(0, limit).map(vacancy);
 }
 
 async function forStudents({ days = 2, limit = 5 } = {}) {
@@ -73,24 +88,27 @@ async function forStudents({ days = 2, limit = 5 } = {}) {
           AND created_at > NOW() - make_interval(days => $1)
         ORDER BY ${WHO}, created_at DESC
      ) v ORDER BY created_at DESC LIMIT $2`,
-    [days, limit]
+    [days, limit * SPARE]
   );
-  return rows.map(vacancy);
+  return rows.filter(decent).slice(0, limit).map(vacancy);
 }
 
+// Повтор заказа из чата поднимает старую карточку (см. publish в telegram/imports.js)
+// — она снова свежая, поэтому смотрим и на поднятие.
 async function freshOrders({ hours = 24, limit = 5 } = {}) {
   const { rows } = await db.query(
     `SELECT * FROM (
        SELECT DISTINCT ON (${WHO}) id, title, description, category, city, budget,
-              whatsapp_phone AS phone, for_students, created_at
+              whatsapp_phone AS phone, for_students, COALESCE(bumped_at, created_at) AS fresh_at,
+              EXISTS (SELECT 1 FROM imported_listings il WHERE il.order_id = orders.id AND il.is_ad) AS is_ad
          FROM orders
         WHERE status = 'open' AND NOT is_example
-          AND created_at > NOW() - make_interval(hours => $1)
-        ORDER BY ${WHO}, created_at DESC
-     ) o ORDER BY created_at DESC LIMIT $2`,
-    [hours, limit]
+          AND COALESCE(bumped_at, created_at) > NOW() - make_interval(hours => $1)
+        ORDER BY ${WHO}, fresh_at DESC
+     ) o ORDER BY fresh_at DESC LIMIT $2`,
+    [hours, limit * SPARE]
   );
-  return rows.map(order);
+  return rows.filter(decent).slice(0, limit).map(order);
 }
 
 // Свежие вакансии для WhatsApp-канала (см. whatsapp/digest.js): новее прошлой
@@ -105,9 +123,9 @@ async function freshVacancies({ afterId = 0, hours = 24, limit = 5 } = {}) {
           AND created_at > NOW() - make_interval(hours => $2)
         ORDER BY ${WHO}, id DESC
      ) v ORDER BY id DESC LIMIT $3`,
-    [afterId, hours, limit]
+    [afterId, hours, limit * SPARE]
   );
-  return rows.map(vacancy);
+  return rows.filter(decent).slice(0, limit).map(vacancy);
 }
 
 // Середина зарплат «от» по категориям: медиана, а не среднее — одна вакансия
@@ -147,9 +165,9 @@ async function byCategories(categories, { hours = 24, limit = 5 } = {}) {
           AND created_at > NOW() - make_interval(hours => $2)
         ORDER BY ${WHO}, created_at DESC
      ) v ORDER BY created_at DESC LIMIT $3`,
-    [categories, hours, limit]
+    [categories, hours, limit * SPARE]
   );
-  return rows.map(vacancy);
+  return rows.filter(decent).slice(0, limit).map(vacancy);
 }
 
 // Оплата за день: сумма меньше 5 000 сом — месячной зарплаты такой не бывает,
@@ -165,9 +183,9 @@ async function dailyPay({ hours = 24, limit = 5 } = {}) {
           AND created_at > NOW() - make_interval(hours => $3)
         ORDER BY ${WHO}, salary_min DESC
      ) v ORDER BY salary_min DESC LIMIT $4`,
-    [DAILY_MIN, DAILY_MAX, hours, limit]
+    [DAILY_MIN, DAILY_MAX, hours, limit * SPARE]
   );
-  return rows.map(vacancy);
+  return rows.filter(decent).slice(0, limit).map(vacancy);
 }
 
 // Сколько вакансий вышло за сутки — живое число на утреннем выпуске.

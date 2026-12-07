@@ -6,18 +6,22 @@
 // docs/research/2026-11-audit.md). Работодателю незачем подавать туда, где его
 // никто не увидит, — теперь его вакансию видят все подписчики.
 //
-// Админ не одобряет каждую, как задачу биржи (см. taskShare.js): вакансию уже
-// проверил тот же фильтр, что объявления из чатов (spam.js в routes/vacancies.js),
-// а ручного времени у владельца на это нет. Объявление из чата от незнакомца
-// уходит в соцсети после того же фильтра — вакансия с сайта рискованнее не
-// больше. До 13 ноября 2026 ещё ждали подтверждённую почту, но подтверждение
+// Админ не одобряет каждую, как задачу биржи (см. taskShare.js): ручного времени у
+// владельца на это нет. Объявление из чата от незнакомца уходит в соцсети после
+// фильтра — вакансия с сайта проходит здесь тот же. До 13 ноября 2026 ещё ждали подтверждённую почту, но подтверждение
 // убрали (см. register в routes/auth.js). Ворота:
 // - не пример (is_example);
+// - фильтр: сетевой найм, номер из чёрного списка, «Ищу работу» (см. held). Форма
+//   на сайте отбивает только запрещённое (spam.forbidden): на сайте такая вакансия
+//   остаётся, её решает админ, а подписчикам её не рассылаем;
 // - не больше DAILY_LIMIT в сутки от одного автора — иначе это уже поток, а не
 //   работодатель.
 // Ушедшая вакансия получает строку в imported_listings — как объявление из чата.
 // По ней «🔎 Найти и снять» в боте снимет её с сайта и из соцсетей.
 const db = require('../db');
+const spam = require('../spam');
+const { isSeekerListing } = require('../seekers');
+const blocklist = require('./blocklist');
 const feedStats = require('./feedStats');
 
 const DAILY_LIMIT = 3;
@@ -48,11 +52,27 @@ async function sharedToday(userId) {
   return rows[0].n;
 }
 
+// Почему не раздаём, или пустая строка.
+async function held(v) {
+  const text = [v.title, v.description, v.requirements, v.conditions, v.schedule].filter(Boolean).join('\n');
+  const found = spam.check(text);
+  if (found) return spam.describe(found);
+  if (isSeekerListing(v)) return 'ищет работу сам';
+  const blocked = await blocklist.blockedIn([text, v.whatsapp_phone].filter(Boolean).join('\n'));
+  return blocked ? 'номер в чёрном списке' : '';
+}
+
 // true — раздали. Ошибку не бросаем: вакансия уже на сайте, и сбой Telegram или
 // Meta не должен превращаться в ошибку размещения у работодателя.
 async function share(vacancy, deps) {
   try {
     if (vacancy.is_example) return false;
+    const why = await held(vacancy);
+    if (why) {
+      console.log(`[вакансии с сайта] ${vacancy.id} не раздаю: ${why}`);
+      await feedStats.bump('site.held');
+      return false;
+    }
     if ((await sharedToday(vacancy.user_id)) >= DAILY_LIMIT) return false;
     const parsed = parsedOf(vacancy);
     const { rows } = await db.query(

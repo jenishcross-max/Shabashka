@@ -255,7 +255,7 @@ function funnelLines(n) {
   // Почасовой проход (см. staleListings.js): видно, что фильтры работают.
   if (n('tidy.repeats') || n('tidy.spam')) {
     lines.push(
-      `🧹 Убрано сегодня: копий вакансий ${num(n('tidy.repeats'))} · снято фильтром мошенников ${num(n('tidy.spam'))}`
+      `🧹 Убрано сегодня: копий ${num(n('tidy.repeats'))} · снято фильтром мошенников ${num(n('tidy.spam'))}`
     );
   }
   return lines;
@@ -326,7 +326,10 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
   }
   if (n('adm.ok')) lines.push('', `✍️ Прислано вручную: ${num(n('adm.ok'))}`);
   // Вакансии, поданные на сайте, — в группу и соцсети (см. siteShare.js).
-  if (n('site.shared')) lines.push('', `🌐 Вакансий с сайта разослано: ${num(n('site.shared'))}`);
+  if (n('site.shared') || n('site.held')) {
+    const held = n('site.held') ? ` · придержал фильтр: ${num(n('site.held'))}` : '';
+    lines.push('', `🌐 Вакансий с сайта разослано: ${num(n('site.shared'))}${held}`);
+  }
 
   lines.push('', ...(await adLines(n('ad.ok'))));
   // Поднятия рекламы по расписанию (см. adRaises.js).

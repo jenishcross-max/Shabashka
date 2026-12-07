@@ -12,6 +12,9 @@ import { useMeta } from '../useMeta';
 import { viewWord } from '../plural';
 import { shownViews } from '../views';
 import { StudentBadge } from '../components/StudentField';
+import { formatBudget, JUNK_BELOW } from '../salary';
+import { trackContact, telLink } from '../contact';
+import { lastList } from '../listState';
 
 function waLink(phone, title) {
   const digits = phone.replace(/[^\d]/g, '');
@@ -90,7 +93,7 @@ export default function OrderDetail() {
   useMeta(
     order && `${order.title} — Шабашка`,
     order &&
-      `${order.category} · ${order.city}${order.budget ? ` · ${order.budget} сом` : ''} — ${order.description}`.slice(
+      `${order.category} · ${order.city}${order.budget >= JUNK_BELOW ? ` · ${formatBudget(order.budget)}` : ''} — ${order.description}`.slice(
         0,
         160
       )
@@ -101,10 +104,13 @@ export default function OrderDetail() {
 
   const isOwner = user?.id === order.user_id;
   const views = shownViews(order, isOwner);
+  // Как у вакансии: заказ из чата публикует бот от имени админа, и переписка на
+  // сайте ушла бы ему. Есть номер — остаются звонок и WhatsApp.
+  const chatHere = !(order.is_imported && order.whatsapp_phone);
 
   return (
     <div className="order-detail-wrap">
-      <Link to="/orders" className="back-link">
+      <Link to={lastList('/orders')} state={{ restore: true }} className="back-link">
         ← Ко всем заказам
       </Link>
       <div className="order-detail">
@@ -123,7 +129,11 @@ export default function OrderDetail() {
           <span>📍 {order.city}{order.address ? `, ${order.address}` : ''}</span>
           <span><FormatIcon name={order.work_format === 'online' ? 'online' : 'offline'} size={15} /> {order.work_format === 'online' ? 'Онлайн' : 'Офлайн'}</span>
           <span>🗓 Опубликован {relativeDate(order.created_at)}</span>
-          <span>👤 Заказчик: {order.owner_name}</span>
+          {order.is_imported ? (
+            <span>🛡 Из чата · прошёл фильтр Шабашки</span>
+          ) : (
+            <span>👤 Заказчик: {order.owner_name}</span>
+          )}
           <span>
             👁 {views} {viewWord(views)}
           </span>
@@ -131,9 +141,7 @@ export default function OrderDetail() {
 
         <div className="budget-box">
           <span className="label">Бюджет</span>
-          <span className="value">
-            {order.budget ? `${order.budget.toLocaleString('ru-RU')} сом` : 'По договорённости'}
-          </span>
+          <span className="value">{formatBudget(order.budget)}</span>
         </div>
 
         <h3 className="desc-heading">Описание задачи</h3>
@@ -145,21 +153,32 @@ export default function OrderDetail() {
             нельзя, откликов на него никто не увидит.
           </p>
         ) : order.status === 'closed' ? (
-          <p className="status-msg">Этот заказ уже закрыт заказчиком.</p>
+          <p className="status-msg">Этот заказ уже закрыт.</p>
         ) : (
           <>
             {order.whatsapp_phone && (
-              <a
-                className="whatsapp-btn"
-                href={waLink(order.whatsapp_phone, order.title)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                💬 Написать в WhatsApp
-              </a>
+              // Прилипает к низу экрана, как у вакансии (см. VacancyDetail.jsx).
+              <div className="contact-bar">
+                <a
+                  className="contact-call"
+                  href={telLink(order.whatsapp_phone)}
+                  onClick={() => trackContact('order', order.id, 'tel')}
+                >
+                  📞 Позвонить
+                </a>
+                <a
+                  className="whatsapp-btn"
+                  href={waLink(order.whatsapp_phone, order.title)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackContact('order', order.id, 'wa')}
+                >
+                  💬 WhatsApp
+                </a>
+              </div>
             )}
 
-            {!isOwner && (
+            {!isOwner && chatHere && (
               <div className="apply-box">
                 <h3>Или напишите прямо здесь</h3>
                 {user ? (
@@ -212,7 +231,9 @@ export default function OrderDetail() {
 
         {!order.is_example && (
           <p className="hint">
-            {order.whatsapp_phone
+            {!chatHere
+              ? 'Звоните или пишите в WhatsApp — регистрация не нужна.'
+              : order.whatsapp_phone
               ? 'В WhatsApp можно написать без регистрации. Переписка на сайте — для тех, кто вошёл в аккаунт.'
               : 'Заказчик не указал WhatsApp — написать можно только через переписку на сайте, для этого нужен аккаунт.'}
           </p>

@@ -21,6 +21,23 @@ let answer = () => [];
 
 const groups = adGroupsStub();
 
+// Посты, ждущие разбора (см. groupInbox.js), — вместо базы.
+const inboxRows = new Map();
+let inboxSeq = 0;
+const inbox = {
+  add: async (row) => {
+    inboxSeq += 1;
+    inboxRows.set(inboxSeq, row);
+    return inboxSeq;
+  },
+  claim: async (id) => inboxRows.delete(id),
+  restorable: async () => [...inboxRows].map(([id, row]) => ({ id, ...row })),
+};
+// Докуда прочитаны группы — в настройках.
+const settings = new Map();
+stats.feedStats.getSetting = async (key) => settings.get(key) || null;
+stats.feedStats.setSetting = async (key, value) => settings.set(key, String(value));
+
 const requireSrc = install({
   [at('telegram/adGroups.js')]: groups,
   [at('telegram/api.js')]: tg.api,
@@ -43,6 +60,7 @@ const requireSrc = install({
   },
   [at('telegram/feedStats.js')]: stats.feedStats,
   [at('telegram/blocklist.js')]: stats.blocklist,
+  [at('telegram/groupInbox.js')]: inbox,
 });
 
 const watcher = requireSrc('telegram/sourceWatcher.js');
@@ -172,4 +190,119 @@ test('автор поста — ник и ссылка на пост: «Кому
   await watcher.handleMessage(fromGroup({ className: 'Channel', username: 'some_channel' }, {}, 'Нужен электрик, розетки, Асанбай. 0700 555 666'));
   await wait(20);
   assert.deepEqual(ingestOpts.at(-1).author, { username: null, link: null });
+});
+
+// Ревью 3 декабря 2026: упёрлись в норму модели — пост выбрасывали, и из групп
+// выходила половина. Теперь он ждёт и выходит сам.
+const limitError = (retryAt) => Object.assign(new Error('суточная норма разбора выбрана'), { rateLimited: true, retryAt });
+const tick = async () => {
+  for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
+};
+
+test('норма модели выбрана — пост ждёт и разбирается сам, когда отпустит', async (t) => {
+  // Завтра: про сегодняшний лимит админу уже сказано в тесте выше.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 24 * 3600 * 1000 });
+  tg.clear();
+  inboxRows.clear();
+  const before = parsed.length;
+  const out = ingested.length;
+  const until = Date.now() + 2 * 3600 * 1000;
+  answer = () => {
+    throw limitError(until);
+  };
+  await post('Нужен маляр, квартира 60 м², Асанбай. 0700 121 212');
+  await post('Нужен кровельщик, дача в Чон-Арыке. 0700 131 313');
+  await tick();
+  assert.equal(parsed.length, before + 2);
+  assert.equal(inboxRows.size, 2, 'оба ждут и в базе — переживут перезапуск');
+  assert.equal(tg.count(/не потеряны/), 1, 'админу — один раз за день');
+
+  // Тот же текст из другой группы второй раз не встаёт.
+  await post('Нужен маляр, квартира 60 м², Асанбай. 0700 121 212');
+  await tick();
+  assert.equal(inboxRows.size, 2);
+
+  answer = (text) => [{ is_listing: true, listing_type: 'order', title: text.slice(0, 12), phone: '+996700121212' }];
+  t.mock.timers.tick(3600 * 1000);
+  await tick();
+  assert.equal(ingested.length, out, 'раньше срока не пробуем');
+  t.mock.timers.tick(2 * 3600 * 1000);
+  await tick();
+  assert.equal(ingested.length, out + 2, 'вышли оба');
+  assert.equal(inboxRows.size, 0);
+});
+
+test('пост, который другой экземпляр уже забрал, второй раз не выходит', async () => {
+  answer = () => {
+    inboxRows.clear();
+    return [{ is_listing: true, listing_type: 'order', title: 'Плотник', phone: '+996700141414' }];
+  };
+  const out = ingested.length;
+  await post('Нужен плотник, собрать беседку, Орто-Сай. 0700 141 414');
+  await tick();
+  assert.equal(ingested.length, out);
+});
+
+test('не разобрали по другой причине — в базе не копится', async () => {
+  answer = () => {
+    throw new Error('модель сломалась');
+  };
+  await post('Нужен стекольщик, окно на кухне, Тунгуч. 0700 151 515');
+  await tick();
+  assert.equal(inboxRows.size, 0);
+});
+
+test('после перезапуска дочитываем то, что ждало', async () => {
+  inboxRows.set(77, { text: 'Нужен сторож на стройку, Кок-Жар. 0700 161 616', postedAt: Date.now() - 3600 * 1000 });
+  answer = () => [{ is_listing: true, listing_type: 'vacancy', title: 'Сторож', phone: '+996700161616' }];
+  const out = ingested.length;
+  assert.equal(await watcher.restore(), 1);
+  await tick();
+  assert.equal(ingested.length, out + 1);
+  assert.equal(ingestOpts.at(-1).author, null);
+  assert.equal(inboxRows.size, 0);
+});
+
+test('старый пост не разбираем и не копим', async () => {
+  const before = parsed.length;
+  const stale = stats.counters['grp.stale'] || 0;
+  seq += 1;
+  await watcher.handleMessage({
+    id: seq,
+    message: 'Нужен сварщик вчера, Беловодское. 0700 171 717',
+    date: Math.floor(Date.now() / 1000) - 13 * 3600,
+  });
+  await tick();
+  assert.equal(parsed.length, before);
+  assert.equal(inboxRows.size, 0);
+  assert.equal(stats.counters['grp.stale'], stale + 1);
+});
+
+// Render ночью спит, а отсчёт начинался с самого свежего поста — всё написанное
+// за это время пропадало.
+test('группу читаем с того места, где остановились, — и после перезапуска', async () => {
+  const history = [101, 102, 103].map((id) => ({ id, message: 'ок', date: Math.floor(Date.now() / 1000) }));
+  const client = {
+    getMessages: async (source, { limit, minId }) =>
+      minId === undefined ? [history.at(-1)].slice(0, limit) : history.filter((m) => m.id > minId).slice(0, limit),
+  };
+  // Первый запуск: отсчёт — от самого свежего.
+  await watcher.pollSource(client, '@jumush');
+  await watcher.pollSource(client, '@jumush');
+  history.push({ id: 104, message: 'ок', date: Math.floor(Date.now() / 1000) });
+  await watcher.pollSource(client, '@jumush');
+  assert.equal(settings.get('src:last:@jumush'), '104');
+
+  // Перезапуск: пока спали, написали ещё два.
+  settings.set('src:last:@rabota', '101');
+  await watcher.pollSource(client, '@rabota');
+  await watcher.pollSource(client, '@rabota');
+  assert.equal(settings.get('src:last:@rabota'), '104', 'прочитаны 102–104');
+
+  // Сохранённое место новее группы (её завели заново) — читаем с её конца.
+  settings.set('src:last:@novaya', '99999');
+  await watcher.pollSource(client, '@novaya');
+  history.push({ id: 105, message: 'ок', date: Math.floor(Date.now() / 1000) });
+  await watcher.pollSource(client, '@novaya');
+  assert.equal(settings.get('src:last:@novaya'), '105');
 });

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import OrderCard from '../components/OrderCard';
 import FormatIcon from '../components/FormatIcon';
 import CityAutocomplete from '../components/CityAutocomplete';
 import { useCities } from '../useCities';
+import { useListPage } from '../useListPage';
 import { pageList } from '../pagination';
 import { SkeletonBox, SkeletonOrderCard } from '../components/Skeleton';
 import { useMeta } from '../useMeta';
@@ -21,6 +21,27 @@ const SORTS = [
   { value: 'priceAsc', label: 'Дешевле' },
 ];
 
+// Фильтры списка — в адресе (см. listState.js): ссылки с главной и из шапки
+// («Онлайн» / «Офлайн») ведут на готовый список, а «назад» с карточки его не
+// сбрасывает.
+const FILTERS = {
+  q: '',
+  city: '',
+  category: [],
+  budgetMin: '',
+  budgetMax: '',
+  hasBudget: false,
+  workFormat: '',
+  students: false,
+  sort: 'new',
+  page: 1,
+};
+
+const load = ({ students, ...filters }) =>
+  api
+    .orders({ ...filters, students: students ? 1 : '', limit: 8 })
+    .then(({ orders, ...meta }) => ({ items: orders, ...meta }));
+
 export default function AllOrders() {
   // Тот же заголовок видит робот (SECTIONS в landings.js).
   useMeta(
@@ -29,63 +50,21 @@ export default function AllOrders() {
   );
   const cities = useCities();
   const phone = useMediaQuery(PHONE);
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { filters, change, items: orders, meta, loading, error } = useListPage(FILTERS, load);
+  const { q, city, category: selectedCategories, budgetMin, budgetMax, hasBudget, workFormat, students, sort, page } =
+    filters;
   const [categories, setCategories] = useState([]);
   const [counts, setCounts] = useState(null);
-  const [orders, setOrders] = useState([]);
-  const [meta, setMeta] = useState({ total: 0, page: 1, pages: 1 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [q, setQ] = useState('');
-  const [city, setCity] = useState('');
-  const [selectedCategories, setSelectedCategories] = useState([]);
-  const [budgetMin, setBudgetMin] = useState('');
-  const [budgetMax, setBudgetMax] = useState('');
-  const [hasBudget, setHasBudget] = useState(false);
-  const [workFormat, setWorkFormatState] = useState('');
-  const [students, setStudents] = useState(false);
   const [studentCount, setStudentCount] = useState(0);
   // Рядом с фильтром — сколько всего для студентов: с ним выходят и вакансии
   // (см. CrossResults), а ноль у одних подработок читали как «работы нет».
   const [studentVacancies, setStudentVacancies] = useState(0);
   // Сколько нашлось в вакансиях по тому же поиску — для строки над пустым списком.
   const [crossTotal, setCrossTotal] = useState(null);
-  const [sort, setSort] = useState('new');
-  const [page, setPage] = useState(1);
 
-  // Формат работы задаётся через query-параметр — так на него можно ссылаться
-  // из меню в навбаре («Онлайн» / «Офлайн»), а не только через фильтр на странице.
-  useEffect(() => {
-    const wf = searchParams.get('workFormat');
-    setWorkFormatState(wf === 'online' || wf === 'offline' ? wf : '');
-    setPage(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams.get('workFormat')]);
-
-  // Категория/город/поиск тоже приходят через query-параметры — так работают
-  // ссылки с главной («Категории», «Заказы по городам»).
-  useEffect(() => {
-    const cat = searchParams.get('category');
-    setSelectedCategories(cat ? [cat] : []);
-    setCity(searchParams.get('city') || '');
-    setQ(searchParams.get('q') || '');
-    setStudents(searchParams.get('students') === '1');
-    setPage(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams.get('category'), searchParams.get('city'), searchParams.get('q'), searchParams.get('students')]);
-
-  // Остальные параметры адреса не трогаем: раньше выбор формата стирал их все,
-  // и вместе с ним слетали поиск и «Для студентов».
-  function setWorkFormat(value) {
-    setPage(1);
-    setWorkFormatState(value);
-    const next = new URLSearchParams(searchParams);
-    if (value) next.set('workFormat', value);
-    else next.delete('workFormat');
-    setSearchParams(next, { replace: true });
-  }
+  const setWorkFormat = (value) => change({ workFormat: value });
 
   useEffect(() => {
     api.categories().then(({ categories }) => setCategories(categories));
@@ -103,55 +82,20 @@ export default function AllOrders() {
     });
   }, [students]);
 
-  useEffect(() => {
-    setLoading(true);
-    setError('');
-    const handle = setTimeout(() => {
-      api
-        .orders({
-          q,
-          city,
-          category: selectedCategories,
-          budgetMin,
-          budgetMax,
-          hasBudget,
-          workFormat,
-          students: students ? 1 : '',
-          sort,
-          page,
-          limit: 8,
-        })
-        .then(({ orders, ...m }) => {
-          setOrders(orders);
-          setMeta(m);
-        })
-        .catch((e) => setError(e.message))
-        .finally(() => setLoading(false));
-    }, 250);
-    return () => clearTimeout(handle);
-  }, [q, city, selectedCategories, budgetMin, budgetMax, hasBudget, workFormat, students, sort, page]);
-
   function toggleCategory(c) {
-    setPage(1);
-    setSelectedCategories((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
+    const has = selectedCategories.includes(c);
+    change({ category: has ? selectedCategories.filter((x) => x !== c) : [...selectedCategories, c] });
   }
 
   function goToPage(p) {
     document.activeElement?.blur();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    setPage(p);
+    change({ page: p });
   }
 
   const activeFilters =
     selectedCategories.length + (workFormat ? 1 : 0) + (budgetMin || budgetMax ? 1 : 0) + (hasBudget ? 1 : 0);
-  function resetFilters() {
-    setPage(1);
-    setSelectedCategories([]);
-    setBudgetMin('');
-    setBudgetMax('');
-    setHasBudget(false);
-    setWorkFormat('');
-  }
+  const resetFilters = () => change({ category: [], budgetMin: '', budgetMax: '', hasBudget: false, workFormat: '' });
 
   const query = q.trim();
   function emptyText() {
@@ -166,10 +110,7 @@ export default function AllOrders() {
     <StudentFilter
       checked={students}
       count={studentCount + studentVacancies}
-      onChange={(v) => {
-        setPage(1);
-        setStudents(v);
-      }}
+      onChange={(v) => change({ students: v })}
     />
   );
 
@@ -181,24 +122,18 @@ export default function AllOrders() {
           type="search"
           placeholder="Поиск по заказам…"
           value={q}
-          onChange={(e) => {
-            setPage(1);
-            setQ(e.target.value);
-          }}
+          onChange={(e) => change({ q: e.target.value })}
         />
         <CityAutocomplete
           placeholder="Город"
           cities={cities}
           value={city}
-          onChange={(v) => {
-            setPage(1);
-            setCity(v);
-          }}
+          onChange={(v) => change({ city: v })}
         />
         {phone ? (
           <FiltersButton active={activeFilters} onClick={() => setFiltersOpen(true)} />
         ) : (
-          <button type="button" onClick={() => setPage(1)}>
+          <button type="button" onClick={() => change({})}>
             Найти
           </button>
         )}
@@ -260,30 +195,21 @@ export default function AllOrders() {
                 type="number"
                 min="0"
                 value={budgetMin}
-                onChange={(e) => {
-                  setPage(1);
-                  setBudgetMin(e.target.value);
-                }}
+                onChange={(e) => change({ budgetMin: e.target.value })}
               />
               <input
                 placeholder="до"
                 type="number"
                 min="0"
                 value={budgetMax}
-                onChange={(e) => {
-                  setPage(1);
-                  setBudgetMax(e.target.value);
-                }}
+                onChange={(e) => change({ budgetMax: e.target.value })}
               />
             </div>
             <label className="filter-checkbox">
               <input
                 type="checkbox"
                 checked={hasBudget}
-                onChange={(e) => {
-                  setPage(1);
-                  setHasBudget(e.target.checked);
-                }}
+                onChange={(e) => change({ hasBudget: e.target.checked })}
               />
               Только с бюджетом
             </label>
@@ -304,7 +230,7 @@ export default function AllOrders() {
                   </>
                 )}
               </span>
-              <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value)}>
+              <select className="sort-select" value={sort} onChange={(e) => change({ sort: e.target.value })}>
                 {SORTS.map((s) => (
                   <option key={s.value} value={s.value}>
                     {s.label}

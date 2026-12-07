@@ -6,7 +6,7 @@
 //
 // GET /vacancy/:id/:from — кнопка «💬 Написать» в подборке бота (короткий адрес
 // шабашка.com/c/<id>/digest, см. netlify.toml): считаем и ведём в WhatsApp
-// работодателя. POST /vacancy/:id — сигнал с карточки сайта (sendBeacon): кнопка
+// работодателя. POST /vacancy/:id и /order/:id — сигнал с карточки сайта (sendBeacon): кнопка
 // сама открывает WhatsApp или звонок, а сюда только сообщает, что её нажали.
 //
 // Просмотр карточки здесь не пишется: его считает только сама карточка.
@@ -49,8 +49,9 @@ router.get(
 );
 
 // sendBeacon шлёт тело как text/plain — разбираем его сами.
+// У заказа кнопки те же, и считаются они вместе с вакансиями.
 router.post(
-  '/vacancy/:id',
+  ['/vacancy/:id', '/order/:id'],
   express.text({ type: 'text/*' }),
   (req, res) => {
     let body = req.body;

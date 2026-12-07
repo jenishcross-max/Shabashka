@@ -106,3 +106,33 @@ test('в сообщении «не студенты» — пометки нет,
   assert.equal(vacancy.is_listing, true);
   assert.equal(vacancy.for_students, false);
 });
+
+// Ревью 3 декабря 2026: «Жумуш керек» выходило вакансией — модель путает, кто кого
+// ищет. Такое объявление не теряем, а кладём в «Объявления» → «Ищу работу».
+test('соискатель — в «Объявления», а не в вакансии; рекламу не трогаем', async () => {
+  const SEEKER = {
+    is_listing: true,
+    listing_type: 'vacancy',
+    title: 'Жумуш керек',
+    description: 'Жумуш керек 1 балага, жашым 20да. Студент болсо да боло берет',
+    phone: '0700111222',
+  };
+  reply = [SEEKER, PLUMBER];
+  const [seeker, plumber] = await extract.fromText('пачка из группы: Жумуш керек, студенттерге болот');
+  assert.equal(seeker.is_listing, true);
+  assert.equal(seeker.listing_type, 'board');
+  assert.equal(seeker.ad_kind, 'job_search');
+  assert.equal(seeker.for_students, false);
+  assert.equal(plumber.listing_type, 'order');
+
+  reply = [SEEKER];
+  const [ad] = await extract.fromText('/ad', { ad: true });
+  assert.equal(ad.listing_type, 'vacancy', 'за рекламу заплачено — тип, как решила модель');
+});
+
+test('«false» строкой — тоже «не объявление»', async () => {
+  reply = [{ ...PLUMBER, is_listing: 'false' }];
+  assert.equal((await extract.fromText('салам алейкум'))[0].is_listing, false);
+  reply = [{ ...PLUMBER, is_listing: 'true' }];
+  assert.equal((await extract.fromText('нужен сантехник'))[0].is_listing, true);
+});

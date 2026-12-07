@@ -17,7 +17,7 @@
 // Счётчики — в памяти: перезапуск Render их обнулит, и это не страшно — худшее,
 // что будет, это ещё один ответ.
 const feedStats = require('./feedStats');
-const { money } = require('../money');
+const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 
 const USER_GAP_MS = 6 * 60 * 60 * 1000;
@@ -89,7 +89,7 @@ function ours(chat, groupId) {
 function render(orders, { siteUrl, pretty }, kyrgyz) {
   const link = (id) => pretty(tag(`${siteUrl}/orders/${id}`, 'telegram'));
   const lines = orders.map(({ id, parsed }, i) => {
-    const where = [parsed.budget ? `${money(parsed.budget)} сом` : '', parsed.city].filter(Boolean).join(', ');
+    const where = [payText('order', parsed.budget), parsed.city].filter(Boolean).join(', ');
     return `${i + 1}. ${esc(parsed.title)}${where ? ` — ${esc(where)}` : ''}\n${link(id)}`;
   });
   const head = kyrgyz ? '👷 Бүгүнкү шабашкалар — Свежая подработка:' : '👷 Свежая подработка за сутки:';

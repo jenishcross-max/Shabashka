@@ -202,7 +202,9 @@ test('edge-функция: человек, робот и чужой адрес',
     assert.match(asked[0], /\/api\/vacancies\?category=%D0%9E%D0%B1%D1%89%D0%B5%D0%BF%D0%B8%D1%82&city=.+&limit=24$/);
 
     const unknown = await handle(request('/rabota/net-takoy'), context);
-    assert.equal(await unknown.text(), INDEX, 'неизвестную страницу отдаём как есть — её покажет 404 SPA');
+    assert.equal(await unknown.text(), INDEX, 'неизвестную страницу рисует SPA');
+    assert.equal(unknown.status, 404, '…а поисковику говорим, что её нет');
+    assert.match(unknown.headers.get('content-type'), /text\/html/);
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -215,7 +217,6 @@ test('страница «Глобуса»: оба написания, листа
   const l = landingBySlug('globus');
   assert.equal(l.group, 'employer');
   assert.deepEqual(l.params, { words: ['глобус', 'globus'] });
-  assert.equal(l.hideEmpty, true);
   assert.equal(listPath(l), null, 'список вакансий не знает words — «Показать ещё» здесь же');
   assert.match(l.intro, /Шабашка не связана с «Глобусом»/);
 });
@@ -227,7 +228,7 @@ test('noindex — только когда попросили', () => {
   assert.doesNotMatch(landingHtml(INDEX, { landing, url }), /name="robots"/);
 });
 
-test('edge-функция: «Глобус» без вакансий — роботу noindex, а сбой API и пустой город — нет', async () => {
+test('edge-функция: пустая страница — роботу noindex, а сбой API — нет', async () => {
   const { default: handle } = await import('../netlify/edge-functions/landing-meta.js');
   const context = { next: async () => new Response(INDEX, { headers: { 'content-type': 'text/html; charset=utf-8' } }) };
   const realFetch = globalThis.fetch;
@@ -253,9 +254,17 @@ test('edge-функция: «Глобус» без вакансий — робо
     reply = null;
     assert.doesNotMatch(await open('/rabota/globus'), /name="robots"/, 'бэкенд не ответил — не прячем');
 
-    // В маленьком городе пусто бывает день-два — такую страницу не прячем.
+    // Город: пусто — это когда нет ни вакансий, ни заказов. До 6 декабря 2026 такие
+    // страницы держались на июльских примерах (ревью, docs/research/2026-12-03-audit.md).
     reply = { vacancies: [], orders: [], total: 0 };
-    assert.doesNotMatch(await open('/rabota/batken'), /name="robots"/);
+    assert.match(await open('/rabota/batken'), /<meta name="robots" content="noindex" \/>/);
+    reply = { vacancies: [], orders: [{ id: 5, title: 'Собрать шкаф' }], total: 1 };
+    assert.doesNotMatch(await open('/rabota/batken'), /name="robots"/, 'есть хотя бы заказ');
+    globalThis.fetch = async (url) => {
+      if (/\/api\/orders/.test(String(url))) throw new Error('timeout');
+      return new Response(JSON.stringify({ vacancies: [], total: 0 }));
+    };
+    assert.doesNotMatch(await open('/rabota/batken'), /name="robots"/, 'заказы не ответили — не знаем, пусто ли');
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -379,7 +379,9 @@ async function deliverInstagram(job) {
   console.log(`[видео] отдаю ссылку ${url}`);
   // Пробный ли ролик (см. trial.js) — решаем один раз на задание: автоповтор
   // того же ролика не должен менять его вид и сдвигать счёт.
-  if (job.trial === undefined) job.trial = trial.next();
+  // Реклама, рубрики и дайджесты пробными не бывают: пробного ролика нет в
+  // профиле, а рекламодатель ищет свой именно там.
+  if (job.trial === undefined) job.trial = job.ad || job.priority || job.digest ? false : trial.next();
   const result = await post('insta', () =>
     instagram.publishReel(url, job.caption, job.coverMs || video.COVER_MS, { trial: job.trial })
   );

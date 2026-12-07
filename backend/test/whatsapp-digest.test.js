@@ -39,6 +39,7 @@ const data = {
     vacancy(11, 'Грузчик, звоните 0700 123 456', null),
   ],
   orders: [order(7, 'Покрасить забор', 3000), order(6, 'Собрать шкаф', null), order(5, 'Перевезти диван', 1500)],
+  ordersTwoDays: [],
   failRepo: false,
 };
 const asked = [];
@@ -49,7 +50,7 @@ const requireSrc = install({
       if (data.failRepo) throw new Error('база не ответила');
       return data.vacancies;
     },
-    freshOrders: async () => data.orders,
+    freshOrders: async ({ hours = 24 } = {}) => (hours > 24 ? data.ordersTwoDays : data.orders),
   },
   [at('telegram/feedStats.js')]: stats.feedStats,
 });
@@ -116,6 +117,17 @@ test('в 15:00 — подработка на сегодня', async () => {
   assert.match(posted[0], /^🧰 Подработка на сегодня\n\n1\. Покрасить забор — 3 000 сом, Ош\n👉 шабашка\.com\/orders\/7\?s=w\n/);
   assert.match(posted[0], /\n2\. Собрать шкаф — Ош\n/, 'без бюджета — только город');
   assert.match(posted[0], /\nВсе заказы: шабашка\.com\/orders\?s=w\n/);
+});
+
+test('заказов за сутки мало — подработка за двое', async () => {
+  posted.length = 0;
+  const saved = data.orders;
+  data.orders = saved.slice(0, 1);
+  data.ordersTwoDays = saved;
+  assert.equal(await digest.tick(deps, bishkek(11, 15, 5)), 'ok');
+  assert.ok(posted[0].includes('3. Перевезти диван'));
+  data.orders = saved;
+  data.ordersTwoDays = [];
 });
 
 test('меньше трёх — пропуск, курсор на месте', async () => {

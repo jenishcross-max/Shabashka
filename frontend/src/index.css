@@ -1027,6 +1027,9 @@ a:hover {
   border-radius: 12px;
   padding: 18px 20px;
   display: flex;
+  /* «По договорённости» на телефоне рядом с подписью не помещалось. */
+  flex-wrap: wrap;
+  gap: 4px 12px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 24px;
@@ -1040,6 +1043,11 @@ a:hover {
   font-weight: 800;
   font-size: 24px;
   color: var(--red-dark);
+}
+@media (max-width: 480px) {
+  .budget-box .value {
+    font-size: 20px;
+  }
 }
 .order-detail h3.desc-heading {
   font-weight: 600;

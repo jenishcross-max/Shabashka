@@ -12,7 +12,7 @@
 // слот занимается в базе до выхода, итог — в счётчиках сводки.
 const feedStats = require('../telegram/feedStats');
 const repo = require('../rubricsRepo');
-const { money } = require('../money');
+const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { clamp } = require('../telegram/format');
 const { morningHead } = require('../morning');
@@ -55,21 +55,16 @@ const plain = (title) =>
     .trim()
     .replace(/[\s,;:—-]+$/, '');
 
-function salaryText({ min, max }) {
-  if (!min) return '';
-  return max && max > min ? `${money(min)}–${money(max)} сом` : `от ${money(min)} сом`;
-}
-
 const KINDS = {
   vacancy: {
     head: '💼 Свежие вакансии',
     more: 'Все вакансии',
-    describe: (item) => [salaryText(item.salary), item.parsed.city].filter(Boolean).join(', '),
+    describe: (item) => [payText('vacancy', item.salary.min, item.salary.max), item.parsed.city].filter(Boolean).join(', '),
   },
   order: {
     head: '🧰 Подработка на сегодня',
     more: 'Все заказы',
-    describe: ({ parsed }) => [parsed.budget ? `${money(parsed.budget)} сом` : '', parsed.city].filter(Boolean).join(', '),
+    describe: ({ parsed }) => [payText('order', parsed.budget), parsed.city].filter(Boolean).join(', '),
   },
 };
 
@@ -98,7 +93,8 @@ const isMorning = (slot) => slot !== null && slot === HOURS[0] && slot <= MORNIN
 // по вакансиям: двигаем только после выхода.
 async function make(deps, slot, now = Date.now()) {
   if (slot === ORDERS_HOUR) {
-    const items = await repo.freshOrders({ limit: LIMIT });
+    let items = await repo.freshOrders({ limit: LIMIT });
+    if (items.length < MIN_ITEMS) items = await repo.freshOrders({ hours: 48, limit: LIMIT });
     return items.length < MIN_ITEMS ? null : { text: render('order', items, deps) };
   }
   const afterId = Number(await feedStats.getSetting(CURSOR_KEY)) || 0;

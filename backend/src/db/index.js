@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const { Pool } = require('pg');
 const { refused, forStudents } = require('../students');
+const dataFixes = require('../dataFixes');
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -226,22 +227,6 @@ function init() {
            (SELECT import_id FROM ad_campaigns WHERE import_id IS NOT NULL)`
       );
 
-      // Задним числом помечаем то, что уже опубликовал бот: связи в
-      // imported_listings для этого есть, а без разметки старые объявления
-      // выглядели бы как поданные вручную.
-      await pool.query(
-        `UPDATE orders SET is_imported = true WHERE id IN
-           (SELECT order_id FROM imported_listings WHERE order_id IS NOT NULL)`
-      );
-      await pool.query(
-        `UPDATE vacancies SET is_imported = true WHERE id IN
-           (SELECT vacancy_id FROM imported_listings WHERE vacancy_id IS NOT NULL)`
-      );
-      await pool.query(
-        `UPDATE board_posts SET is_imported = true WHERE id IN
-           (SELECT board_post_id FROM imported_listings WHERE board_post_id IS NOT NULL)`
-      );
-
       // Жалобы были только на заказы (reports.order_id с каскадным удалением).
       // Обобщаем на вакансии и доску через полиморфную пару listing_type/listing_id
       // и снимаем каскад: жалоба должна пережить удаление объявления, иначе после
@@ -281,6 +266,12 @@ function init() {
       // Свои продукты выходили не чаще раза в день — теперь и по нескольку
       // раз в день (см. telegram/productStore.js).
       await pool.query('ALTER TABLE products ADD COLUMN IF NOT EXISTS per_day INTEGER');
+
+      // Правки данных — после всех колонок. Сбой в них не должен ронять сайт:
+      // таблицы уже готовы, а правку повторит следующий старт.
+      await dataFixes
+        .run((text, params) => pool.query(text, params))
+        .catch((err) => console.error('[db] правки данных:', err.message));
     })();
   }
   return readyPromise;

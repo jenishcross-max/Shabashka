@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { formatSalary } from '../src/salary.js';
+import { formatBudget, formatSalary } from '../src/salary.js';
 
 const backend = createRequire(import.meta.url)('../../backend/src/salaryUnit.js');
 
@@ -25,6 +25,13 @@ test('меньше 5 000 сом — за день', () => {
 test('меньше 300 сом — ошибка разбора, не зарплата', () => {
   assert.equal(formatSalary(10, null), 'По договорённости');
   assert.equal(formatSalary(250, 1500), 'до 1 500 сом в день');
+});
+
+// У заказов из чатов попадались «10 сом» и «26 сом» (ревью 3 декабря 2026).
+test('бюджет заказа: меньше 300 сом — тоже ошибка разбора', () => {
+  assert.equal(formatBudget(1500), '1 500 сом');
+  assert.equal(formatBudget(26), 'По договорённости');
+  assert.equal(formatBudget(null), 'По договорённости');
 });
 
 test('пороги — те же, что у разметки для Google', () => {

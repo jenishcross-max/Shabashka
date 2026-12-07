@@ -311,6 +311,7 @@ const easeBack = (p) => 1 + 2.70158 * (p - 1) ** 3 + 1.70158 * (p - 1) ** 2;
 // «2000» → «2 000»: на кадре цена крупная, и без разделителя разрядов её
 // приходится пересчитывать глазами.
 const { money } = require('../money');
+const { payParts } = require('../salaryUnit');
 
 // Переносы считаем по словам с реальной шириной глифов — столько строк, сколько
 // получится. Обрезать решает уже вёрстка: сначала она пробует уменьшить кегль.
@@ -439,8 +440,8 @@ function layout(ctx, parsed, listingType, index, total, g) {
 
   // Цена — самое заметное на кадре: по ней в ленте решают, читать ли дальше.
   // У вакансии в этом поле нижняя граница зарплаты, поэтому и подпись другая.
-  const amount = Number(String(parsed.budget || '').replace(/[^\d]/g, '')) || 0;
-  const pricePrefix = isVacancy ? 'от ' : '';
+  // «В день» и отсев мусора — как на карточке сайта (см. salaryUnit.js).
+  const { amount, prefix: pricePrefix, suffix: priceSuffix } = payParts(listingType, parsed.budget);
   // «Зарплата договорная» набранная крупным кеглем шире полосы, и рамка
   // упиралась в поля. Сокращаем — «з/п» на объявлении о работе читается
   // однозначно.
@@ -449,7 +450,7 @@ function layout(ctx, parsed, listingType, index, total, g) {
   // Рамку ценника меряем по конечной сумме и держим неподвижной: цифры на кадре
   // досчитываются, и рамка по ширине текста дёргалась бы все полсекунды. Кегль
   // тоже подбираем: «от 1 500 000 сом» тем же 104-м вылезала за поля полосы.
-  const priceFinal = amount ? `${pricePrefix}${money(amount)} сом` : priceFallback;
+  const priceFinal = amount ? `${pricePrefix}${money(amount)}${priceSuffix}` : priceFallback;
   let priceSize = 104;
   ctx.font = `${priceSize}px ${BOLD}`;
   while (priceSize > 60 && ctx.measureText(priceFinal).width + 72 > MAXW) {
@@ -495,7 +496,7 @@ function layout(ctx, parsed, listingType, index, total, g) {
     index, total,
     meta, metaSize,
     title, titleY, titleSize, titleLine,
-    amount, pricePrefix, priceFallback, priceWidth, priceY, priceSize,
+    amount, pricePrefix, priceSuffix, priceFallback, priceWidth, priceY, priceSize,
     dividerY,
     description, descriptionY, descSize, descLine,
   };
@@ -654,7 +655,7 @@ function drawListing(ctx, l, t, progress) {
   if (pp > 0) {
     const count = easeOut(at(t, 1.15, 0.9));
     const price = l.amount
-      ? `${l.pricePrefix}${money(Math.round((l.amount * count) / 10) * 10)} сом`
+      ? `${l.pricePrefix}${money(Math.round((l.amount * count) / 10) * 10)}${l.priceSuffix}`
       : l.priceFallback;
     ctx.save();
     ctx.globalAlpha = Math.min(1, pp * 2);

@@ -10,6 +10,12 @@ export const DAILY_UP_TO = 4999;
 const clean = (value) => (Number(value) >= JUNK_BELOW ? Number(value) : null);
 const money = (value) => value.toLocaleString('ru-RU');
 
+// Бюджет заказа — сумма за всю работу.
+export function formatBudget(value) {
+  const sum = clean(value);
+  return sum ? `${money(sum)} сом` : 'По договорённости';
+}
+
 // DAY или MONTH — для schema.org (см. VacancyDetail.jsx).
 export function salaryUnit(min, max) {
   const top = Math.max(clean(min) || 0, clean(max) || 0);

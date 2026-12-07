@@ -54,7 +54,7 @@ export default function BottomNav() {
           <Icon name="home" />
           <span>Главная</span>
         </NavLink>
-        <Link to="/orders" className={item(isWork)}>
+        <Link to="/vacancies" className={item(isWork)}>
           <Icon name="work" />
           <span>Работа</span>
         </Link>

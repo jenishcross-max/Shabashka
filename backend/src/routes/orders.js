@@ -12,6 +12,7 @@ const { abroadWork } = require('../abroad');
 const { forStudents } = require('../students');
 const bump = require('../bump');
 const spam = require('../spam');
+const { formPhone } = require('../phone');
 
 const router = express.Router();
 
@@ -270,10 +271,11 @@ async function validateOrderFields(body, { partial }) {
     else result.work_format = work_format;
   }
   if (!partial || whatsapp_phone !== undefined) {
-    const phone = String(whatsapp_phone || '').replace(/[^\d+]/g, '');
-    if (!phone) result.whatsapp_phone = null; // номер необязателен — можно только через сайт
-    else if (phone.length < 9) errors.push('Укажите корректный номер WhatsApp или оставьте поле пустым');
-    else result.whatsapp_phone = phone;
+    // Номер необязателен — можно только через сайт. Набранный приводим к +996:
+    // с «0500…» кнопка WhatsApp не открывается.
+    const phone = formPhone(whatsapp_phone);
+    if (phone === null) errors.push('Укажите номер WhatsApp в формате 0700 123 456 или оставьте поле пустым');
+    else result.whatsapp_phone = phone || null;
   }
   if (!partial || budget !== undefined) {
     const budgetValue = budget ? Number(budget) : null;

@@ -42,7 +42,7 @@ const siteShare = require('./siteShare');
 const tasksRepo = require('../tasksRepo');
 const { tag } = require('../sourceTag');
 const { num, plural, viewsWord, clamp, clock, whenText, agoText } = require('./format');
-const { money } = require('../money');
+const { payText } = require('../salaryUnit');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
 const EXPERIENCE_LEVELS = require('../experienceLevels');
 
@@ -172,7 +172,8 @@ function publicText(parsed, listingType, siteLink) {
     if (empExp) lines.push(empExp);
   }
   if (parsed.address) lines.push(`📍 ${parsed.address}`);
-  if (parsed.budget) lines.push(`💰 ${money(parsed.budget)} сом${isVacancy ? ' (от)' : ''}`);
+  const pay = payText(listingType, parsed.budget);
+  if (pay) lines.push(`💰 ${pay}`);
   if (parsed.phone) lines.push(`📞 ${parsed.phone}`);
   if (parsed.work_format === 'online') lines.push('💻 Удалённо');
   if (parsed.description) lines.push('', parsed.description);

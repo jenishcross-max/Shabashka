@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigationType } from 'react-router-dom';
 import { trackPageview } from './analytics';
+import { savedList } from './listState';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import BottomNav from './components/BottomNav';
@@ -199,13 +200,23 @@ function PublicSite() {
 
 function RouteTracker() {
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const seen = useRef(null);
 
+  // Фильтры списка меняют адрес сами (см. useListPage.js), по букве на символ
+  // поиска, — в Метрике это не просмотры.
   useEffect(() => {
+    if (navigationType === 'REPLACE' && seen.current === location.pathname) return;
+    seen.current = location.pathname;
     trackPageview(location.pathname + location.search);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, location.search]);
 
+  // Новая страница — с начала. Кроме списка, в который вернулись «назад»: он сам
+  // встаёт на то место, откуда ушли.
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if (!savedList(location, navigationType)) window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
 
   // Канонический адрес страницы для поисковиков. Параметры фильтров намеренно

@@ -107,15 +107,21 @@ router.post(
     const { body, error } = validateBody(req.body?.message);
     if (error) return res.status(400).json({ error });
 
-    const { rows: listingRows } = await db.query(`SELECT id, user_id, status FROM ${starter.table} WHERE id = $1`, [
-      listingId,
-    ]);
+    const { rows: listingRows } = await db.query(
+      `SELECT id, user_id, status, is_imported, whatsapp_phone FROM ${starter.table} WHERE id = $1`,
+      [listingId]
+    );
     const listing = listingRows[0];
     if (!listing) return res.status(404).json({ error: starter.notFound });
     if (listing.user_id === req.user.id) {
       return res.status(400).json({ error: 'Это ваше объявление — написать самому себе нельзя' });
     }
     if (listing.status !== 'open') return res.status(400).json({ error: starter.closed });
+    // Объявление из чата бот публикует от имени админа: сообщение ушло бы ему, а
+    // автор о нём не узнал бы. Номер автора на карточке есть — туда и пишут.
+    if (listing.is_imported && listing.whatsapp_phone) {
+      return res.status(400).json({ error: 'Это объявление из чата — автор не увидит сообщение на сайте. Позвоните или напишите ему в WhatsApp' });
+    }
 
     // ON CONFLICT DO UPDATE (а не DO NOTHING) — чтобы RETURNING отдал строку
     // и при повторном обращении, когда ветка уже существует.

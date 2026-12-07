@@ -287,8 +287,11 @@ test('сколько вакансий с сайта разослано', async (
   stats.counters['site.shared'] = 2;
   try {
     assert.match((await summary.build()).text, /\n🌐 Вакансий с сайта разослано: 2\n/);
+    stats.counters['site.held'] = 3;
+    assert.ok((await summary.build()).text.includes('🌐 Вакансий с сайта разослано: 2 · придержал фильтр: 3'));
   } finally {
     delete stats.counters['site.shared'];
+    delete stats.counters['site.held'];
   }
   assert.doesNotMatch((await summary.build()).text, /Вакансий с сайта/);
 });
@@ -311,7 +314,7 @@ test('сколько копий закрыто и сколько снял фил
   stats.counters['tidy.spam'] = 4;
   try {
     const { text } = await summary.build();
-    assert.match(text, /\n🧹 Убрано сегодня: копий вакансий 961 · снято фильтром мошенников 4(\n|$)/);
+    assert.match(text, /\n🧹 Убрано сегодня: копий 961 · снято фильтром мошенников 4(\n|$)/);
   } finally {
     delete stats.counters['tidy.repeats'];
     delete stats.counters['tidy.spam'];

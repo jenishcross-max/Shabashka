@@ -84,3 +84,30 @@ test('сбой раздачи не роняет размещение', async () 
   const failing = { spread: async () => { throw new Error('Telegram недоступен'); } };
   assert.equal(await siteShare.share(await vacancy('Курьер', otherId), failing), false);
 });
+
+// Ревью 3 декабря 2026: сетевой найм и «Ищу работу», поданные на сайте, уходили в
+// Threads и группу — форма отбивает только запрещённое (spam.forbidden), остальное
+// решает админ. На сайте они и остаются, а раздавать их подписчикам незачем.
+test('сетевой найм, номер из чёрного списка и соискателя не раздаём', async () => {
+  const { rows } = await db.query(
+    `INSERT INTO users (name, email, phone, password_hash, email_verified, role)
+     VALUES ('Третий', 'boss3@test.kg', '+996700007003', 'x', true, 'customer') RETURNING id`
+  );
+  const owner = rows[0].id;
+  spread.length = 0;
+  const before = await feedStats.day();
+
+  const mlm = { ...(await vacancy('Партнёр', owner)), conditions: 'MLM проект, финансовая независимость за полгода, пиши в лс' };
+  assert.equal(await siteShare.share(mlm, deps), false);
+  assert.equal(await siteShare.share(await vacancy('Ищу работу швеёй', owner), deps), false);
+
+  const blocklist = requireSrc('telegram/blocklist.js');
+  await blocklist.add(['+996555990011'], 'спам');
+  assert.equal(await siteShare.share({ ...(await vacancy('Повар', owner)), whatsapp_phone: '+996 555 99 00 11' }, deps), false);
+
+  assert.equal(spread.length, 0);
+  const after = await feedStats.day();
+  assert.equal((after['site.held'] || 0) - (before['site.held'] || 0), 3);
+  // Норму автора придержанное не тратит.
+  assert.equal(await siteShare.share(await vacancy('Пекарь', owner), deps), true);
+});

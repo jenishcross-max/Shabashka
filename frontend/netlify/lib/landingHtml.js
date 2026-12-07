@@ -32,7 +32,7 @@ function links(current) {
 // landing — и раздел из SECTIONS (главная, /vacancies): у него нет slug, и в
 // ссылках внизу — все посадочные.
 //
-// noindex — страница работодателя, где сейчас пусто (landing.hideEmpty).
+// noindex — страница, где сейчас пусто (см. edge-functions/landing-meta.js).
 export function landingHtml(html, { landing, url, items = [], noindex = false }) {
   const title = `${landing.title} — Шабашка`;
   let out = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`);

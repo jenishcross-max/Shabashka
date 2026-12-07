@@ -19,6 +19,7 @@ import { landingForCategory, landingPath } from '../landings';
 import { StudentBadge } from '../components/StudentField';
 import { salaryUnit, JUNK_BELOW } from '../salary';
 import { trackContact, telLink } from '../contact';
+import { lastList } from '../listState';
 
 // schema.org JobPosting ожидает свои значения employmentType, а не наши внутренние коды.
 const SCHEMA_EMPLOYMENT_TYPE = {
@@ -125,8 +126,10 @@ export default function VacancyDetail() {
       )
   );
 
+  // Разметка — только у живой вакансии: закрытую Google показал бы как открытую,
+  // а примера не существует (как в backend/src/meta.js).
   useJsonLd(
-    vacancy && {
+    vacancy && vacancy.status === 'open' && !vacancy.is_example && {
       '@context': 'https://schema.org/',
       '@type': 'JobPosting',
       title: vacancy.title,
@@ -181,10 +184,13 @@ export default function VacancyDetail() {
   const isOwner = user?.id === vacancy.user_id;
   const views = shownViews(vacancy, isOwner);
   const categoryLanding = landingForCategory(vacancy.category);
+  // Вакансию из чата публикует бот от имени админа: переписка на сайте ушла бы
+  // ему, а не работодателю. Есть номер — остаются звонок и WhatsApp.
+  const chatHere = !(vacancy.is_imported && vacancy.whatsapp_phone);
 
   return (
     <div className="order-detail-wrap">
-      <Link to="/vacancies" className="back-link">
+      <Link to={lastList('/vacancies')} state={{ restore: true }} className="back-link">
         ← Ко всем вакансиям
       </Link>
       <div className="order-detail">
@@ -256,7 +262,7 @@ export default function VacancyDetail() {
             // хотя в посте номер есть и звонят оттуда в одно касание (аудит
             // 12 ноября 2026, см. docs/research).
             <div className="contact-bar">
-              <a className="contact-call" href={telLink(vacancy.whatsapp_phone)} onClick={() => trackContact(vacancy.id, 'tel')}>
+              <a className="contact-call" href={telLink(vacancy.whatsapp_phone)} onClick={() => trackContact('vacancy', vacancy.id, 'tel')}>
                 📞 Позвонить
               </a>
               <a
@@ -264,7 +270,7 @@ export default function VacancyDetail() {
                 href={waLink(vacancy.whatsapp_phone, vacancy.title)}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => trackContact(vacancy.id, 'wa')}
+                onClick={() => trackContact('vacancy', vacancy.id, 'wa')}
               >
                 💬 WhatsApp
               </a>
@@ -285,7 +291,7 @@ export default function VacancyDetail() {
 
         {!vacancy.is_example && vacancy.status !== 'closed' && (
           <>
-            {!isOwner && (
+            {!isOwner && chatHere && (
               <div className="apply-box">
                 <h3>Или напишите прямо здесь</h3>
                 {user ? (
@@ -339,7 +345,9 @@ export default function VacancyDetail() {
 
         {!vacancy.is_example && (
           <p className="hint">
-            {vacancy.whatsapp_phone
+            {!chatHere
+              ? 'Звоните или пишите в WhatsApp — регистрация не нужна.'
+              : vacancy.whatsapp_phone
               ? 'В WhatsApp можно написать без регистрации. Переписка на сайте — для тех, кто вошёл в аккаунт.'
               : 'Работодатель не указал WhatsApp — написать можно только через переписку на сайте, для этого нужен аккаунт.'}
           </p>

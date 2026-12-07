@@ -11,6 +11,7 @@ const repo = require('../rubricsRepo');
 const social = require('../social');
 const { weight, THREADS_LIMIT } = require('../social/video');
 const { money } = require('../money');
+const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { clamp, plural } = require('./format');
 const { morningHead } = require('../morning');
@@ -25,11 +26,10 @@ const MIN_ITEMS = 3;
 const TITLE_MAX = 40;
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
-const salaryText = ({ min, max }) => (max && max > min ? `${money(min)}–${money(max)} сом` : `от ${money(min)} сом`);
 // У студентов зарплата не обязательна (топ берёт только с ней): без неё — город,
 // а не «от null сом».
 const salaryAndCity = (item) =>
-  item.salary.min ? `${salaryText(item.salary)}, ${item.parsed.city}` : item.parsed.city;
+  [payText('vacancy', item.salary.min, item.salary.max), item.parsed.city].filter(Boolean).join(', ');
 
 // Сумма меньше 5 000 сом — оплата за день или смену: месячной зарплаты такой
 // не бывает (см. dailyPay в rubricsRepo.js).
@@ -81,13 +81,13 @@ const RUBRICS = [
     hour: 13,
     days: EVERY_DAY,
     async make(deps) {
-      const items = await repo.freshOrders();
+      // За сутки набралось мало — за двое, как утренний топ: пост выходит каждый день.
+      let items = await repo.freshOrders();
+      if (items.length < MIN_ITEMS) items = await repo.freshOrders({ hours: 48 });
       if (items.length < MIN_ITEMS) return null;
       return {
         head: () => '🧰 Подработка на сегодня — свежие заказы',
-        lines: numbered(items, ({ parsed }) =>
-          parsed.budget ? `${money(parsed.budget)} сом, ${parsed.city}` : parsed.city
-        ),
+        lines: numbered(items, ({ parsed }) => [payText('order', parsed.budget), parsed.city].filter(Boolean).join(', ')),
         more: { label: 'Все заказы', url: deps.siteUrl('order') },
         tail: '🔔 Подпишись — свежая подработка каждый день',
         items,

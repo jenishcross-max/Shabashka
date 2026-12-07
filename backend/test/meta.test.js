@@ -93,7 +93,7 @@ test('Googlebot получает вакансию целиком, без пер�
   assert.doesNotMatch(html, /<h2>Условия<\/h2>/, 'пустой раздел не выводим');
   assert.match(html, /от 1 500 сом/);
   assert.match(html, /Сменный график/);
-  assert.match(html, /<meta name="description" content="Другое · Бишкек · от 1 500 сом — /);
+  assert.match(html, /<meta name="description" content="Другое · Бишкек · от 1 500 сом в день — /);
   assert.doesNotMatch(html, /name="robots"/, 'открытую вакансию индексировать можно');
   assert.doesNotMatch(html, /<script>alert/, 'текст объявления экранирован');
   assert.match(html, /href="https:\/\/xn--80aaac0cyed\.com\/vacancies\/200"/, 'ссылки на соседние вакансии');
@@ -149,6 +149,13 @@ test('закрытое объявление — превью остаётся, �
   rows.vacancies = [{ ...VACANCY, status: 'closed' }];
   const closed = await (await get('/vacancies/131')).text();
   assert.doesNotMatch(closed, /JobPosting/, 'закрытую вакансию Google не покажет в блоке вакансий как открытую');
+  rows.vacancies = [{ ...VACANCY, is_example: true }];
+  assert.doesNotMatch(await (await get('/vacancies/131')).text(), /JobPosting/, 'пример — не вакансия');
+  rows.orders = [{ ...ORDER, budget: 26 }];
+  const junk = await (await get('/orders/154')).text();
+  assert.match(junk, /Цена договорная/, '«26 сом» — ошибка разбора');
+  assert.doesNotMatch(junk, /26 сом/);
+  rows.orders = [ORDER];
   rows.vacancies = [VACANCY];
 });
 

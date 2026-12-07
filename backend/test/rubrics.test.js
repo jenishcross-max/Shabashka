@@ -45,6 +45,7 @@ const data = {
     vacancy(12, 'Аниматор на праздники', null, { for_students: true }),
   ],
   orders: [order(9, 'Покрасить забор', 3000), order(10, 'Грузчик на 2 часа', null), order(11, 'Собрать шкаф', 1500)],
+  ordersTwoDays: [],
   // Вечерние рубрики спроса (аудит 12 ноября 2026): склад, стройка и офис
   // открывают вдвое чаще общепита; «оплата за день» — сумма меньше 5 000 сом.
   demand: [
@@ -69,7 +70,7 @@ const requireSrc = install({
       return data.top;
     },
     forStudents: async () => data.students,
-    freshOrders: async () => data.orders,
+    freshOrders: async ({ hours = 24 } = {}) => (hours > 24 ? data.ordersTwoDays : data.orders),
     salaryStats: async () => data.stats,
     byCategories: async () => data.demand,
     dailyPay: async () => data.daily,
@@ -156,6 +157,19 @@ test('в воскресенье — сколько платят в Бишкек�
   );
   assert.match(post.text, /по 101 вакансии за месяц: половина предлагает больше, половина — меньше\./);
   assert.deepEqual(post.items, [], 'кадров для ролика нет');
+});
+
+// С 6 декабря 2026 «Ищу работу» и сетевой найм в подборку не идут: постов от этого
+// меньше стать не должно.
+test('заказов за сутки мало — берём за двое', async () => {
+  shared.length = 0;
+  const saved = data.orders;
+  data.orders = saved.slice(0, 2);
+  data.ordersTwoDays = saved;
+  assert.equal(await rubrics.tick(deps, bishkek(7, 13, 5)), 'ok');
+  assert.ok(shared[0].text.includes('3. Собрать шкаф'));
+  data.orders = saved;
+  data.ordersTwoDays = [];
 });
 
 test('мало данных — пропуск, а не пустой пост', async () => {

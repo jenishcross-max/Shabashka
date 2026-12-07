@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import VacancyCard from '../components/VacancyCard';
 import CityAutocomplete from '../components/CityAutocomplete';
 import { useCities } from '../useCities';
+import { useListPage } from '../useListPage';
 import { pageList } from '../pagination';
 import { SkeletonBox, SkeletonOrderCard } from '../components/Skeleton';
 import { useMeta } from '../useMeta';
@@ -22,6 +22,15 @@ const SORTS = [
   { value: 'salaryAsc', label: 'Зарплата: меньше' },
 ];
 
+// Фильтры списка — в адресе (см. listState.js): ссылки с главной и из шапки
+// ведут на готовый список, а «назад» с карточки его не сбрасывает.
+const FILTERS = { q: '', city: '', category: [], employmentType: '', students: false, sort: 'new', page: 1 };
+
+const load = ({ students, ...filters }) =>
+  api
+    .vacancies({ ...filters, students: students ? 1 : '', limit: 8 })
+    .then(({ vacancies, ...meta }) => ({ items: vacancies, ...meta }));
+
 export default function Vacancies() {
   // Тот же заголовок видит робот (SECTIONS в landings.js).
   useMeta(
@@ -30,28 +39,18 @@ export default function Vacancies() {
   );
   const cities = useCities();
   const phone = useMediaQuery(PHONE);
-  const [searchParams] = useSearchParams();
+  const { filters, change, items: vacancies, meta, loading, error } = useListPage(FILTERS, load);
+  const { q, city, category: selectedCategories, employmentType, students, sort, page } = filters;
   const [categories, setCategories] = useState([]);
   const [counts, setCounts] = useState(null);
   const [employmentTypes, setEmploymentTypes] = useState([]);
-  const [vacancies, setVacancies] = useState([]);
-  const [meta, setMeta] = useState({ total: 0, page: 1, pages: 1 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [q, setQ] = useState('');
-  const [city, setCity] = useState('');
-  const [selectedCategories, setSelectedCategories] = useState([]);
-  const [employmentType, setEmploymentType] = useState('');
-  const [students, setStudents] = useState(false);
   const [studentCount, setStudentCount] = useState(0);
   // Число у фильтра — вместе с подработками: с ним выходят и они (CrossResults).
   const [studentOrders, setStudentOrders] = useState(0);
   // Сколько нашлось в подработке по тому же поиску — для строки над пустым списком.
   const [crossTotal, setCrossTotal] = useState(null);
-  const [sort, setSort] = useState('new');
-  const [page, setPage] = useState(1);
 
   useEffect(() => {
     api.categories().then(({ categories }) => setCategories(categories));
@@ -70,69 +69,19 @@ export default function Vacancies() {
     });
   }, [students]);
 
-  // Категория/город/поиск приходят через query-параметры — так работают
-  // ссылки с главной и из навбара.
-  useEffect(() => {
-    const cat = searchParams.get('category');
-    setSelectedCategories(cat ? [cat] : []);
-    setCity(searchParams.get('city') || '');
-    setQ(searchParams.get('q') || '');
-    const et = searchParams.get('employmentType');
-    if (et) setEmploymentType(et);
-    // «Работа для студентов» с главной ведёт сюда с ?students=1.
-    setStudents(searchParams.get('students') === '1');
-    setPage(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    searchParams.get('category'),
-    searchParams.get('city'),
-    searchParams.get('q'),
-    searchParams.get('employmentType'),
-    searchParams.get('students'),
-  ]);
-
-  useEffect(() => {
-    setLoading(true);
-    setError('');
-    const handle = setTimeout(() => {
-      api
-        .vacancies({
-          q,
-          city,
-          category: selectedCategories,
-          employmentType,
-          students: students ? 1 : '',
-          sort,
-          page,
-          limit: 8,
-        })
-        .then(({ vacancies, ...m }) => {
-          setVacancies(vacancies);
-          setMeta(m);
-        })
-        .catch((e) => setError(e.message))
-        .finally(() => setLoading(false));
-    }, 250);
-    return () => clearTimeout(handle);
-  }, [q, city, selectedCategories, employmentType, students, sort, page]);
-
   function toggleCategory(c) {
-    setPage(1);
-    setSelectedCategories((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
+    const has = selectedCategories.includes(c);
+    change({ category: has ? selectedCategories.filter((x) => x !== c) : [...selectedCategories, c] });
   }
 
   function goToPage(p) {
     document.activeElement?.blur();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    setPage(p);
+    change({ page: p });
   }
 
   const activeFilters = selectedCategories.length + (employmentType ? 1 : 0);
-  function resetFilters() {
-    setPage(1);
-    setSelectedCategories([]);
-    setEmploymentType('');
-  }
+  const resetFilters = () => change({ category: [], employmentType: '' });
 
   const query = q.trim();
   function emptyText() {
@@ -147,10 +96,7 @@ export default function Vacancies() {
     <StudentFilter
       checked={students}
       count={studentCount + studentOrders}
-      onChange={(v) => {
-        setPage(1);
-        setStudents(v);
-      }}
+      onChange={(v) => change({ students: v })}
     />
   );
 
@@ -162,24 +108,18 @@ export default function Vacancies() {
           type="search"
           placeholder="Поиск по вакансиям…"
           value={q}
-          onChange={(e) => {
-            setPage(1);
-            setQ(e.target.value);
-          }}
+          onChange={(e) => change({ q: e.target.value })}
         />
         <CityAutocomplete
           placeholder="Город"
           cities={cities}
           value={city}
-          onChange={(v) => {
-            setPage(1);
-            setCity(v);
-          }}
+          onChange={(v) => change({ city: v })}
         />
         {phone ? (
           <FiltersButton active={activeFilters} onClick={() => setFiltersOpen(true)} />
         ) : (
-          <button type="button" onClick={() => setPage(1)}>
+          <button type="button" onClick={() => change({})}>
             Найти
           </button>
         )}
@@ -211,10 +151,7 @@ export default function Vacancies() {
                   type="radio"
                   name="employment"
                   checked={employmentType === ''}
-                  onChange={() => {
-                    setPage(1);
-                    setEmploymentType('');
-                  }}
+                  onChange={() => change({ employmentType: '' })}
                 />
                 Любая
               </label>
@@ -224,10 +161,7 @@ export default function Vacancies() {
                     type="radio"
                     name="employment"
                     checked={employmentType === t.value}
-                    onChange={() => {
-                      setPage(1);
-                      setEmploymentType(t.value);
-                    }}
+                    onChange={() => change({ employmentType: t.value })}
                   />
                   {t.label}
                 </label>
@@ -250,7 +184,7 @@ export default function Vacancies() {
                   </>
                 )}
               </span>
-              <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value)}>
+              <select className="sort-select" value={sort} onChange={(e) => change({ sort: e.target.value })}>
                 {SORTS.map((s) => (
                   <option key={s.value} value={s.value}>
                     {s.label}

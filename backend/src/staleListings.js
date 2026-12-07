@@ -10,7 +10,7 @@
 // видит «Закрыта», а не звонит впустую.
 //
 // Тем же проходом:
-// - копии одной вакансии закрываются (closeRepeats);
+// - копии одной вакансии или заказа закрываются (closeRepeats);
 // - опубликованное заново проверяется фильтром мошенников (spamSweep.auto).
 const db = require('./db');
 const { invalidate } = require('./cache');
@@ -51,38 +51,72 @@ async function closeStale() {
 // поднимает старую карточку, см. repeatOf в telegram/imports.js), а висящие
 // закрываем: остаётся последняя поднятая или созданная, импорты копий
 // переходят на неё — «🔎 Найти и снять» по старому посту снимет её.
-// Не трогаем, как и выше, поданное на сайте и закреплённое, а ещё платную
-// рекламу (у неё свои поднятия, см. adRaises.js) и вакансии без номера.
+// Не трогаем, как и выше, поданное на сайте и закреплённое, а ещё объявления без
+// номера. С 6 декабря 2026 так же закрываются копии заказов.
+//
+// Платная реклама — мягче: рекламодатель присылает её снова, каждый раз новой
+// карточкой. Старую закрываем, только когда ей больше AD_DAYS, впереди нет
+// поднятий (см. adRaises.js) и висит копия посвежее. Импорт остаётся при ней: в
+// «📣 Реклама» это отдельные рекламы.
+const AD_DAYS = 7;
+const TABLES = [
+  ['vacancies', 'vacancy_id'],
+  ['orders', 'order_id'],
+];
+
 async function closeRepeats() {
+  let closed = 0;
+  for (const [table, link] of TABLES) closed += await closeCopies(table, link);
+  if (!closed) return 0;
+  invalidate('home:');
+  console.log(`[свежесть] закрыл копии объявлений из чатов: ${closed}`);
+  await feedStats.bump('tidy.repeats', closed);
+  return closed;
+}
+
+async function closeCopies(table, link) {
   const { rows } = await db.query(
-    `SELECT v.id, v.title, v.whatsapp_phone FROM vacancies v
+    `SELECT v.id, v.title, v.whatsapp_phone, ad.is_ad, ad.busy FROM ${table} v
+       LEFT JOIN LATERAL (
+         SELECT true AS is_ad,
+                bool_or(il.created_at > NOW() - make_interval(days => $1::int)
+                        OR EXISTS (SELECT 1 FROM ad_raises r
+                                    WHERE r.import_id = il.id AND r.status IN ('pending', 'running'))) AS busy
+           FROM imported_listings il WHERE il.${link} = v.id AND il.is_ad
+         HAVING COUNT(*) > 0
+       ) ad ON true
       WHERE v.status = 'open' AND v.is_imported AND v.pinned = 0
-        AND NOT EXISTS (SELECT 1 FROM imported_listings il WHERE il.vacancy_id = v.id AND il.is_ad)
-      ORDER BY COALESCE(v.bumped_at, v.created_at) DESC, v.id DESC`
+      ORDER BY COALESCE(v.bumped_at, v.created_at) DESC, v.id DESC`,
+    [AD_DAYS]
   );
   const keepers = new Map();
+  const seen = new Set(); // и реклама, и обычные
   const closing = [];
+  const oldAds = [];
   for (const row of rows) {
     const phone = String(row.whatsapp_phone || '').replace(/\D/g, '').slice(-9);
     const title = titleKey(row.title);
     if (phone.length < 9 || !title) continue;
     const key = `${phone}|${title}`;
+    const newer = seen.has(key);
+    seen.add(key);
+    if (row.is_ad) {
+      if (newer && !row.busy) oldAds.push(row.id);
+      continue;
+    }
     if (keepers.has(key)) closing.push([row.id, keepers.get(key)]);
     else keepers.set(key, row.id);
   }
-  if (!closing.length) return 0;
+  if (!closing.length && !oldAds.length) return 0;
   const ids = closing.map(([id]) => id);
   const keep = closing.map(([, id]) => id);
   await db.query(
-    `UPDATE imported_listings il SET vacancy_id = m.keep
-       FROM unnest($1::int[], $2::int[]) AS m(id, keep) WHERE il.vacancy_id = m.id`,
+    `UPDATE imported_listings il SET ${link} = m.keep
+       FROM unnest($1::int[], $2::int[]) AS m(id, keep) WHERE il.${link} = m.id`,
     [ids, keep]
   );
-  const closed = (await db.query(`UPDATE vacancies SET status = 'closed' WHERE id = ANY($1::int[])`, [ids])).rowCount || 0;
-  invalidate('home:');
-  console.log(`[свежесть] закрыл копии вакансий из чатов: ${closed}`);
-  await feedStats.bump('tidy.repeats', closed);
-  return closed;
+  const done = await db.query(`UPDATE ${table} SET status = 'closed' WHERE id = ANY($1::int[])`, [[...ids, ...oldAds]]);
+  return done.rowCount || 0;
 }
 
 // Сразу при старте и раз в час. Ночью сервис спит (см. keepalive.js) — значит,

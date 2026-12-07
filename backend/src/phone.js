@@ -25,6 +25,17 @@ function normalizePhone(value, { foreign = false } = {}) {
   return null;
 }
 
+// Номер, набранный руками в форме сайта. '' — поле пустое, null — не номер.
+// Форма — живой человек, поэтому чужая страна годится: «+90…», «8 705…».
+function formPhone(value) {
+  const raw = String(value ?? '').trim();
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  const phone = normalizePhone(raw, { foreign: true });
+  if (phone) return phone;
+  return /^\+(?!996)/.test(raw) && /^\d{10,15}$/.test(digits) ? `+${digits}` : null;
+}
+
 const chunks = (text) => String(text ?? '').match(CHUNK) || [];
 
 // Есть ли в тексте что-то похожее на телефон. Нужна не для разбора, а для
@@ -49,4 +60,4 @@ function phonesIn(text, opts) {
   return [...new Set(chunks(text).map((chunk) => normalizePhone(chunk, opts)).filter(Boolean))];
 }
 
-module.exports = { normalizePhone, hasPhone, phoneFrom, phonesIn };
+module.exports = { normalizePhone, formPhone, hasPhone, phoneFrom, phonesIn };

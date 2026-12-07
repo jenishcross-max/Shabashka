@@ -96,3 +96,39 @@ test('платную рекламу не склеиваем: у неё свои 
   assert.notEqual(second.id, first.id);
   assert.equal(second.repeat, undefined);
 });
+
+// Ревью 3 декабря 2026: у заказов повтора не было, и одна бригада с «Керек
+// жумушчу» занимала полсписка подработки.
+test('повтор заказа поднимает старую карточку и обновляет её: день и место уже другие', async () => {
+  const loaders = {
+    ...BARISTA,
+    listing_type: 'order',
+    title: 'Грузчики на день',
+    description: 'Сегодня, Джал, 2 человека',
+    phone: '+996 700 444 555',
+    budget: 2000,
+  };
+  const first = await publish(loaders);
+  await age('orders', first.id, '2 days');
+  const again = await publish({ ...loaders, title: 'ГРУЗЧИКИ на день!', phone: '+996700444555', description: 'Завтра, Ошский рынок', budget: 2500 });
+
+  assert.equal(again.type, 'order');
+  assert.equal(again.id, first.id);
+  assert.equal(again.repeat, true);
+  const card = await one('SELECT description, budget, bumped_at FROM orders WHERE id = $1', [first.id]);
+  assert.equal(card.description, 'Завтра, Ошский рынок');
+  assert.equal(card.budget, 2500);
+  assert.ok(card.bumped_at);
+  const row = await one('SELECT status, order_id FROM imported_listings ORDER BY id DESC LIMIT 1');
+  assert.deepEqual(row, { status: 'published', order_id: first.id });
+
+  await db.query("UPDATE orders SET status = 'closed' WHERE id = $1", [first.id]);
+  const fresh = await publish(loaders);
+  assert.notEqual(fresh.id, first.id, 'закрытый не поднимаем');
+
+  const paid = await publish({ ...loaders, title: 'Грузчики, реклама' }, { ad: true });
+  const paidAgain = await publish({ ...loaders, title: 'Грузчики, реклама' }, { ad: true });
+  assert.notEqual(paidAgain.id, paid.id, 'платную рекламу не склеиваем');
+  const fromGroup = await publish({ ...loaders, title: 'Грузчики, реклама', description: 'Пост из группы' });
+  assert.notEqual(fromGroup.id, paidAgain.id, 'текст рекламы пост из группы не переписывает');
+});

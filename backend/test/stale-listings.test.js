@@ -87,3 +87,51 @@ test('свежей считается поднятая, а не созданна
   assert.equal(await status(bumped), 'open');
   assert.equal(await status(created), 'closed');
 });
+
+// Ревью 3 декабря 2026: копии заказов и старой рекламы висели дальше — у одного
+// номера 25 открытых объявлений.
+test('копии заказов закрываются так же', async () => {
+  const order = async (daysAgo) =>
+    (
+      await db.query(
+        `INSERT INTO orders (user_id, title, description, category, city, whatsapp_phone, is_imported, created_at)
+         VALUES ($1, 'Керек жумушчу', 'Описание', 'Другое', 'Бишкек', '0555 100 200', true, NOW() - make_interval(days => $2::int))
+         RETURNING id`,
+        [owner, daysAgo]
+      )
+    ).rows[0].id;
+  const old = await order(3);
+  const fresh = await order(1);
+  const { rows } = await db.query(
+    "INSERT INTO imported_listings (source, status, order_id) VALUES ('channel', 'published', $1) RETURNING id",
+    [old]
+  );
+  assert.equal(await stale.closeRepeats(), 1);
+  const statuses = await db.query('SELECT id, status FROM orders ORDER BY id');
+  assert.deepEqual(statuses.rows, [{ id: old, status: 'closed' }, { id: fresh, status: 'open' }]);
+  assert.equal((await db.query('SELECT order_id FROM imported_listings WHERE id = $1', [rows[0].id])).rows[0].order_id, fresh);
+});
+
+test('копия платной рекламы — только старше недели, без поднятий впереди и когда есть свежее', async () => {
+  const ad = async (title, daysAgo) => {
+    const id = await vacancy(title, '+996500160633', { daysAgo });
+    const importId = await linked(id, { isAd: true });
+    await db.query('UPDATE imported_listings SET created_at = NOW() - make_interval(days => $2::int) WHERE id = $1', [importId, daysAgo]);
+    return { id, importId };
+  };
+  const old = await ad('Бариста в кофейню', 12);
+  const raised = await ad('Бариста в кофейню', 9);
+  const week = await ad('Бариста в кофейню', 5);
+  const fresh = await ad('Бариста в кофейню', 1);
+  const only = await ad('Повар в кофейню', 15);
+  await db.query(
+    "INSERT INTO ad_raises (import_id, chat_id, due_at) VALUES ($1, 1, NOW() + INTERVAL '1 day')",
+    [raised.importId]
+  );
+
+  assert.equal(await stale.closeRepeats(), 1);
+  assert.equal(await status(old.id), 'closed');
+  for (const { id } of [raised, week, fresh, only]) assert.equal(await status(id), 'open', `#${id}`);
+  const { rows } = await db.query('SELECT vacancy_id FROM imported_listings WHERE id = $1', [old.importId]);
+  assert.equal(rows[0].vacancy_id, old.id, 'у рекламы своя карточка: в «📣 Реклама» она остаётся собой');
+});
