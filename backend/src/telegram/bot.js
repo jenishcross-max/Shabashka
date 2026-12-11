@@ -42,7 +42,7 @@ const vacancyEvents = require('../vacancyEvents');
 const siteShare = require('./siteShare');
 const tasksRepo = require('../tasksRepo');
 const { tag } = require('../sourceTag');
-const { num, plural, viewsWord, clamp, clock, whenText, agoText } = require('./format');
+const { num, plural, viewsWord, clamp, clock, whenText, agoText, repeatLine } = require('./format');
 const { payText } = require('../salaryUnit');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
 const EXPERIENCE_LEVELS = require('../experienceLevels');
@@ -379,7 +379,7 @@ async function shareToSocial(
   parsed,
   listingType,
   siteLink,
-  { priority = false, importId = null, dmChatId = null, quiet = false } = {}
+  { priority = false, importId = null, dmChatId = null, quiet = false, repeat = '' } = {}
 ) {
   try {
     const result = await social.shareListing(
@@ -387,7 +387,7 @@ async function shareToSocial(
       listingType,
       siteLink,
       { chatId, importId, ...(quiet ? { quiet: true } : {}), ...(dmChatId ? { dmChatId, dmLink: siteLink } : {}) },
-      { priority }
+      { priority, repeat }
     );
     if (quiet) return;
     const lines = [];
@@ -401,6 +401,8 @@ async function shareToSocial(
           : `🧵 Threads: ${result.threadsWaiting}-й в очереди, посты идут раз в ${social.THREADS_INTERVAL_MIN} мин`
       );
     }
+
+    if (result.repeatSkipped) lines.push('🎬 Instagram: повтор в очередь не ставлю — место займёт новое объявление');
 
     if (result.queued) {
       // Ролик выходит по расписанию, а не сразу (см. RELEASE_INTERVAL_MS в
@@ -871,7 +873,11 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
   // Платное объявление и в канале, и в WhatsApp помечено так же, как в соцсетях
   // (см. adLine в social/video.js).
   const adMark = priority && social.adLine() ? `${social.adLine()}\n` : '';
-  const body = `${adMark}${publicText(ready, result.type, '')}`;
+  // Повтор того же объявления — с пометкой «🔁 Снова ищут · впервые 6 дек.»
+  // (аудит 10.12, п.8): в группе он не выглядит дублем, в Instagram не едет.
+  const repeat = result.repeat && !priority ? repeatLine(result.firstAt) : '';
+  const repeatMark = repeat ? `${repeat}\n` : '';
+  const body = `${adMark}${repeatMark}${publicText(ready, result.type, '')}`;
   const publicMsg = `${adMark}${publicText(ready, result.type, shown)}`;
   const linkTag = siteLink ? `\n\n<a href="${siteLink}">${tg.esc(shown)}</a>` : '';
   // В канал — с меткой Telegram (см. sourceTag.js), админу — без: его заходы
@@ -898,7 +904,7 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
   }
 
   if (quiet) {
-    shareToSocial(chatId, ready, result.type, shown, { priority, importId: id, quiet: true }).catch((err) =>
+    shareToSocial(chatId, ready, result.type, shown, { priority, importId: id, quiet: true, repeat }).catch((err) =>
       console.error('Соцсети:', err)
     );
     return result.type;
@@ -934,7 +940,7 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
 
   // Намеренно без await: ролик едет своим ходом, следующее объявление из пачки
   // не должно ждать кодирования и загрузки на площадки.
-  shareToSocial(chatId, ready, result.type, shown, { priority, importId: id }).catch((err) =>
+  shareToSocial(chatId, ready, result.type, shown, { priority, importId: id, repeat }).catch((err) =>
     console.error('Соцсети:', err)
   );
   return result.type;

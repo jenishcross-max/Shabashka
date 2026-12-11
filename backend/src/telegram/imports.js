@@ -232,15 +232,15 @@ async function repeatOf(table, parsed) {
   const key = titleKey(parsed.title);
   if (!phone || !key) return null;
   const { rows } = await db.query(
-    `SELECT id, title FROM ${table}
+    `SELECT id, title, created_at FROM ${table}
       WHERE status = 'open' AND is_imported AND regexp_replace(COALESCE(whatsapp_phone, ''), '[^0-9]', '', 'g') = $1
         AND COALESCE(bumped_at, created_at) > NOW() - make_interval(days => $2)
         ${NOT_PAID[table]}
       ORDER BY id DESC`,
     [phone, REPEAT_DAYS]
   );
-  const same = rows.find((v) => titleKey(v.title) === key);
-  return same ? same.id : null;
+  // Строка целиком: по created_at пост повтора скажет «впервые 6 дек.».
+  return rows.find((v) => titleKey(v.title) === key) || null;
 }
 
 async function publish(id) {
@@ -283,13 +283,13 @@ async function publish(id) {
   if (parsed.listing_type === 'vacancy') {
     const repeat = row.is_ad ? null : await repeatOf('vacancies', parsed);
     if (repeat) {
-      await db.query('UPDATE vacancies SET bumped_at = NOW() WHERE id = $1', [repeat]);
+      await db.query('UPDATE vacancies SET bumped_at = NOW() WHERE id = $1', [repeat.id]);
       await db.query(
         "UPDATE imported_listings SET status = 'published', published_at = NOW(), vacancy_id = $1 WHERE id = $2",
-        [repeat, id]
+        [repeat.id, id]
       );
       invalidate('home:');
-      return { type: 'vacancy', id: repeat, repeat: true };
+      return { type: 'vacancy', id: repeat.id, repeat: true, firstAt: repeat.created_at || null };
     }
 
     const inserted = await db.query(
@@ -327,7 +327,7 @@ async function publish(id) {
   const repeat = row.is_ad ? null : await repeatOf('orders', parsed);
   if (repeat) {
     await db.query('UPDATE orders SET bumped_at = NOW(), description = $2, city = $3, address = $4, budget = $5 WHERE id = $1', [
-      repeat,
+      repeat.id,
       parsed.description,
       parsed.city,
       parsed.address,
@@ -335,10 +335,10 @@ async function publish(id) {
     ]);
     await db.query(
       "UPDATE imported_listings SET status = 'published', published_at = NOW(), order_id = $1 WHERE id = $2",
-      [repeat, id]
+      [repeat.id, id]
     );
     invalidate('home:');
-    return { type: 'order', id: repeat, repeat: true };
+    return { type: 'order', id: repeat.id, repeat: true, firstAt: repeat.created_at || null };
   }
 
   const inserted = await db.query(

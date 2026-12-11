@@ -313,9 +313,11 @@ const THREADS_LIMIT = 500;
 // хештегов. Тег у Threads один на пост и уходит отдельным полем (см. cleanTag в
 // threads.js); решётки в тексте, кроме первой, оставались просто словами и
 // занимали место у описания.
-function threadsText(parsed, listingType, siteLink, { ad = false, follow = '', more = '' } = {}) {
+function threadsText(parsed, listingType, siteLink, { ad = false, follow = '', more = '', repeat = '' } = {}) {
   const head = [`${label(listingType, parsed)}: ${parsed.title || ''}`.trim()];
   if (ad && adLine()) head.unshift(adLine());
+  // «🔁 Снова ищут · впервые 6 дек.» — повтор того же объявления (аудит, п.8).
+  else if (repeat) head.unshift(repeat);
 
   const meta = metaLine(parsed, listingType);
   if (meta) head.push(meta);

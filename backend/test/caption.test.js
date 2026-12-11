@@ -99,6 +99,13 @@ test('короткое объявление в Threads не режется', () 
   assert.ok(!/…/.test(text));
 });
 
+test('повтор в Threads начинается с «🔁 Снова ищут» (аудит 10.12, п.8)', () => {
+  const text = video.threadsText(parsed, 'vacancy', 'шабашка.com/vacancies/3', {
+    repeat: '🔁 Снова ищут · впервые 6 дек.',
+  });
+  assert.ok(text.startsWith('🔁 Снова ищут · впервые 6 дек.\n'), text);
+});
+
 test('по умолчанию реклама выходит без пометки — так решил владелец', () => {
   assert.equal(video.adLine(), '');
   const text = video.threadsText(parsed, 'vacancy', 'шабашка.com/vacancies/3', { ad: true });
