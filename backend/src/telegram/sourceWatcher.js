@@ -32,6 +32,7 @@ const blocklist = require('./blocklist');
 const rejected = require('./rejected');
 const groupInbox = require('./groupInbox');
 const adGroups = require('./adGroups');
+const { isSeeker } = require('./groupSeekers');
 const spam = require('../spam');
 const { ADMIN_IDS } = require('./notify');
 
@@ -90,6 +91,12 @@ const MIN_TEXT_LENGTH = 15;
 // больше, отставание упирается в этот порог и дальше не растёт — протухшая
 // голова очереди отбрасывается мгновенно, без запроса к модели.
 const MAX_AGE_MS = Number(process.env.SOURCE_MAX_AGE_HOURS || 12) * 3600 * 1000;
+
+// Пост, который уже встал ждать нормы модели (см. hold), живёт дольше — 18 ч.
+// Вечерние вакансии ждали, пока норма освободится в 06:16, и к утру им было
+// больше 12 ч: их выбрасывали, а бот обещал админу, что они «выйдут сами»
+// (аудит 10.12, п.5).
+const HELD_MAX_AGE_MS = Math.max(MAX_AGE_MS, Number(process.env.SOURCE_HELD_MAX_AGE_HOURS || 18) * 3600 * 1000);
 
 // Пост с несколькими фотографиями Telegram присылает несколькими сообщениями с
 // общим grouped_id, и текст объявления стоит только у первого. Разбирать
@@ -159,11 +166,17 @@ function soleNumber(text) {
 // Короткий лимит — минутный или на исходе суточный — проходит сам, о нём молчим.
 const LIMIT_NOTE_MS = 10 * 60 * 1000;
 let limitNotedOn = null;
+// До какого времени выбрана суточная норма: 0 — не выбрана.
+let limitUntil = 0;
+const limited = (now = Date.now()) => now < limitUntil;
 
 async function noteLimit(err) {
   const day = new Date().toISOString().slice(0, 10);
-  if (!err.rateLimited || limitNotedOn === day) return;
+  if (!err.rateLimited) return;
   if (err.retryAt && err.retryAt - Date.now() < LIMIT_NOTE_MS) return;
+  // Пока суточная норма выбрана, ищущих работу к модели не пускаем (см. handleMessage).
+  limitUntil = Math.max(limitUntil, err.retryAt || Date.now() + LIMIT_NOTE_MS);
+  if (limitNotedOn === day) return;
   limitNotedOn = day;
   // По Бишкеку, а не по UTC, в котором живёт Render: иначе бот обещает
   // освобождение вчерашним вечером, когда на часах у админа час ночи.
@@ -177,7 +190,7 @@ async function noteLimit(err) {
         '🧠 Суточная норма разбора выбрана на всех моделях, кроме резервной, — объявления из групп пока не публикуются.',
         'Резервная модель бережётся под рекламу: /ad по-прежнему разбирается.',
         until
-          ? `Посты из групп не потеряны: ждут и выйдут сами. Норма начнёт освобождаться к ${until}.`
+          ? `Посты из групп ждут и выйдут сами, если норма освободится раньше, чем им исполнится ${HELD_MAX_AGE_MS / 3600000} ч. Норма начнёт освобождаться к ${until}. Что не дождётся — посчитаю в вечерней сводке.`
           : 'Когда отпустит, Groq не сказал.',
         'Проверить расход: /stats',
       ].join('\n')
@@ -293,6 +306,18 @@ async function handleMessage(message) {
     return;
   }
 
+  // Пока суточная норма выбрана, ищущий работу («ищу работу, 0700…») к модели
+  // не идёт: место в очереди — вакансиям и заказам. В обычное время такие посты
+  // разбираются, как раньше, и выходят в «Объявления» (аудит 10.12, п.5).
+  if (limited() && isSeeker(text)) {
+    console.log('[источник] норма выбрана, а это ищущий работу — не разбираю');
+    feedStats.bump('grp.no.seeker');
+    return;
+  }
+
+  // Тот же пост уже выходил на неделе — публикуем по прежнему разбору, без модели.
+  if (await reuseEarlier(text, message)) return;
+
   // В базу — чтобы пост пережил перезапуск, пока ждёт (см. groupInbox.js). Не
   // записалось — разбираем и так.
   const inboxId = await groupInbox.add({ text, postedAt }).catch((err) => {
@@ -302,12 +327,44 @@ async function handleMessage(message) {
   enqueue({ id: message.id, text, postedAt, inboxId, message });
 }
 
-// Пост пролежал дольше MAX_AGE_MS — публиковать его уже незачем.
-function expired(id, postedAt) {
+// Пост пролежал дольше MAX_AGE_MS (ждавший нормы — HELD_MAX_AGE_MS) — публиковать
+// его уже незачем. Ждавшие нормы считаем отдельно: в сводке это «не дождались
+// нормы разбора», а не просто старьё после простоя.
+function expired(id, postedAt, held = false) {
   const ageMs = Date.now() - postedAt;
-  if (ageMs <= MAX_AGE_MS) return false;
+  if (ageMs <= (held ? HELD_MAX_AGE_MS : MAX_AGE_MS)) return false;
   console.log(`[источник] сообщение ${id} пролежало ${Math.round(ageMs / 3600000)} ч — уже неактуально, не разбираю`);
-  feedStats.bump('grp.stale');
+  feedStats.bump(held ? 'grp.lost' : 'grp.stale');
+  return true;
+}
+
+// Тот же текст уже выходил из группы на неделе: модель второй раз не зовём, а
+// берём её прежний разбор (см. imports.earlierParse). Повтор пройдёт обычной
+// дорогой — с пометкой «🔁 Снова ищут». Не нашли или база не ответила — разбираем
+// как обычно.
+async function reuseEarlier(text, message) {
+  const phone = soleNumber(text)[0];
+  if (!phone) return false;
+  let listings = [];
+  try {
+    const key = textKey(text);
+    listings = await require('./imports').earlierParse(phone, (raw) => textKey(raw) === key);
+  } catch (err) {
+    console.error('[источник] прежний разбор не нашёл:', err.message);
+    return false;
+  }
+  if (!listings.length) return false;
+  console.log(`[источник] этот пост уже выходил — публикую по прежнему разбору, без модели (${listings.length})`);
+  feedStats.bump('grp.reused');
+  try {
+    await bot.ingestFromSource(REPORT_CHAT_ID, listings, {
+      source: 'channel',
+      rawText: text,
+      author: message ? await authorOf(message) : null,
+    });
+  } catch (err) {
+    console.error('Автоимпорт из канала (повтор):', err.message);
+  }
   return true;
 }
 
@@ -324,7 +381,7 @@ let wakeTimer = null;
 let wakeAt = 0;
 
 function hold(post, retryAt) {
-  waiting.push(post);
+  waiting.push({ ...post, held: true });
   const now = Date.now();
   const at = Math.max(retryAt, now) + WAIT_MARGIN_MS;
   if (wakeTimer && wakeAt <= at) return;
@@ -347,7 +404,7 @@ function enqueue(post) {
   queue.add(async () => {
     try {
       // Пока пост стоял в очереди, перед ним разбирались другие — мог и устареть.
-      if (expired(id, postedAt)) {
+      if (expired(id, postedAt, post.held)) {
         await take(post);
         forget(text);
         return;
@@ -356,6 +413,7 @@ function enqueue(post) {
       // background — посты из чужих групп. Последнюю, резервную модель лесенки
       // они не трогают: она отложена под рекламу (см. modelsFor в extract.js).
       const listings = await extract.fromText(text, { background: true });
+      limitUntil = 0; // разбор прошёл — норма снова есть
       if (!(await take(post))) {
         console.log(`[источник] сообщение ${id} уже взял другой экземпляр — пропускаю`);
         return;
@@ -415,10 +473,12 @@ function enqueue(post) {
 
 // Поднять посты, которые ждали разбора, когда сервис перезапустился.
 async function restore() {
-  const rows = await groupInbox.restorable(MAX_AGE_MS);
+  // Срок — как у ждавших нормы: в базе лежит то, что не успели разобрать, и
+  // чаще всего оно ждало именно нормы.
+  const rows = await groupInbox.restorable(HELD_MAX_AGE_MS);
   for (const { id, text, postedAt } of rows) {
     repeated(text); // тот же текст из группы второй раз не разбираем
-    enqueue({ id: `из базы #${id}`, text, postedAt, inboxId: id, message: null });
+    enqueue({ id: `из базы #${id}`, text, postedAt, inboxId: id, message: null, held: true });
   }
   if (rows.length) console.log(`[источник] после перезапуска дочитываю постов: ${rows.length}`);
   return rows.length;

@@ -243,6 +243,29 @@ async function repeatOf(table, parsed) {
   return rows.find((v) => titleKey(v.title) === key) || null;
 }
 
+// Тот же пост из группы, что уже выходил на неделе, — разбор берём прежний,
+// без модели (аудит 10.12, п.5): объявления в группах повторяют каждый день, и
+// вечером на них уходила суточная норма разбора. Ищем по номеру — он в посте
+// один — и сверяем текст целиком (sameText). Из одного сообщения выходит и
+// несколько объявлений — возвращаем все, что вышли из него разом.
+async function earlierParse(phone, sameText) {
+  const digits = String(phone || '').replace(/\D/g, '').slice(-9);
+  if (digits.length < 9) return [];
+  const { rows } = await db.query(
+    `SELECT raw_text, parsed, created_at FROM imported_listings
+      WHERE source = 'channel' AND status = 'published' AND NOT is_ad AND raw_text IS NOT NULL
+        AND created_at > NOW() - make_interval(days => $2)
+        AND regexp_replace(raw_text, '[^0-9]', '', 'g') LIKE '%' || $1 || '%'
+      ORDER BY created_at DESC, id DESC
+      LIMIT 30`,
+    [digits, REPEAT_DAYS]
+  );
+  const same = rows.filter((row) => sameText(row.raw_text));
+  if (!same.length) return [];
+  const newest = new Date(same[0].created_at).getTime();
+  return same.filter((row) => newest - new Date(row.created_at).getTime() < 10 * 60 * 1000).map((row) => row.parsed);
+}
+
 async function publish(id) {
   const row = await get(id);
   if (!row) throw new Error('Объявление не найдено');
@@ -551,6 +574,7 @@ async function channelPostsOf(type, ids) {
 
 module.exports = {
   channelPostsOf,
+  earlierParse,
   othersInReel,
   bump,
   create,

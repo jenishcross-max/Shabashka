@@ -64,6 +64,7 @@ const CUT_REASONS = [
   ['grp.no.drop', 'чужие документы'],
   ['grp.no.recruit', 'вербовка'],
   ['grp.no.abroad', 'заграница'],
+  ['grp.no.seeker', 'ищут работу сами, пока норма выбрана'],
   ['grp.blocked', 'номер в чёрном списке'],
   ['grp.dup', 'повторы'],
   ['grp.no.other', 'не объявление'],
@@ -331,6 +332,9 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
   const cutTotal = cut.reduce((sum, [, v]) => sum + v, 0);
   if (cutTotal) lines.push(`Отсеял: ${num(cutTotal)} — ${cut.map(([label, v]) => `${label} ${num(v)}`).join(' · ')}`);
   if (n('grp.stale')) lines.push(`Устарели, пока ждали разбора: ${num(n('grp.stale'))}`);
+  // Аудит 10.12, п.5: бот обещал, что ждущие нормы «выйдут сами», — сколько не дождались.
+  if (n('grp.lost')) lines.push(`⏳ Не дождались нормы разбора (старше 18 ч): ${num(n('grp.lost'))}`);
+  if (n('grp.reused')) lines.push(`♻️ Повторы по прежнему разбору, без модели: ${num(n('grp.reused'))}`);
   if (n('grp.fail')) {
     const last = feedStats.lastFailure();
     lines.push(
