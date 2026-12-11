@@ -18,6 +18,7 @@ const spam = require('../spam');
 const digestRepo = require('../digestRepo');
 const feedStats = require('./feedStats');
 const blocklist = require('./blocklist');
+const staleListings = require('../staleListings');
 const summary = require('./summary');
 const rejected = require('./rejected');
 const adGroups = require('./adGroups');
@@ -678,6 +679,57 @@ function channelPostLink(messageId) {
   if (channel.startsWith('@')) return `https://t.me/${channel.slice(1)}/${messageId}`;
   if (/^-100\d+$/.test(channel)) return `https://t.me/c/${channel.slice(4)}/${messageId}`;
   return '';
+}
+
+// Пост в группе у закрытого объявления (аудит 10.12, п.9). Удалить свой пост
+// старше 48 часов бот не может, а править — может: вместо текста с номером
+// остаётся «⛔ Набор закрыт», кнопки WhatsApp и подписки уходят. Раньше пост
+// висел с живым номером, и люди звонили на занятое место.
+const CLOSED_MARK = '⛔ Набор закрыт · Иш бүттү';
+const REMOVED_MARK = '⛔ Объявление снято с Шабашки.';
+
+function closedPostText(parsed, { removed = false } = {}) {
+  const site = SITE_URL ? `\n\nСвежие вакансии — <a href="${tag(SITE_URL, 'telegram')}">${tg.esc(prettyLink(SITE_URL))}</a>` : '';
+  if (removed) return `${REMOVED_MARK}${site}`;
+  const title = parsed && parsed.title ? `\n<s>${tg.esc(clamp(parsed.title, 120))}</s>` : '';
+  return `${CLOSED_MARK}${title}${site}`;
+}
+
+async function markPostClosed(messageId, parsed, opts) {
+  if (!CHANNEL_ID || !messageId) return false;
+  await tg.editMessageText(CHANNEL_ID, messageId, closedPostText(parsed, opts), {
+    reply_markup: { inline_keyboard: [] },
+  });
+  return true;
+}
+
+// Telegram отвечает на частые правки в одной группе «Too Many Requests»: идём
+// по одному с паузой и за проход правим не больше CLOSED_EDITS_MAX постов.
+const CLOSED_EDITS_MAX = 40;
+const CLOSED_EDIT_PAUSE_MS = 3000;
+
+async function markClosedPosts(closed) {
+  if (!CHANNEL_ID) return 0;
+  let edited = 0;
+  let tried = 0;
+  for (const type of ['vacancy', 'order']) {
+    const posts = await imports.channelPostsOf(type, closed[type] || []);
+    for (const post of posts) {
+      if (tried >= CLOSED_EDITS_MAX) break;
+      tried += 1;
+      try {
+        if (await markPostClosed(post.channel_message_id, post.parsed)) edited += 1;
+      } catch (err) {
+        // «message is not modified» — уже поправлен; «not found» — удалён руками.
+        if (!/not modified|not found/i.test(err.message)) {
+          console.error(`[закрыто] пост ${post.channel_message_id} не поправить:`, err.message);
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, CLOSED_EDIT_PAUSE_MS));
+    }
+  }
+  if (edited) console.log(`[закрыто] поправил посты закрытых в группе: ${edited}`);
+  return edited;
 }
 
 function listingUrl(listingType, id) {
@@ -2613,12 +2665,17 @@ async function unpublishLines(row) {
         lines.push('📢 Пост в Telegram-канале уже удалён.');
       } else {
         // Телеграм не даёт боту удалять свои сообщения старше 48 часов — а
-        // объявления снимают и через неделю. Тогда только руками — по ссылке.
+        // объявления снимают и через неделю. Править свой пост он может:
+        // вместо номера остаётся «⛔ Объявление снято» (аудит 10.12, п.9).
+        // Не вышло и это — тогда только руками, по ссылке.
+        const marked = await markPostClosed(row.channel_message_id, row.parsed, { removed: true }).catch(() => false);
         const link = channelPostLink(row.channel_message_id);
         lines.push(
-          `⚠️ Пост в канале не удалить (${tg.esc(err.message)}) — уберите вручную${
-            link ? `: <a href="${link}">открыть пост</a>` : ''
-          }.`
+          marked
+            ? '📢 Пост в Telegram-канале старше 48 ч — удалить нельзя, заменил текст на «⛔ Объявление снято».'
+            : `⚠️ Пост в канале не удалить (${tg.esc(err.message)}) — уберите вручную${
+                link ? `: <a href="${link}">открыть пост</a>` : ''
+              }.`
         );
       }
     }
@@ -3058,6 +3115,11 @@ function startWatchers() {
   commands.describeBot(tg).catch((err) => console.error('Описание бота:', err.message));
   announceMenu().catch((err) => console.error('Меню бота:', err.message));
   social.adTracker.start({ onReport: onAdReport, onWarn: onAdWarn, onDenied: onAdStatsDenied });
+  // Закрытое по сроку — пост в группе на «⛔ Набор закрыт» (аудит 10.12, п.9).
+  // Без await: правки идут с паузой, и часовой проход ждать их не должен.
+  staleListings.setOnClosed(async (closed) => {
+    markClosedPosts(closed).catch((err) => console.error('[закрыто]', err.message));
+  });
   social.leads.start({ onLead, onDenied: onLeadsDenied });
   dm.start({ publish: publishFromDm, admin: onDmEvent });
   // Следом за сводкой — «Кому написать»: админ открывает её и так, а помнить
@@ -3412,6 +3474,7 @@ async function handleUpdate(update) {
 }
 
 module.exports = {
+  closedPostText,
   handleUpdate,
   restoreDeferred,
   startWatchers,

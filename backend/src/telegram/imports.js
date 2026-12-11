@@ -535,7 +535,22 @@ async function othersInReel(mediaId, exceptId) {
   return rows[0].n;
 }
 
+// Посты в группе у закрытых карточек — чтобы поправить их на «⛔ Набор
+// закрыт» (см. staleListings.setOnClosed). Только опубликованные и только с
+// постом в канале.
+async function channelPostsOf(type, ids) {
+  const link = { vacancy: 'vacancy_id', order: 'order_id' }[type];
+  if (!link || !ids || !ids.length) return [];
+  const { rows } = await db.query(
+    `SELECT id, channel_message_id, parsed FROM imported_listings
+      WHERE ${link} = ANY($1::int[]) AND channel_message_id IS NOT NULL AND status = 'published'`,
+    [ids]
+  );
+  return rows;
+}
+
 module.exports = {
+  channelPostsOf,
   othersInReel,
   bump,
   create,
