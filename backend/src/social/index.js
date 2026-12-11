@@ -963,7 +963,10 @@ async function shareRubric({ text, items = [], collection, cta, morning }) {
 // своей очереди на площадку. Промежутки между постами при этом не трогаем —
 // они защищают от антиспама Threads и от часового лимита Instagram, и обгонять
 // их нельзя никому.
-async function shareListing(parsed, listingType, siteLink, ctx, { priority = false } = {}) {
+// repeat — строка «🔁 Снова ищут · впервые …» у повтора (см. publish в
+// telegram/imports.js). Повтор идёт в Threads с этой пометкой, а в очередь
+// Instagram не встаёт: там суточная норма, и место займёт новое объявление.
+async function shareListing(parsed, listingType, siteLink, ctx, { priority = false, repeat = '' } = {}) {
   const skipped = [];
   const result = { threads: null, skipped, batchSize: BATCH_SIZE };
 
@@ -980,6 +983,7 @@ async function shareListing(parsed, listingType, siteLink, ctx, { priority = fal
       ad: priority,
       follow: followLine,
       more: priority ? '' : subscribe || channelLine || more.line(listingType, siteLink),
+      repeat: priority ? '' : repeat,
     });
     const withCard = THREADS_CARDS === 'all' || (THREADS_CARDS === 'ads' && priority);
     result.threadsQueued = true;
@@ -996,7 +1000,9 @@ async function shareListing(parsed, listingType, siteLink, ctx, { priority = fal
     console.log('[threads] не настроен — пропускаю');
   }
 
-  if (instagram.isConfigured()) {
+  if (repeat && !priority) {
+    result.repeatSkipped = true;
+  } else if (instagram.isConfigured()) {
     // at — когда объявление встало в очередь: по нему выбирается, чья пачка
     // выезжает следующей, и по нему же очередь чистится от просроченных.
     const entry = { parsed, listingType, siteLink, ctx, priority, at: Date.now() };

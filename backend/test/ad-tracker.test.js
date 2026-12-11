@@ -129,6 +129,44 @@ test('итог за неделю — сколько реклам набрали 
   assert.equal(summary.met, 1);
 });
 
+// Аудит 10.12, п.7: рекламодатель получал «0 просмотров», когда Threads
+// просто не ответил. Отчёт по устаревшим числам не уходит, бот ждёт до 6 ч
+// после суток, а потом честно пишет, что статистики нет.
+test('без свежей статистики отчёт ждёт, а через 6 ч уходит с пометкой «недоступна»', async () => {
+  const id = await tracker.track({ chatId: 1, title: 'Молчит Threads', threadsText: 'текст', postId: 'p4' });
+  age(id, 25);
+  const failing = new Error('Service temporarily unavailable');
+  const realInsights = insightsError;
+  insightsError = failing;
+  await tracker.tick();
+  assert.equal(reports.filter((r) => r.campaign.id === id).length, 0, 'нулей рекламодателю не шлём');
+  assert.ok(!(await tracker.get(id)).reported_at, 'кампания ждёт следующего обхода');
+  age(id, 31);
+  await tracker.tick();
+  const report = reports.find((r) => r.campaign.id === id);
+  assert.ok(report, 'через 6 ч после суток отчёт всё же уходит');
+  assert.equal(report.info.unavailable, true);
+  insightsError = realInsights;
+});
+
+test('отставание не объявляем по устаревшим числам', async () => {
+  const id = await tracker.track({ chatId: 1, title: 'Тихая', threadsText: 'текст', postId: 'p5' });
+  age(id, 7);
+  insightsError = new Error('timeout');
+  await tracker.tick();
+  assert.equal(warns.filter((w) => w.campaign.id === id).length, 0);
+  insightsError = null;
+  await tracker.tick();
+  assert.equal(warns.filter((w) => w.campaign.id === id).length, 1, 'числа пришли — предупреждение ушло');
+});
+
+test('staleStats: пост без проверки или старше часа — устарел', () => {
+  const now = Date.now();
+  assert.equal(tracker.staleStats([{ checked_at: new Date(now - 10 * 60 * 1000) }], now), false);
+  assert.equal(tracker.staleStats([{ checked_at: null }], now), true);
+  assert.equal(tracker.staleStats([{ checked_at: new Date(now - 2 * HOUR) }], now), true);
+});
+
 test('без разрешения на статистику — одно сообщение, без попыток на каждом обходе', async () => {
   const id = await tracker.track({ chatId: 1, title: 'Без статистики', threadsText: 'текст', postId: 'p3' });
   age(id, 25);

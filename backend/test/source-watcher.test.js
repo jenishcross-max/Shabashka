@@ -35,6 +35,8 @@ const inbox = {
 };
 // Докуда прочитаны группы — в настройках.
 const settings = new Map();
+// Прежний разбор того же поста (см. imports.earlierParse): по умолчанию нет.
+let earlier = async () => [];
 stats.feedStats.getSetting = async (key) => settings.get(key) || null;
 stats.feedStats.setSetting = async (key, value) => settings.set(key, String(value));
 
@@ -61,6 +63,7 @@ const requireSrc = install({
   [at('telegram/feedStats.js')]: stats.feedStats,
   [at('telegram/blocklist.js')]: stats.blocklist,
   [at('telegram/groupInbox.js')]: inbox,
+  [at('telegram/imports.js')]: { earlierParse: (phone, sameText) => earlier(phone, sameText) },
 });
 
 const watcher = requireSrc('telegram/sourceWatcher.js');
@@ -68,28 +71,31 @@ const watcher = requireSrc('telegram/sourceWatcher.js');
 let seq = 0;
 const post = (text) => watcher.handleMessage({ id: (seq += 1), message: text, date: Math.floor(Date.now() / 1000) });
 
-test('сетевой найм отсеивается без модели, а его номер — в чёрный список', async () => {
+// Аудит 10.12, п.6: за сетевой найм пост отсеивается, но номер не блокируется —
+// фильтр по словам может ошибиться, и с номером замолчал бы живой работодатель.
+test('сетевой найм отсеивается без модели, но номер в чёрный список не идёт', async () => {
   await post(`Ищем Девушек и парней Помощника Администратора в офис! Можно и без опыта — всему научим!
 Работа в офисе в центре города. Реальный карьерный рост. Возраст от 16 до 40 лет. 0700 123 456`);
   await wait(10);
   assert.equal(parsed.length, 0, 'к модели не ходили');
   assert.equal(stats.counters['grp.no.mlm'], 1);
-  assert.ok(stats.blocked.has('+996700123456'));
-
-  // Назавтра тот же вербовщик пишет другими словами — номер его выдаёт.
-  await post('Работа для студентов, звоните 0700123456');
-  await wait(10);
-  assert.equal(parsed.length, 0);
-  assert.equal(stats.counters['grp.blocked'], 1);
+  assert.ok(!stats.blocked.has('+996700123456'));
 });
 
-test('доверенность на машину из Китая отсеивается без модели', async () => {
+test('доверенность на машину из Китая отсеивается без модели, а номер — в чёрный список', async () => {
   await post(
     'Нотариуска барып Китайдан келген машинага доверность жазыш керек. Загс барлар жарабайт. Эч кандай зыяны тийбейт. Акчасы дароо колго берилет 0555 987 654'
   );
   await wait(10);
   assert.equal(parsed.length, 0);
   assert.equal(stats.counters['grp.no.drop'], 1);
+  assert.ok(stats.blocked.has('+996555987654'));
+
+  // Назавтра тот же человек пишет другими словами — номер его выдаёт.
+  await post('Срочно нужен человек, звоните 0555987654');
+  await wait(10);
+  assert.equal(parsed.length, 0);
+  assert.equal(stats.counters['grp.blocked'], 1);
 });
 
 test('то же объявление из второй группы не разбирается заново', async () => {
@@ -215,7 +221,7 @@ test('норма модели выбрана — пост ждёт и разби
   await tick();
   assert.equal(parsed.length, before + 2);
   assert.equal(inboxRows.size, 2, 'оба ждут и в базе — переживут перезапуск');
-  assert.equal(tg.count(/не потеряны/), 1, 'админу — один раз за день');
+  assert.equal(tg.count(/выйдут сами/), 1, 'админу — один раз за день');
 
   // Тот же текст из другой группы второй раз не встаёт.
   await post('Нужен маляр, квартира 60 м², Асанбай. 0700 121 212');
@@ -305,4 +311,79 @@ test('группу читаем с того места, где останови�
   history.push({ id: 105, message: 'ок', date: Math.floor(Date.now() / 1000) });
   await watcher.pollSource(client, '@novaya');
   assert.equal(settings.get('src:last:@novaya'), '105');
+});
+
+// Аудит 10.12, п.5: вечером норма выбрана, и посты ждут до 06:16. Срок для
+// ждущих — 18 ч, а не 12: иначе к утру их выбрасывали, а бот обещал «выйдут сами».
+test('ждущий нормы пост живёт 18 ч, а что не дождалось — в сводку отдельно', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 3 * 24 * 3600 * 1000 });
+  inboxRows.clear();
+  const out = ingested.length;
+  const lost = stats.counters['grp.lost'] || 0;
+  // Норма отпустит через 14 ч: пост к этому времени старше 12 ч, но моложе 18.
+  answer = () => {
+    throw limitError(Date.now() + 14 * 3600 * 1000);
+  };
+  await post('Нужен грузчик на вечер, Ошский рынок. 0700 181 818');
+  await tick();
+  answer = () => [{ is_listing: true, listing_type: 'vacancy', title: 'Грузчик', phone: '+996700181818' }];
+  t.mock.timers.tick(14 * 3600 * 1000 + 20 * 1000);
+  await tick();
+  assert.equal(ingested.length, out + 1, 'вышел, хотя ему больше 12 ч');
+
+  // А этот не дождётся: норма отпустит через 20 ч.
+  answer = () => {
+    throw limitError(Date.now() + 20 * 3600 * 1000);
+  };
+  await post('Нужен сварщик на ночь, Кара-Жыгач. 0700 191 919');
+  await tick();
+  t.mock.timers.tick(20 * 3600 * 1000 + 20 * 1000);
+  await tick();
+  assert.equal(ingested.length, out + 1);
+  assert.equal(stats.counters['grp.lost'], lost + 1);
+  assert.equal(inboxRows.size, 0);
+});
+
+test('пока норма выбрана, ищущих работу к модели не пускаем; отпустило — снова разбираем', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 6 * 24 * 3600 * 1000 });
+  inboxRows.clear();
+  answer = () => {
+    throw limitError(Date.now() + 3 * 3600 * 1000);
+  };
+  await post('Нужен электрик в магазин, Джал. 0700 202 020');
+  await tick();
+  const before = parsed.length;
+  const seekers = stats.counters['grp.no.seeker'] || 0;
+  await post('Ищу работу грузчиком, мне 25 лет. 0700 212 121');
+  await tick();
+  assert.equal(parsed.length, before, 'ищущий к модели не пошёл');
+  assert.equal(stats.counters['grp.no.seeker'], seekers + 1);
+
+  answer = () => [{ is_listing: true, listing_type: 'order', title: 'Электрик', phone: '+996700202020' }];
+  t.mock.timers.tick(3 * 3600 * 1000 + 20 * 1000);
+  await tick();
+  answer = () => [{ is_listing: true, listing_type: 'board', title: 'Ищу работу', phone: '+996700222222' }];
+  await post('Ищу работу водителем, есть права B, C. 0700 222 222');
+  await tick();
+  assert.equal(parsed.length, before + 2, 'электрик разобран, ищущий — тоже: норма снова есть');
+});
+
+test('пост уже выходил на неделе — публикуем по прежнему разбору, без модели', async () => {
+  const before = parsed.length;
+  const out = ingested.length;
+  const old = [{ is_listing: true, listing_type: 'vacancy', title: 'Повар', phone: '+996700232323' }];
+  let asked = null;
+  earlier = async (phone, sameText) => {
+    asked = phone;
+    return sameText('Требуется повар в кафе, Джал!!! 0700 232 323') ? old : [];
+  };
+  await post('Требуется повар в кафе, Джал. 0700 232 323');
+  await tick();
+  earlier = async () => [];
+  assert.equal(asked, '+996700232323');
+  assert.equal(parsed.length, before, 'к модели не ходили');
+  assert.equal(ingested.length, out + 1);
+  assert.deepEqual(ingested.at(-1), old);
+  assert.equal(ingestOpts.at(-1).rawText, 'Требуется повар в кафе, Джал. 0700 232 323');
+  assert.equal(stats.counters['grp.reused'], 1);
 });

@@ -102,8 +102,14 @@ function editMessageText(chatId, messageId, text, extra) {
   });
 }
 
+// Апдейты после перезапуска теперь доходят (см. index.js), а кнопку нажали
+// минуты назад: Telegram отвечает «query is too old». Нажатие всё равно надо
+// выполнить — поэтому эту ошибку глотаем, остальные отдаём наверх.
 function answerCallbackQuery(id, text) {
-  return call('answerCallbackQuery', { callback_query_id: id, text: text || '' });
+  return call('answerCallbackQuery', { callback_query_id: id, text: text || '' }).catch((err) => {
+    if (/query is too old|query id is invalid/i.test(err.message)) return false;
+    throw err;
+  });
 }
 
 // Ролик заливается файлом, а не ссылкой, поэтому здесь multipart вместо JSON.

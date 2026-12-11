@@ -42,6 +42,17 @@ function whenText(at) {
   });
 }
 
+// «6 дек.» по Бишкеку — для пометки повтора.
+function shortDate(at) {
+  return new Date(at).toLocaleDateString('ru-RU', { timeZone: 'Asia/Bishkek', day: 'numeric', month: 'short' });
+}
+
+// Пометка над повтором объявления (аудит 10.12, п.8): тот же работодатель
+// снова ищет людей. Без неё 27% постов в группе выглядели дублями.
+function repeatLine(firstAt) {
+  return firstAt ? `🔁 Снова ищут · впервые ${shortDate(firstAt)}` : '🔁 Снова ищут';
+}
+
 function agoText(ms) {
   const minutes = Math.round(ms / 60000);
   if (minutes < 1) return 'только что';
@@ -50,4 +61,4 @@ function agoText(ms) {
   return hours < 48 ? `${hours} ч назад` : `${Math.round(hours / 24)} дн назад`;
 }
 
-module.exports = { num, plural, viewsWord, clamp, clock, whenText, agoText };
+module.exports = { num, plural, viewsWord, clamp, clock, whenText, agoText, shortDate, repeatLine };

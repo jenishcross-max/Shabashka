@@ -16,6 +16,7 @@ const queries = [];
 const VACANCIES = {
   12: { id: 12, title: 'Повар', whatsapp_phone: '+996 (555) 12-34-56' },
   13: { id: 13, title: 'Без номера', whatsapp_phone: '' },
+  14: { id: 14, title: 'Уже набрали', whatsapp_phone: '+996555000111', status: 'closed' },
 };
 const ORDERS = {
   34: { id: 34, title: 'Грузчики на 2 часа', whatsapp_phone: '+996700111222' },
@@ -112,4 +113,12 @@ test('заказ: в WhatsApp работодателя с переходом «�
   assert.match(decodeURIComponent(location), /по объявлению «Грузчики на 2 часа»/);
   assert.equal(await go('order/35/telegram'), 'https://xn--80aaac0cyed.com/orders/35');
   assert.deepEqual(bumps, ['contact.wa.telegram']);
+});
+
+// Аудит 10.12, п.9: работодатель уже набрал людей — звонить ему незачем.
+test('закрытая вакансия — на карточку, а не в WhatsApp, и отклик не считается', async () => {
+  bumps.length = 0;
+  const location = await go('vacancy/14/telegram');
+  assert.equal(location, 'https://xn--80aaac0cyed.com/vacancies/14');
+  assert.deepEqual(bumps, []);
 });

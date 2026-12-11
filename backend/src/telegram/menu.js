@@ -41,6 +41,7 @@ const COMMANDS = [
   { command: 'stats', description: 'Сводка за сегодня' },
   { command: 'last', description: 'Всё опубликованное: из групп и ваше' },
   { command: 'spam', description: 'Что отсеяно как мусор' },
+  { command: 'blocklist', description: 'Чёрный список номеров' },
   { command: 'groups', description: 'Группы для рекламы' },
   { command: 'threads', description: 'Статистика Threads' },
   { command: 'limits', description: 'Лимиты Instagram и Threads' },

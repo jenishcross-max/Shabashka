@@ -55,6 +55,7 @@ test('повтор за неделю поднимает старую карто�
   assert.equal(again.type, 'vacancy');
   assert.equal(again.id, first.id, 'пост ведёт на старую карточку');
   assert.equal(again.repeat, true);
+  assert.ok(again.firstAt, 'дата первой публикации — для «🔁 Снова ищут · впервые …»');
   assert.equal((await one("SELECT COUNT(*)::int AS n FROM vacancies WHERE title ILIKE '%бариста%'")).n, 1);
   const card = await one('SELECT bumped_at FROM vacancies WHERE id = $1', [first.id]);
   assert.ok(card.bumped_at, 'карточка поднята наверх ленты');

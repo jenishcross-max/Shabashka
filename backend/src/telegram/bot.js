@@ -18,6 +18,7 @@ const spam = require('../spam');
 const digestRepo = require('../digestRepo');
 const feedStats = require('./feedStats');
 const blocklist = require('./blocklist');
+const leader = require('../leader');
 const summary = require('./summary');
 const rejected = require('./rejected');
 const adGroups = require('./adGroups');
@@ -42,7 +43,7 @@ const vacancyEvents = require('../vacancyEvents');
 const siteShare = require('./siteShare');
 const tasksRepo = require('../tasksRepo');
 const { tag } = require('../sourceTag');
-const { num, plural, viewsWord, clamp, clock, whenText, agoText } = require('./format');
+const { num, plural, viewsWord, clamp, clock, whenText, agoText, repeatLine } = require('./format');
 const { payText } = require('../salaryUnit');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
 const EXPERIENCE_LEVELS = require('../experienceLevels');
@@ -379,7 +380,7 @@ async function shareToSocial(
   parsed,
   listingType,
   siteLink,
-  { priority = false, importId = null, dmChatId = null, quiet = false } = {}
+  { priority = false, importId = null, dmChatId = null, quiet = false, repeat = '' } = {}
 ) {
   try {
     const result = await social.shareListing(
@@ -387,7 +388,7 @@ async function shareToSocial(
       listingType,
       siteLink,
       { chatId, importId, ...(quiet ? { quiet: true } : {}), ...(dmChatId ? { dmChatId, dmLink: siteLink } : {}) },
-      { priority }
+      { priority, repeat }
     );
     if (quiet) return;
     const lines = [];
@@ -401,6 +402,8 @@ async function shareToSocial(
           : `🧵 Threads: ${result.threadsWaiting}-й в очереди, посты идут раз в ${social.THREADS_INTERVAL_MIN} мин`
       );
     }
+
+    if (result.repeatSkipped) lines.push('🎬 Instagram: повтор в очередь не ставлю — место займёт новое объявление');
 
     if (result.queued) {
       // Ролик выходит по расписанию, а не сразу (см. RELEASE_INTERVAL_MS в
@@ -678,6 +681,57 @@ function channelPostLink(messageId) {
   return '';
 }
 
+// Пост в группе у закрытого объявления (аудит 10.12, п.9). Удалить свой пост
+// старше 48 часов бот не может, а править — может: вместо текста с номером
+// остаётся «⛔ Набор закрыт», кнопки WhatsApp и подписки уходят. Раньше пост
+// висел с живым номером, и люди звонили на занятое место.
+const CLOSED_MARK = '⛔ Набор закрыт · Иш бүттү';
+const REMOVED_MARK = '⛔ Объявление снято с Шабашки.';
+
+function closedPostText(parsed, { removed = false } = {}) {
+  const site = SITE_URL ? `\n\nСвежие вакансии — <a href="${tag(SITE_URL, 'telegram')}">${tg.esc(prettyLink(SITE_URL))}</a>` : '';
+  if (removed) return `${REMOVED_MARK}${site}`;
+  const title = parsed && parsed.title ? `\n<s>${tg.esc(clamp(parsed.title, 120))}</s>` : '';
+  return `${CLOSED_MARK}${title}${site}`;
+}
+
+async function markPostClosed(messageId, parsed, opts) {
+  if (!CHANNEL_ID || !messageId) return false;
+  await tg.editMessageText(CHANNEL_ID, messageId, closedPostText(parsed, opts), {
+    reply_markup: { inline_keyboard: [] },
+  });
+  return true;
+}
+
+// Telegram отвечает на частые правки в одной группе «Too Many Requests»: идём
+// по одному с паузой и за проход правим не больше CLOSED_EDITS_MAX постов.
+const CLOSED_EDITS_MAX = 40;
+const CLOSED_EDIT_PAUSE_MS = 3000;
+
+async function markClosedPosts(closed) {
+  if (!CHANNEL_ID) return 0;
+  let edited = 0;
+  let tried = 0;
+  for (const type of ['vacancy', 'order']) {
+    const posts = await imports.channelPostsOf(type, closed[type] || []);
+    for (const post of posts) {
+      if (tried >= CLOSED_EDITS_MAX) break;
+      tried += 1;
+      try {
+        if (await markPostClosed(post.channel_message_id, post.parsed)) edited += 1;
+      } catch (err) {
+        // «message is not modified» — уже поправлен; «not found» — удалён руками.
+        if (!/not modified|not found/i.test(err.message)) {
+          console.error(`[закрыто] пост ${post.channel_message_id} не поправить:`, err.message);
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, CLOSED_EDIT_PAUSE_MS));
+    }
+  }
+  if (edited) console.log(`[закрыто] поправил посты закрытых в группе: ${edited}`);
+  return edited;
+}
+
 function listingUrl(listingType, id) {
   if (!SITE_URL) return '';
   return `${SITE_URL}/${LISTING_PATHS[listingType]}/${id}`;
@@ -871,7 +925,11 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
   // Платное объявление и в канале, и в WhatsApp помечено так же, как в соцсетях
   // (см. adLine в social/video.js).
   const adMark = priority && social.adLine() ? `${social.adLine()}\n` : '';
-  const body = `${adMark}${publicText(ready, result.type, '')}`;
+  // Повтор того же объявления — с пометкой «🔁 Снова ищут · впервые 6 дек.»
+  // (аудит 10.12, п.8): в группе он не выглядит дублем, в Instagram не едет.
+  const repeat = result.repeat && !priority ? repeatLine(result.firstAt) : '';
+  const repeatMark = repeat ? `${repeat}\n` : '';
+  const body = `${adMark}${repeatMark}${publicText(ready, result.type, '')}`;
   const publicMsg = `${adMark}${publicText(ready, result.type, shown)}`;
   const linkTag = siteLink ? `\n\n<a href="${siteLink}">${tg.esc(shown)}</a>` : '';
   // В канал — с меткой Telegram (см. sourceTag.js), админу — без: его заходы
@@ -898,7 +956,7 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
   }
 
   if (quiet) {
-    shareToSocial(chatId, ready, result.type, shown, { priority, importId: id, quiet: true }).catch((err) =>
+    shareToSocial(chatId, ready, result.type, shown, { priority, importId: id, quiet: true, repeat }).catch((err) =>
       console.error('Соцсети:', err)
     );
     return result.type;
@@ -934,7 +992,7 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
 
   // Намеренно без await: ролик едет своим ходом, следующее объявление из пачки
   // не должно ждать кодирования и загрузки на площадки.
-  shareToSocial(chatId, ready, result.type, shown, { priority, importId: id }).catch((err) =>
+  shareToSocial(chatId, ready, result.type, shown, { priority, importId: id, repeat }).catch((err) =>
     console.error('Соцсети:', err)
   );
   return result.type;
@@ -1780,11 +1838,13 @@ async function sendHelp(chatId) {
       'Сетевой маркетинг («помощник администратора в офис, карьерный рост,',
       'всему научим») и оформление на чужие документы («доверенность',
       'на машину из Китая, деньги сразу») отсеиваю и без модели, по словам.',
-      'Номер такого поста запоминаю сам. Одно и то же объявление, разосланное',
+      `Номер запоминаю сам только за оформление на чужие документы, на ${blocklist.AUTO_DAYS} дней,`,
+      'и не трогаю номера с открытыми объявлениями. Одно и то же объявление, разосланное',
       'по десятку групп, разбираю один раз — норма модели уходит на новое.',
       '',
       '/spam — что отсеяно как мусор, с причиной. Ошибся — нажмите ✅:',
       'номер уйдёт из чёрного списка, а пост — на разбор заново.',
+      '/blocklist — весь чёрный список номеров с причиной и сроком, ✅ — разблокировать.',
       '',
       '🎓 Для студентов. Если в объявлении прямо написано «можно студентам»,',
       '«для студентов» или «совмещать с учёбой», ставлю пометку сам: на сайте',
@@ -1969,6 +2029,12 @@ async function onMessage(message) {
 
   if (text === '/spam') {
     const { text: report, extra } = spamText();
+    await tg.sendMessage(chatId, report, extra);
+    return;
+  }
+
+  if (text === '/blocklist') {
+    const { text: report, extra } = await blocklistText();
     await tg.sendMessage(chatId, report, extra);
     return;
   }
@@ -2381,7 +2447,8 @@ async function onCallback(query) {
         totals = social.adTracker.totalsOf(posts);
       }
       const final = social.adTracker.ageOf(campaign) >= social.adTracker.REPORT_AFTER_MS;
-      await tg.sendMessage(chatId, adReportText(campaign, totals, posts, { final }));
+      const unavailable = social.adTracker.staleStats(posts);
+      await tg.sendMessage(chatId, adReportText(campaign, totals, posts, { final, unavailable }));
     })().catch(async (err) => {
       console.error('Отчёт по рекламе:', err);
       await tg.sendMessage(chatId, `⚠️ Отчёт не собрать: ${tg.esc(err.message)}`).catch(() => {});
@@ -2405,6 +2472,19 @@ async function onCallback(query) {
       query.id,
       !ok ? 'Разговор не найден' : action === 'dmp' ? 'Бот молчит в этом разговоре сутки' : 'Разговор снова ведёт бот'
     );
+    return;
+  }
+
+  // «✅ Разблокировать» в /blocklist: номер — из списка, список — заново.
+  if (action === 'bu') {
+    const phone = `+${String(rawId).replace(/\D/g, '')}`;
+    const freed = await blocklist.remove([phone]).catch((err) => {
+      console.error('[чёрный список] не снять:', err.message);
+      return 0;
+    });
+    await tg.answerCallbackQuery(query.id, freed ? `${phone} разблокирован` : 'Не вышло снять номер');
+    const { text: report, extra } = await blocklistText();
+    await tg.editMessageText(chatId, messageId, report, extra).catch(() => {});
     return;
   }
 
@@ -2508,6 +2588,34 @@ function spamText() {
   return { text: lines.join('\n'), extra: { reply_markup: { inline_keyboard: rows } } };
 }
 
+// /blocklist — номера, посты с которыми бот из групп не берёт (см.
+// blocklist.js). Раньше список жил только в базе: увидеть, кого и за что
+// заблокировал фильтр, и снять ошибку было нельзя (аудит 10.12, п.6).
+const BLOCKLIST_LIMIT = 15;
+
+async function blocklistText() {
+  const [items, total] = await Promise.all([blocklist.list(BLOCKLIST_LIMIT), blocklist.size()]);
+  if (!items.length) return { text: '🚫 Чёрный список пуст: посты из групп бот разбирает со всех номеров.' };
+  const lines = [`🚫 <b>Чёрный список номеров</b> — ${total}. Посты с ними из групп бот не разбирает.`];
+  const buttons = [];
+  for (const [i, item] of items.entries()) {
+    const days = Math.max(1, Math.ceil((new Date(item.expires_at).getTime() - Date.now()) / 86400000));
+    lines.push(
+      `${i + 1}. ${tg.esc(item.phone)} — ${tg.esc(clamp(item.reason || 'без причины', 90))}`,
+      `   добавлен ${agoText(Date.now() - new Date(item.created_at).getTime())}, ещё ${days} дн.`
+    );
+    buttons.push({ text: `✅ ${i + 1}`, callback_data: `bu:${String(item.phone).replace(/\D/g, '')}` });
+  }
+  if (total > items.length) lines.push(`…и ещё ${total - items.length}, показаны последние ${items.length}.`);
+  lines.push(
+    '',
+    `✅ — разблокировать номер. Сам бот блокирует только за оформление на чужие документы и на ${blocklist.AUTO_DAYS} дней; номера с открытыми объявлениями не трогает.`
+  );
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 5) rows.push(buttons.slice(i, i + 5));
+  return { text: lines.join('\n'), extra: { reply_markup: { inline_keyboard: rows } } };
+}
+
 // «📥 Из групп» и /last — всё опубликованное, по десять на страницу, сначала
 // новое. Посты из групп бот публикует молча, без карточки на каждое (см.
 // isQuiet), и снять лишнее можно только отсюда. from — вкладка: groups (из
@@ -2557,12 +2665,17 @@ async function unpublishLines(row) {
         lines.push('📢 Пост в Telegram-канале уже удалён.');
       } else {
         // Телеграм не даёт боту удалять свои сообщения старше 48 часов — а
-        // объявления снимают и через неделю. Тогда только руками — по ссылке.
+        // объявления снимают и через неделю. Править свой пост он может:
+        // вместо номера остаётся «⛔ Объявление снято» (аудит 10.12, п.9).
+        // Не вышло и это — тогда только руками, по ссылке.
+        const marked = await markPostClosed(row.channel_message_id, row.parsed, { removed: true }).catch(() => false);
         const link = channelPostLink(row.channel_message_id);
         lines.push(
-          `⚠️ Пост в канале не удалить (${tg.esc(err.message)}) — уберите вручную${
-            link ? `: <a href="${link}">открыть пост</a>` : ''
-          }.`
+          marked
+            ? '📢 Пост в Telegram-канале старше 48 ч — удалить нельзя, заменил текст на «⛔ Объявление снято».'
+            : `⚠️ Пост в канале не удалить (${tg.esc(err.message)}) — уберите вручную${
+                link ? `: <a href="${link}">открыть пост</a>` : ''
+              }.`
         );
       }
     }
@@ -2693,7 +2806,7 @@ async function restoreDeferred() {
 
 // Отчёт по рекламе. Сделан так, чтобы его можно было переслать рекламодателю
 // как есть: название, когда вышла, сколько набрала и выполнена ли гарантия.
-function adReportText(campaign, totals, posts, { final }) {
+function adReportText(campaign, totals, posts, { final, unavailable = false }) {
   const link = (posts.find((post) => post.permalink) || {}).permalink;
   const hours = Math.max(1, Math.round(social.adTracker.ageOf(campaign) / 3600000));
   const goal = Number(campaign.goal) || social.adTracker.GOAL;
@@ -2701,10 +2814,19 @@ function adReportText(campaign, totals, posts, { final }) {
     final ? '📊 Отчёт по рекламе в Threads' : `📊 Реклама в Threads — ${hours} ч с публикации`,
     `«${tg.esc(clamp(campaign.title || 'реклама', 80))}»`,
     `Вышла: ${whenText(campaign.created_at)}`,
+  ];
+  // Threads не отдал свежие числа: нули тут были бы неправдой (аудит, п.7).
+  if (unavailable) {
+    lines.push('👁 Статистика Threads сейчас недоступна — просмотры не получить.');
+    lines.push('Откройте пост в приложении Threads: там просмотры видны.');
+    if (link) lines.push(`<a href="${link}">Пост в Threads</a>`);
+    return lines.join('\n');
+  }
+  lines.push(
     `👁 ${num(totals.views)} ${viewsWord(totals.views)} · ❤️ ${num(totals.likes)} · 💬 ${num(totals.replies)} · 🔁 ${num(
       totals.reposts + totals.quotes
-    )}`,
-  ];
+    )}`
+  );
   if (totals.boosts) lines.push(`Постов: ${totals.posts} (повторов: ${totals.boosts})`);
   if (totals.views >= goal) {
     lines.push(final ? `✅ Гарантия ${num(goal)}+ просмотров за сутки выполнена` : `✅ ${num(goal)} уже набрано`);
@@ -2729,16 +2851,22 @@ function boostKeyboard(campaignId) {
 
 // Итог через сутки. Если не дотянули — кнопка повтора: повтор после суток уже
 // не «добирает» гарантию, но рекламодателю можно отдать обещанное.
-async function onAdReport(campaign, totals, posts, { boostable }) {
+async function onAdReport(campaign, totals, posts, { boostable, unavailable = false }) {
   const goal = Number(campaign.goal) || social.adTracker.GOAL;
-  const short = totals.views < goal;
+  const short = !unavailable && totals.views < goal;
   // Рекламодателю из директа отчёт уходит сам — но только выполненный: как
-  // быть с недобором, решает админ, а не бот (см. onReport в src/dm).
-  const client = await dm.onReport(campaign.id, totals, goal).catch((err) => {
-    console.error('[директ] отчёт рекламодателю не ушёл:', err.message);
-    return null;
-  });
-  const lines = [adReportText(campaign, totals, posts, { final: true })];
+  // быть с недобором, решает админ, а не бот (см. onReport в src/dm). Без
+  // свежей статистики рекламодателю не пишем ничего — ни нулей, ни догадок.
+  const client = unavailable
+    ? null
+    : await dm.onReport(campaign.id, totals, goal).catch((err) => {
+        console.error('[директ] отчёт рекламодателю не ушёл:', err.message);
+        return null;
+      });
+  const lines = [adReportText(campaign, totals, posts, { final: true, unavailable })];
+  if (unavailable) {
+    lines.push('', '✉️ Рекламодателю отчёт не отправлял: без чисел Threads его не составить.');
+  }
   if (client === 'sent') lines.push('', '✉️ Отчёт отправлен рекламодателю в директ Threads.');
   if (client === 'short') {
     lines.push('', '✉️ Рекламодателю из директа отчёт не отправлял — недобор. Поднимите рекламу или ответьте ему сами.');
@@ -2986,27 +3114,42 @@ function startWatchers() {
   commands.setCommands(tg, [...ADMIN_IDS]).catch((err) => console.error('Команды бота:', err.message));
   commands.describeBot(tg).catch((err) => console.error('Описание бота:', err.message));
   announceMenu().catch((err) => console.error('Меню бота:', err.message));
-  social.adTracker.start({ onReport: onAdReport, onWarn: onAdWarn, onDenied: onAdStatsDenied });
-  social.leads.start({ onLead, onDenied: onLeadsDenied });
+  // Таймеры, которые пишут людям или в группы, — только в главном процессе:
+  // при деплое старый и новый живут вместе, и сводка с подборкой приходили
+  // дважды (см. leader.js, аудит 10.12, п.10).
+  leader.whenLeader('реклама', () =>
+    social.adTracker.start({ onReport: onAdReport, onWarn: onAdWarn, onDenied: onAdStatsDenied })
+  );
+  // Закрытое по сроку — пост в группе на «⛔ Набор закрыт» (аудит 10.12, п.9).
+  // Без await: правки идут с паузой, и часовой проход ждать их не должен.
+  // Требуем здесь, а не в шапке: staleListings тянет базу, а bot.js грузят и тесты без неё.
+  require('../staleListings').setOnClosed(async (closed) => {
+    markClosedPosts(closed).catch((err) => console.error('[закрыто]', err.message));
+  });
+  leader.whenLeader('заявки', () => social.leads.start({ onLead, onDenied: onLeadsDenied }));
   dm.start({ publish: publishFromDm, admin: onDmEvent });
   // Следом за сводкой — «Кому написать»: админ открывает её и так, а помнить
   // про /outreach не нужно. Пять авторов за раз и десять в день (outreach.js) —
   // значит, в первых двух сводках дня.
   const reportChat = () => process.env.SOURCE_REPORT_CHAT_ID || adminChat();
-  summary.start((text) => tg.sendMessage(reportChat(), text), {
-    extra: pendingLines,
-    after: () => outreach.send(reportChat(), subscriptionDeps, { quiet: true }),
-  });
+  leader.whenLeader('сводка', () =>
+    summary.start((text) => tg.sendMessage(reportChat(), text), {
+      extra: pendingLines,
+      after: () => outreach.send(reportChat(), subscriptionDeps, { quiet: true }),
+    })
+  );
   // Рассылка новых вакансий подписчикам — раз в час днём.
-  subscriptions.start(subscriptionDeps);
+  leader.whenLeader('подписка', () => subscriptions.start(subscriptionDeps));
   // Новая задача на бирже — карточка админам с кнопкой «Раздать».
   taskEvents.onCreated((task) => taskShare.announce(task, taskShareDeps));
   // Новая вакансия с сайта — в группу, Threads и Instagram (см. siteShare.js).
   vacancyEvents.onCreated((vacancy) => siteShare.share(vacancy, { spread: spreadSiteVacancy }));
-  products.start({
-    report: (view) => tg.sendMessage(process.env.SOURCE_REPORT_CHAT_ID || adminChat(), view.text, view.extra),
-  });
-  adRaises.start(raiseDeps);
+  leader.whenLeader('продукты', () =>
+    products.start({
+      report: (view) => tg.sendMessage(process.env.SOURCE_REPORT_CHAT_ID || adminChat(), view.text, view.extra),
+    })
+  );
+  leader.whenLeader('поднятия', () => adRaises.start(raiseDeps));
   // Числа за сутки для строк «подпишись» и «все N за сутки» (см.
   // social/follow.js и social/more.js).
   const countDaily = () =>
@@ -3019,25 +3162,32 @@ function startWatchers() {
       .catch((err) => console.error('[подписка] число за сутки:', err.message));
   countDaily();
   setInterval(countDaily, 60 * 60 * 1000).unref();
-  rubrics.start({
-    siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
-    pretty: prettyLink,
-    channel: CHANNEL_ID ? (html) => tg.sendMessage(CHANNEL_ID, html) : null,
-  });
+  leader.whenLeader('рубрики', () =>
+    rubrics.start({
+      siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
+      pretty: prettyLink,
+      channel: CHANNEL_ID ? (html) => tg.sendMessage(CHANNEL_ID, html) : null,
+    })
+  );
   // Подборки в WhatsApp-канал — со второго номера, если задан WA_CHANNEL.
-  whatsapp.start({
-    siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
-    pretty: prettyLink,
-  });
+  // Одна сессия WhatsApp из двух процессов выбивает сама себя — тоже в главном.
+  leader.whenLeader('WhatsApp', () =>
+    whatsapp.start({
+      siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
+      pretty: prettyLink,
+    })
+  );
   // Раз в день — пост в группу: как получать вакансии в боте и где WhatsApp-канал.
   // Кнопка канала — через шабашка.com/w/telegram: переход виден в сводке.
-  groupPromo.start({
-    botName,
-    chatId: CHANNEL_ID,
-    siteUrl: SITE_URL,
-    waChannel: channelLink(process.env.WA_CHANNEL, SITE_URL, 'telegram'),
-    send: (chatId, html, extra) => tg.sendMessage(chatId, html, extra),
-  });
+  leader.whenLeader('пост дня', () =>
+    groupPromo.start({
+      botName,
+      chatId: CHANNEL_ID,
+      siteUrl: SITE_URL,
+      waChannel: channelLink(process.env.WA_CHANNEL, SITE_URL, 'telegram'),
+      send: (chatId, html, extra) => tg.sendMessage(chatId, html, extra),
+    })
+  );
 }
 
 // Повтор рекламы кнопкой. Выходит тем же постом, что и первый: с файлом
@@ -3341,6 +3491,7 @@ async function handleUpdate(update) {
 }
 
 module.exports = {
+  closedPostText,
   handleUpdate,
   restoreDeferred,
   startWatchers,

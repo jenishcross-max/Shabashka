@@ -46,12 +46,16 @@ for (const [kind, { table, page, word }] of Object.entries(KINDS)) {
     asyncHandler(async (req, res) => {
       const id = parseInt(req.params.id, 10);
       const { rows } = Number.isInteger(id)
-        ? await db.query(`SELECT id, title, whatsapp_phone FROM ${table} WHERE id = $1`, [id])
+        ? await db.query(`SELECT id, title, whatsapp_phone, status FROM ${table} WHERE id = $1`, [id])
         : { rows: [] };
       const listing = rows[0];
       const phone = String((listing && listing.whatsapp_phone) || '').replace(/\D/g, '');
       // Нет номера — пусть человек увидит карточку: там и переписка на сайте.
-      if (!phone) return res.redirect(302, `${siteUrl()}/${page}/${req.params.id}`);
+      // Закрытая — тоже на карточку: там «Закрыта» и похожие, а писать
+      // работодателю, который уже набрал людей, незачем (аудит 10.12, п.9).
+      if (!phone || (listing && listing.status === 'closed')) {
+        return res.redirect(302, `${siteUrl()}/${page}/${req.params.id}`);
+      }
       // Telegram сам открывает ссылку, чтобы нарисовать превью, — это не отклик.
       if (!BOT_UA_RE.test(req.get('user-agent') || '')) feedStats.bump(`contact.wa.${sourceOf(req.params.from)}`);
       res.redirect(302, waLink(phone, listing.title, word));

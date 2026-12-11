@@ -12,7 +12,7 @@ const asyncHandler = require('../asyncHandler');
 const tg = require('../telegram/api');
 const feedStats = require('../telegram/feedStats');
 const landings = require('../landings');
-const { TASKS, STUDENTS } = require('../telegram/subscriptions');
+const { TASKS, ORDERS, STUDENTS } = require('../telegram/subscriptions');
 const { BOT_UA_RE } = require('../bots');
 
 const router = express.Router();
@@ -36,7 +36,7 @@ router.get(
     // студентов (см. subscriptions.js), остальное — профессии посадочных страниц.
     const slug = req.params.slug;
     const known =
-      slug === TASKS.slug || slug === STUDENTS.slug || landings.some((l) => l.slug === slug && l.category);
+      slug === TASKS.slug || slug === ORDERS.slug || slug === STUDENTS.slug || landings.some((l) => l.slug === slug && l.category);
     // Threads, Telegram и WhatsApp сами открывают ссылку, чтобы нарисовать
     // превью, — это не переход человека. Счётчик не ждём: редирект важнее, а
     // ошибку базы bump глотает сам.

@@ -232,15 +232,38 @@ async function repeatOf(table, parsed) {
   const key = titleKey(parsed.title);
   if (!phone || !key) return null;
   const { rows } = await db.query(
-    `SELECT id, title FROM ${table}
+    `SELECT id, title, created_at FROM ${table}
       WHERE status = 'open' AND is_imported AND regexp_replace(COALESCE(whatsapp_phone, ''), '[^0-9]', '', 'g') = $1
         AND COALESCE(bumped_at, created_at) > NOW() - make_interval(days => $2)
         ${NOT_PAID[table]}
       ORDER BY id DESC`,
     [phone, REPEAT_DAYS]
   );
-  const same = rows.find((v) => titleKey(v.title) === key);
-  return same ? same.id : null;
+  // Строка целиком: по created_at пост повтора скажет «впервые 6 дек.».
+  return rows.find((v) => titleKey(v.title) === key) || null;
+}
+
+// Тот же пост из группы, что уже выходил на неделе, — разбор берём прежний,
+// без модели (аудит 10.12, п.5): объявления в группах повторяют каждый день, и
+// вечером на них уходила суточная норма разбора. Ищем по номеру — он в посте
+// один — и сверяем текст целиком (sameText). Из одного сообщения выходит и
+// несколько объявлений — возвращаем все, что вышли из него разом.
+async function earlierParse(phone, sameText) {
+  const digits = String(phone || '').replace(/\D/g, '').slice(-9);
+  if (digits.length < 9) return [];
+  const { rows } = await db.query(
+    `SELECT raw_text, parsed, created_at FROM imported_listings
+      WHERE source = 'channel' AND status = 'published' AND NOT is_ad AND raw_text IS NOT NULL
+        AND created_at > NOW() - make_interval(days => $2)
+        AND regexp_replace(raw_text, '[^0-9]', '', 'g') LIKE '%' || $1 || '%'
+      ORDER BY created_at DESC, id DESC
+      LIMIT 30`,
+    [digits, REPEAT_DAYS]
+  );
+  const same = rows.filter((row) => sameText(row.raw_text));
+  if (!same.length) return [];
+  const newest = new Date(same[0].created_at).getTime();
+  return same.filter((row) => newest - new Date(row.created_at).getTime() < 10 * 60 * 1000).map((row) => row.parsed);
 }
 
 async function publish(id) {
@@ -283,13 +306,13 @@ async function publish(id) {
   if (parsed.listing_type === 'vacancy') {
     const repeat = row.is_ad ? null : await repeatOf('vacancies', parsed);
     if (repeat) {
-      await db.query('UPDATE vacancies SET bumped_at = NOW() WHERE id = $1', [repeat]);
+      await db.query('UPDATE vacancies SET bumped_at = NOW() WHERE id = $1', [repeat.id]);
       await db.query(
         "UPDATE imported_listings SET status = 'published', published_at = NOW(), vacancy_id = $1 WHERE id = $2",
-        [repeat, id]
+        [repeat.id, id]
       );
       invalidate('home:');
-      return { type: 'vacancy', id: repeat, repeat: true };
+      return { type: 'vacancy', id: repeat.id, repeat: true, firstAt: repeat.created_at || null };
     }
 
     const inserted = await db.query(
@@ -327,7 +350,7 @@ async function publish(id) {
   const repeat = row.is_ad ? null : await repeatOf('orders', parsed);
   if (repeat) {
     await db.query('UPDATE orders SET bumped_at = NOW(), description = $2, city = $3, address = $4, budget = $5 WHERE id = $1', [
-      repeat,
+      repeat.id,
       parsed.description,
       parsed.city,
       parsed.address,
@@ -335,10 +358,10 @@ async function publish(id) {
     ]);
     await db.query(
       "UPDATE imported_listings SET status = 'published', published_at = NOW(), order_id = $1 WHERE id = $2",
-      [repeat, id]
+      [repeat.id, id]
     );
     invalidate('home:');
-    return { type: 'order', id: repeat, repeat: true };
+    return { type: 'order', id: repeat.id, repeat: true, firstAt: repeat.created_at || null };
   }
 
   const inserted = await db.query(
@@ -535,7 +558,23 @@ async function othersInReel(mediaId, exceptId) {
   return rows[0].n;
 }
 
+// Посты в группе у закрытых карточек — чтобы поправить их на «⛔ Набор
+// закрыт» (см. staleListings.setOnClosed). Только опубликованные и только с
+// постом в канале.
+async function channelPostsOf(type, ids) {
+  const link = { vacancy: 'vacancy_id', order: 'order_id' }[type];
+  if (!link || !ids || !ids.length) return [];
+  const { rows } = await db.query(
+    `SELECT id, channel_message_id, parsed FROM imported_listings
+      WHERE ${link} = ANY($1::int[]) AND channel_message_id IS NOT NULL AND status = 'published'`,
+    [ids]
+  );
+  return rows;
+}
+
 module.exports = {
+  channelPostsOf,
+  earlierParse,
   othersInReel,
   bump,
   create,

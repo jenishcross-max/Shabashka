@@ -43,6 +43,8 @@ const tracker = {
   GOAL: 1000,
   MAX_BOOSTS: 2,
   start: () => {},
+  // Статистика свежая: числа в тесте только что «пришли» из Threads (см. staleStats).
+  staleStats: () => false,
   track: async (args) => {
     tracked.push(args);
     return 1;

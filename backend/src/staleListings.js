@@ -29,17 +29,30 @@ const closeIn = async (table, days) =>
     await db.query(
       `UPDATE ${table} SET status = 'closed'
         WHERE status = 'open' AND is_imported AND pinned = 0
-          AND COALESCE(bumped_at, created_at) < NOW() - make_interval(days => $1::int)`,
+          AND COALESCE(bumped_at, created_at) < NOW() - make_interval(days => $1::int)
+        RETURNING id`,
       [days]
     )
-  ).rowCount || 0;
+  ).rows.map((row) => row.id);
+
+// Что делать с закрытым: бот правит пост в группе на «⛔ Набор закрыт»
+// (аудит 10.12, п.9). Сам модуль о Telegram не знает — хук ставит бот.
+let onClosed = async () => {};
+function setOnClosed(fn) {
+  onClosed = typeof fn === 'function' ? fn : async () => {};
+}
 
 async function closeStale() {
-  const vacancies = await closeIn('vacancies', VACANCY_DAYS);
-  const orders = await closeIn('orders', ORDER_DAYS);
+  const vacancyIds = await closeIn('vacancies', VACANCY_DAYS);
+  const orderIds = await closeIn('orders', ORDER_DAYS);
+  const vacancies = vacancyIds.length;
+  const orders = orderIds.length;
   if (vacancies || orders) {
     invalidate('home:');
     console.log(`[свежесть] закрыл старые объявления из чатов: вакансий ${vacancies}, заказов ${orders}`);
+    await onClosed({ vacancy: vacancyIds, order: orderIds }).catch((err) =>
+      console.error('[свежесть] посты закрытых не поправить:', err.message)
+    );
   }
   return { vacancies, orders };
 }
@@ -135,4 +148,4 @@ function start() {
   setInterval(run, EVERY_MS).unref();
 }
 
-module.exports = { closeStale, closeRepeats, start, VACANCY_DAYS, ORDER_DAYS };
+module.exports = { closeStale, closeRepeats, start, setOnClosed, VACANCY_DAYS, ORDER_DAYS };
