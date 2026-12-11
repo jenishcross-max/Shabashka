@@ -11,20 +11,25 @@
 //
 // Что делает:
 //  • наркотики, казино и ставки, интим, оформление на чужие документы —
-//    удаляет и блокирует автора вместе со всем, что он успел написать; админу —
-//    сообщение с кнопкой «↩️ Разблокировать», если фильтр ошибся;
+//    удаляет сообщение и запрещает автору писать в группе (не банит: он
+//    остаётся в группе и читает её); админу — сообщение с кнопкой
+//    «↩️ Разрешить писать», если фильтр ошибся;
 //  • займы, сетевой найм, ссылки на чужие группы и каналы, пересылку из чужих
 //    каналов, флуд — только удаляет; это видно в сводке, админа не дёргаем;
 //  • служебные «вступил» и «вышел» — убирает молча.
 // Админов, ботов, анонимных админов и посты привязанного канала не трогает.
 //
-// Ошибиться здесь дороже, чем пропустить: блок отрезает человека от работы.
+// 11.12.2026, владелец: «не удалять и банить, а просто запрещать им писать».
+//
+// Ошибиться здесь дороже, чем пропустить: запрет писать отрезает человека от
+// работы.
 // Поэтому двусмысленные слова («соль», «шишки», «наркотики») сами по себе
 // ничего не решают — нужен признак продажи рядом. Перед правкой гоняйте
 // test/group-guard.test.js: там и мусор, и настоящие сообщения из группы.
 //
 // Боту нужны права администратора группы: «Удаление сообщений» и «Блокировка
-// пользователей». Нет прав — один раз скажет об этом админу.
+// пользователей» (в Telegram это одно право и на бан, и на запрет писать).
+// Нет прав — один раз скажет об этом админу.
 const feedStats = require('./feedStats');
 const spam = require('../spam');
 const { ours } = require('./groupSeekers');
@@ -89,26 +94,47 @@ const LABELS = {
   forward: 'пересылка из чужих каналов',
   flood: 'флуд',
 };
-const BAN = new Set(['drugs', 'casino', 'intim', 'drop', 'docs']);
+// Запрет писать: все права участника выключены, без срока (до кнопки
+// «Разрешить писать»). use_independent_chat_permissions — чтобы Telegram не
+// включал ничего сам из-за зависимых прав.
+const MUTED = {
+  can_send_messages: false,
+  can_send_audios: false,
+  can_send_documents: false,
+  can_send_photos: false,
+  can_send_videos: false,
+  can_send_video_notes: false,
+  can_send_voice_notes: false,
+  can_send_polls: false,
+  can_send_other_messages: false,
+  can_add_web_page_previews: false,
+  can_change_info: false,
+  can_invite_users: false,
+  can_pin_messages: false,
+  can_manage_topics: false,
+};
+// Снять запрет: по документации Telegram — все права true, тогда участнику
+// снова действуют обычные права группы.
+const UNMUTED = Object.fromEntries(Object.keys(MUTED).map((key) => [key, true]));
 
-// Что не так с текстом: { kind, ban } или null.
+// Что не так с текстом: { kind, mute } или null. mute — запретить автору писать.
 function judge(text) {
   const raw = String(text || '');
   if (!raw.trim()) return null;
   const { plain, cyr } = forms(raw);
-  if (DRUGS_SURE.test(cyr)) return { kind: 'drugs', ban: true };
+  if (DRUGS_SURE.test(cyr)) return { kind: 'drugs', mute: true };
   if (DRUGS_MAYBE.test(cyr)) {
-    if (SELLING.test(cyr)) return { kind: 'drugs', ban: true };
-    // «Наркотики*)» одной строкой — шум без продажи: убрать, но не блокировать.
-    if (/наркот/u.test(cyr) && cyr.trim().length < 40) return { kind: 'drugs', ban: false };
+    if (SELLING.test(cyr)) return { kind: 'drugs', mute: true };
+    // «Наркотики*)» одной строкой — шум без продажи: убрать, но писать не запрещать.
+    if (/наркот/u.test(cyr) && cyr.trim().length < 40) return { kind: 'drugs', mute: false };
   }
-  if (CASINO.some((re) => re.test(plain) || re.test(cyr))) return { kind: 'casino', ban: true };
-  if (INTIM.test(plain) || INTIM.test(cyr)) return { kind: 'intim', ban: true };
-  if (DOCS.test(cyr)) return { kind: 'docs', ban: true };
+  if (CASINO.some((re) => re.test(plain) || re.test(cyr))) return { kind: 'casino', mute: true };
+  if (INTIM.test(plain) || INTIM.test(cyr)) return { kind: 'intim', mute: true };
+  if (DOCS.test(cyr)) return { kind: 'docs', mute: true };
   const found = spam.check(raw);
-  if (found && found.kind === 'drop') return { kind: 'drop', ban: true };
-  if (LOANS.test(cyr)) return { kind: 'loans', ban: false };
-  if (found && found.kind === 'mlm') return { kind: 'mlm', ban: false };
+  if (found && found.kind === 'drop') return { kind: 'drop', mute: true };
+  if (LOANS.test(cyr)) return { kind: 'loans', mute: false };
+  if (found && found.kind === 'mlm') return { kind: 'mlm', mute: false };
   return null;
 }
 
@@ -215,7 +241,7 @@ async function apiCall(deps, method, payload) {
         .report(
           [
             '🛡 Не могу убирать мусор в группе: у бота нет прав.',
-            'Сделайте бота администратором группы и включите «Удаление сообщений» и «Блокировка пользователей».',
+            'Сделайте бота администратором группы и включите «Удаление сообщений» и «Блокировка пользователей» — она нужна, чтобы запрещать писать.',
           ].join('\n')
         )
         .catch(() => {});
@@ -252,29 +278,34 @@ async function onMessage(message, deps, now = Date.now(), { edited = false } = {
   // Имя тоже реклама: «ЗАКЛАДКИ БИШКЕК 24/7» пишет «всем привет».
   if (!verdict) {
     const byName = judge(nameOf(from));
-    if (byName && byName.ban) verdict = byName;
+    if (byName && byName.mute) verdict = byName;
   }
-  if (!verdict && foreignLink(message, deps.allowUsernames)) verdict = { kind: 'link', ban: false };
-  if (!verdict && fromForeignChannel(message, deps.allowUsernames)) verdict = { kind: 'forward', ban: false };
-  if (!verdict && !edited && flood(message, text, now)) verdict = { kind: 'flood', ban: false };
+  if (!verdict && foreignLink(message, deps.allowUsernames)) verdict = { kind: 'link', mute: false };
+  if (!verdict && fromForeignChannel(message, deps.allowUsernames)) verdict = { kind: 'forward', mute: false };
+  if (!verdict && !edited && flood(message, text, now)) verdict = { kind: 'flood', mute: false };
   if (!verdict) return false;
   if (await isChatAdmin(chatId, from.id, deps, now)) return false;
 
   await remove();
   await feedStats.bump(`guard.${verdict.kind}`).catch(() => {});
-  if (verdict.ban) {
-    const banned = await apiCall(deps, 'banChatMember', { chat_id: chatId, user_id: from.id, revoke_messages: true });
-    if (banned) {
-      await feedStats.bump('guard.ban').catch(() => {});
+  if (verdict.mute) {
+    const muted = await apiCall(deps, 'restrictChatMember', {
+      chat_id: chatId,
+      user_id: from.id,
+      permissions: MUTED,
+      use_independent_chat_permissions: true,
+    });
+    if (muted) {
+      await feedStats.bump('guard.mute').catch(() => {});
       const clip = text.length > 300 ? `${text.slice(0, 300)}…` : text;
       await deps
         .report(
           [
-            `🛡 Заблокировал в группе: ${esc(nameOf(from)) || from.id} — ${LABELS[verdict.kind]}.`,
+            `🛡 Запретил писать в группе: ${esc(nameOf(from)) || from.id} — ${LABELS[verdict.kind]}. Сообщение удалил.`,
             ...(clip ? [`Текст: «${esc(clip)}»`] : []),
             'Ошибка — нажмите кнопку, и он снова сможет писать.',
           ].join('\n'),
-          { reply_markup: { inline_keyboard: [[{ text: '↩️ Разблокировать', callback_data: `gu:${from.id}` }]] } }
+          { reply_markup: { inline_keyboard: [[{ text: '↩️ Разрешить писать', callback_data: `gr:${from.id}` }]] } }
         )
         .catch(() => {});
     }
@@ -282,13 +313,19 @@ async function onMessage(message, deps, now = Date.now(), { edited = false } = {
   return true;
 }
 
-// Кнопка «↩️ Разблокировать» под отчётом о блоке. Только для админов — это
-// проверяет bot.js до вызова.
+// Кнопка «↩️ Разрешить писать» (gr:) под отчётом о запрете и старая
+// «↩️ Разблокировать» (gu:) под отчётами до 11.12.2026, когда модератор ещё
+// банил. Только для админов — это проверяет bot.js до вызова.
 async function onCallback(query, deps) {
-  const m = /^gu:(\d+)$/.exec(String(query.data || ''));
+  const m = /^(gr|gu):(\d+)$/.exec(String(query.data || ''));
   if (!m) return false;
-  const ok = await apiCall(deps, 'unbanChatMember', { chat_id: deps.groupId, user_id: Number(m[1]), only_if_banned: true });
-  await deps.answer(query.id, ok ? 'Разблокировал — он снова может писать в группу' : 'Не вышло — проверьте права бота в группе');
+  const userId = Number(m[2]);
+  const ok =
+    m[1] === 'gr'
+      ? await apiCall(deps, 'restrictChatMember', { chat_id: deps.groupId, user_id: userId, permissions: UNMUTED })
+      : await apiCall(deps, 'unbanChatMember', { chat_id: deps.groupId, user_id: userId, only_if_banned: true });
+  const done = m[1] === 'gr' ? 'Разрешил — он снова может писать в группу' : 'Разблокировал — он снова может писать в группу';
+  await deps.answer(query.id, ok ? done : 'Не вышло — проверьте права бота в группе');
   if (ok && query.message) {
     await deps
       .edit(query.message.chat.id, query.message.message_id, { reply_markup: { inline_keyboard: [] } })
@@ -303,6 +340,8 @@ function summaryLines(n) {
   const deleted = kinds.reduce((sum, kind) => sum + n(`guard.${kind}`), 0);
   const parts = [];
   if (deleted) parts.push(`удалил ${deleted} (${kinds.map((kind) => `${LABELS[kind]} ${n(`guard.${kind}`)}`).join(' · ')})`);
+  if (n('guard.mute')) parts.push(`запретил писать ${n('guard.mute')}`);
+  // Счётчик дней, когда модератор ещё банил (до 11.12.2026).
   if (n('guard.ban')) parts.push(`заблокировал ${n('guard.ban')}`);
   if (n('guard.service')) parts.push(`служебных ${n('guard.service')}`);
   return parts.length ? [`🛡 Группа: ${parts.join(' · ')}`] : [];

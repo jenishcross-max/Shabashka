@@ -292,7 +292,7 @@ test('в группе: наркотики — удалить и заблокир
     });
     assert.deepEqual(
       calls.filter((c) => !['getMe', 'getChatAdministrators'].includes(c.method)).map((c) => c.method),
-      ['deleteMessage', 'banChatMember']
+      ['deleteMessage', 'restrictChatMember']
     );
     // Есть что удалять — спросили у Telegram, кто админ в группе (дальше — из памяти).
     assert.ok(calls.some((c) => c.method === 'getChatAdministrators' && c.chat_id === group.id));

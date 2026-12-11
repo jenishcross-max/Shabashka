@@ -76,7 +76,7 @@ test('настоящие ищущие и работодатели из груп�
   assert.deepEqual(calls, []);
 });
 
-test('наркотики: удаляет и блокирует, с отчётом и кнопкой «Разблокировать»', async () => {
+test('наркотики: удаляет сообщение и запрещает писать, с отчётом и кнопкой «Разрешить писать»', async () => {
   for (const text of [
     'Мефедрон, гашиш, шишки — закладки по всему Бишкеку 24/7, пиши в лс',
     'Работа кладменом, 50 000 в неделю, без опыта, пиши @shop_kg',
@@ -88,26 +88,33 @@ test('наркотики: удаляет и блокирует, с отчёто�
     const { calls, reports, deps } = harness();
     const m = msg(text);
     assert.equal(await guard.onMessage(m, deps), true, text);
-    assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember'], text);
+    assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember'], text);
     assert.equal(calls[0].message_id, m.message_id);
     assert.equal(calls[1].user_id, m.from.id);
-    assert.equal(calls[1].revoke_messages, true, 'снимаем и всё, что он успел написать');
+    // Не бан (11.12.2026, владелец: «не удалять и банить, а просто запрещать им
+    // писать»): все права выключены, без срока.
+    assert.ok(!methods(calls).includes('banChatMember'));
+    assert.equal(calls[1].until_date, undefined, 'без срока — до кнопки');
+    assert.equal(calls[1].use_independent_chat_permissions, true);
+    assert.equal(calls[1].permissions.can_send_messages, false);
+    assert.ok(Object.values(calls[1].permissions).every((v) => v === false));
     assert.equal(reports.length, 1);
+    assert.match(reports[0].text, /Запретил писать/);
     assert.match(reports[0].text, /наркотики/);
     const button = reports[0].extra.reply_markup.inline_keyboard.flat()[0];
-    assert.match(button.text, /Разблокировать/);
-    assert.equal(button.callback_data, `gu:${m.from.id}`);
+    assert.match(button.text, /Разрешить писать/);
+    assert.equal(button.callback_data, `gr:${m.from.id}`);
   }
 });
 
-test('наркотики в имени спамера — тоже блок, даже если текст безобидный', async () => {
+test('наркотики в имени спамера — тоже запрет писать, даже если текст безобидный', async () => {
   const { calls, deps } = harness();
   const m = msg('Всем привет', { from: { id: 9001, is_bot: false, first_name: 'ЗАКЛАДКИ БИШКЕК 24/7' } });
   assert.equal(await guard.onMessage(m, deps), true);
-  assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember']);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember']);
 });
 
-test('казино, ставки и «рега биржи»: удаляет и блокирует', async () => {
+test('казино, ставки и «рега биржи»: удаляет и запрещает писать', async () => {
   for (const text of [
     '💳💳 Срочно, для тех кто ищет работу онлайн (18+). Рега биржы через Намба и другие. Подберем варианты, писать в лс💵💵',
     'Регистрация на бирже на ваш паспорт, 3000 сом сразу',
@@ -118,19 +125,19 @@ test('казино, ставки и «рега биржи»: удаляет и �
   ]) {
     const { calls, deps } = harness();
     assert.equal(await guard.onMessage(msg(text), deps), true, text);
-    assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember'], text);
+    assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember'], text);
   }
 });
 
-test('интим и «вебкам-модель» — удаляет и блокирует', async () => {
+test('интим и «вебкам-модель» — удаляет и запрещает писать', async () => {
   for (const text of ['Интим услуги, звони', 'Вебкам модель, работа онлайн 18+, 100$ в день', 'Эскорт Бишкек']) {
     const { calls, deps } = harness();
     assert.equal(await guard.onMessage(msg(text), deps), true, text);
-    assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember'], text);
+    assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember'], text);
   }
 });
 
-test('займы под процент и сетевой найм — только удаляет, без блока', async () => {
+test('займы под процент и сетевой найм — только удаляет, без запрета писать', async () => {
   for (const text of [
     'Под процент акча бере ала тургандар барбы туугандар',
     'Займ без справок и залога, деньги в долг за 1 час',
@@ -139,15 +146,15 @@ test('займы под процент и сетевой найм — тольк
     const { calls, reports, deps } = harness();
     assert.equal(await guard.onMessage(msg(text), deps), true, text);
     assert.deepEqual(methods(calls), ['deleteMessage'], text);
-    assert.equal(reports.length, 0, 'за удаление без блока админа не дёргаем — только сводка');
+    assert.equal(reports.length, 0, 'за удаление без запрета админа не дёргаем — только сводка');
   }
 });
 
-test('оформление на чужие документы (схема с подставными) — блок', async () => {
+test('оформление на чужие документы (схема с подставными) — запрет писать', async () => {
   const { calls, deps } = harness();
   const text = 'Машина из Китая, нужна доверенность у нотариуса, 18+ с ID-картой, 2000 сомдон төлөнөт, загс барлар жарабайт';
   assert.equal(await guard.onMessage(msg(text), deps), true);
-  assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember']);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember']);
 });
 
 test('ссылки на чужие группы и каналы — удаляет; свои и личный WhatsApp — нет', async () => {
@@ -158,7 +165,7 @@ test('ссылки на чужие группы и каналы — удаляе
   const hidden = msg('Подработка тут', { entities: [{ type: 'text_link', offset: 0, length: 10, url: 'https://t.me/other_jobs' }] });
   assert.equal(await guard.onMessage(hidden, deps), true, 'ссылка, спрятанная под словом');
   assert.equal(methods(calls).filter((m) => m === 'deleteMessage').length, 4);
-  assert.ok(!methods(calls).includes('banChatMember'), 'за ссылку не блокируем');
+  assert.ok(!methods(calls).includes('restrictChatMember'), 'за ссылку писать не запрещаем');
 
   calls.length = 0;
   assert.equal(await guard.onMessage(msg('Подписывайтесь t.me/Shabashkacom и бот t.me/shabashka_telegram_bot'), deps), false);
@@ -230,14 +237,14 @@ test('правка сообщения проверяется так же: спа
   assert.equal(await guard.onMessage(first, deps), false);
   const edited = { ...first, text: 'Привет всем, закладки мефедрон тут', edit_date: 1765000100 };
   assert.equal(await guard.onMessage(edited, deps, Date.now(), { edited: true }), true);
-  assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember']);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember']);
 });
 
 test('подпись к фото проверяется как текст', async () => {
   const { calls, deps } = harness();
   const photo = msg(undefined, { photo: [{ file_id: 'x' }], caption: 'Казино онлайн, бонус на депозит' });
   assert.equal(await guard.onMessage(photo, deps), true);
-  assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember']);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember']);
 });
 
 test('нет прав администратора — говорит об этом админу один раз и не падает', async () => {
@@ -252,7 +259,23 @@ test('нет прав администратора — говорит об эт�
   assert.match(rights[0].text, /Удаление сообщений/);
 });
 
-test('кнопка «Разблокировать» — снимает блок и убирает кнопку', async () => {
+test('кнопка «Разрешить писать» — снимает запрет и убирает кнопку', async () => {
+  const { calls, deps } = harness();
+  const answers = [];
+  deps.answer = async (id, text) => answers.push(text);
+  deps.edit = async (chatId, messageId, extra) => calls.push({ method: 'edit', chatId, messageId, ...extra });
+  const query = { id: 'q1', data: 'gr:9001', from: { id: ADMIN }, message: { chat: { id: ADMIN }, message_id: 55 } };
+  assert.equal(await guard.onCallback(query, deps), true);
+  const lift = calls.find((c) => c.method === 'restrictChatMember');
+  assert.equal(lift.chat_id, String(GROUP));
+  assert.equal(lift.user_id, 9001);
+  assert.ok(Object.values(lift.permissions).every((v) => v === true), 'все права — так Telegram снимает ограничения');
+  assert.ok(!methods(calls).includes('unbanChatMember'));
+  assert.match(answers[0], /Разрешил/);
+  assert.ok(calls.some((c) => c.method === 'edit'));
+});
+
+test('старая кнопка «Разблокировать» под прошлыми отчётами — снимает бан', async () => {
   const { calls, deps } = harness();
   const answers = [];
   deps.answer = async (id, text) => answers.push(text);
@@ -269,11 +292,12 @@ test('кнопка «Разблокировать» — снимает блок 
 });
 
 test('сводка: что убрал за день', () => {
-  const lines = guard.summaryLines((key) => ({ 'guard.drugs': 2, 'guard.casino': 1, 'guard.link': 3, 'guard.service': 40, 'guard.ban': 3 })[key] || 0);
+  const lines = guard.summaryLines((key) => ({ 'guard.drugs': 2, 'guard.casino': 1, 'guard.link': 3, 'guard.service': 40, 'guard.mute': 3 })[key] || 0);
   assert.equal(lines.length, 1);
   assert.match(lines[0], /^🛡 Группа: удалил 6/);
   assert.match(lines[0], /наркотики 2/);
-  assert.match(lines[0], /заблокировал 3/);
+  assert.match(lines[0], /запретил писать 3/);
+  assert.doesNotMatch(lines[0], /заблокировал/);
   assert.match(lines[0], /служебных 40/);
   assert.deepEqual(guard.summaryLines(() => 0), []);
 });
@@ -318,5 +342,5 @@ test('Telegram не отдал список админов — проверка 
     throw new Error('Too Many Requests: retry after 5');
   };
   assert.equal(await guard.onMessage(msg('Мефедрон закладки 24/7'), deps), true);
-  assert.deepEqual(methods(calls), ['deleteMessage', 'banChatMember']);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember']);
 });
