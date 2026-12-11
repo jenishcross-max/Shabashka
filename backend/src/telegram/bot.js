@@ -119,7 +119,7 @@ const seekerDeps = {
 };
 
 // Модератор нашей группы (см. groupGuard.js): мусор удаляет, за наркотики,
-// казино, интим и чужие документы блокирует. GROUP_GUARD=off — выключить.
+// казино, интим и чужие документы запрещает писать. GROUP_GUARD=off — выключить.
 // GROUP_GUARD_ALLOW — чьи ссылки t.me можно (через запятую), кроме своей группы
 // и бота: например канал партнёра.
 const guardDeps = {
@@ -2129,7 +2129,7 @@ async function onCallback(query) {
     await tg.answerCallbackQuery(query.id, 'Нет доступа');
     return;
   }
-  // «↩️ Разблокировать» под отчётом модератора группы (см. groupGuard.js).
+  // «↩️ Разрешить писать» под отчётом модератора группы (см. groupGuard.js).
   if (await groupGuard.onCallback(query, guardDeps)) return;
   // Биржа: «Раздать» под новой задачей и «Ещё» в списке «Кому написать».
   if (await taskShare.onCallback(query, taskShareDeps)) return;
