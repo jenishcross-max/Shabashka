@@ -230,6 +230,69 @@ test('админов, ботов, анонимных админов и чужи�
   assert.deepEqual(calls, []);
 });
 
+// 11.12.2026: в группе снова висела реклама наркотиков. Спамеры пишут от
+// имени своего канала: from — служебный Channel_Bot (is_bot), автор —
+// sender_chat. Модератор пропускал такие сообщения целиком.
+const CHANNEL_BOT = { id: 136817688, is_bot: true, first_name: 'Channel', username: 'Channel_Bot' };
+const asChannel = (text, channel) => msg(text, { from: CHANNEL_BOT, sender_chat: { type: 'channel', ...channel } });
+
+test('от имени чужого канала: удаляет и запрещает каналу писать', async () => {
+  const { calls, reports, deps } = harness();
+  const m = asChannel('Мефедрон, шишки — закладки 24/7, пиши в лс', { id: -1002222333444, title: 'Клад КГ', username: 'klad_kg' });
+  assert.equal(await guard.onMessage(m, deps), true);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'banChatSenderChat']);
+  assert.equal(calls[1].sender_chat_id, -1002222333444);
+  assert.match(reports[0].text, /от имени канала: Клад КГ \(@klad_kg\)/);
+  const button = reports[0].extra.reply_markup.inline_keyboard.flat()[0];
+  assert.equal(button.callback_data, 'gc:-1002222333444');
+
+  // Название канала — тоже реклама, даже если текст безобидный.
+  calls.length = 0;
+  assert.equal(await guard.onMessage(asChannel('Всем привет', { id: -1005, title: 'ЗАКЛАДКИ БИШКЕК 24/7' }), deps), true);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'banChatSenderChat']);
+
+  // Ссылка на чужую группу от имени канала — только удалить.
+  calls.length = 0;
+  assert.equal(await guard.onMessage(asChannel('Работа тут t.me/rabota_kg', { id: -1006, title: 'Работа' }), deps), true);
+  assert.deepEqual(methods(calls), ['deleteMessage']);
+
+  // Обычное объявление от имени канала — не трогает.
+  calls.length = 0;
+  assert.equal(await guard.onMessage(asChannel('Требуется грузчик, 1500 сом за смену', { id: -1007, title: 'Склад' }), deps), false);
+  assert.deepEqual(calls, []);
+});
+
+test('свой канал (привязанный к группе или из списка) пишет от своего имени — не трогает', async () => {
+  const { calls, deps } = harness();
+  let asked = 0;
+  deps.chat = async (chatId) => {
+    assert.equal(chatId, GROUP);
+    asked += 1;
+    return { id: GROUP, linked_chat_id: -1008 };
+  };
+  const t0 = Date.UTC(2026, 11, 11, 6);
+  assert.equal(await guard.onMessage(asChannel('Партнёры: t.me/jumush_partner', { id: -1008, title: 'Шабашка' }), deps, t0), false);
+  assert.equal(await guard.onMessage(asChannel('Ещё: t.me/jumush_partner', { id: -1008, title: 'Шабашка' }), deps, t0 + 60000), false);
+  assert.equal(asked, 1, 'getChat — один раз за полчаса');
+  assert.equal(
+    await guard.onMessage(asChannel('Партнёры: t.me/jumush_partner', { id: -1009, title: 'Наш', username: 'shabashkacom' }), deps, t0),
+    false,
+    'канал из списка своих'
+  );
+  assert.deepEqual(calls, []);
+});
+
+test('кнопка «Разрешить писать» под запретом каналу — снимает его', async () => {
+  const { calls, deps } = harness();
+  const answers = [];
+  deps.answer = async (id, text) => answers.push(text);
+  deps.edit = async () => {};
+  const query = { id: 'q2', data: 'gc:-1002222333444', from: { id: ADMIN }, message: { chat: { id: ADMIN }, message_id: 56 } };
+  assert.equal(await guard.onCallback(query, deps), true);
+  assert.deepEqual(calls, [{ method: 'unbanChatSenderChat', chat_id: String(GROUP), sender_chat_id: -1002222333444 }]);
+  assert.match(answers[0], /Разрешил/);
+});
+
 test('правка сообщения проверяется так же: спамер дописывает ссылку потом', async () => {
   const { calls, deps } = harness();
   const from = { id: 8282, is_bot: false, first_name: 'Улан' };
