@@ -25,6 +25,7 @@ const social = require('./social');
 const metaRoutes = require('./meta');
 const keepalive = require('./keepalive');
 const staleListings = require('./staleListings');
+const leader = require('./leader');
 const indexNow = require('./indexNow');
 const professions = require('./professions');
 const { notifyAdmins } = require('./telegram/notify');
@@ -106,14 +107,20 @@ async function bootstrap() {
   telegram.start().catch((err) => console.error('Telegram-бот не запустился:', err));
   // Автоимпорт из канала-источника — тоже необязательный шаг: без него всё
   // работает как раньше, просто объявления публикует только сам админ.
-  sourceWatcher.start().catch((err) => console.error('Автоимпорт из канала не запустился:', err));
+  //
+  // Таймеры и чтение групп — только в одном процессе: при деплое старый и
+  // новый живут вместе (см. leader.js, аудит 10.12, п.10).
+  leader.whenLeader('источник', () =>
+    sourceWatcher.start().catch((err) => console.error('Автоимпорт из канала не запустился:', err))
+  );
   // Ролики выходят по расписанию, а не по наполнению очереди (см. social/index.js).
-  social.startReleases();
+  leader.whenLeader('ролики', () => social.startReleases());
   keepalive.start();
   // Старые объявления из чатов закрываются сами (см. staleListings.js).
-  staleListings.start();
+  leader.whenLeader('свежесть', () => staleListings.start());
   // Новые вакансии и заказы — сразу Яндексу (см. indexNow.js).
-  indexNow.start();
+  leader.whenLeader('IndexNow', () => indexNow.start());
+  leader.start().catch((err) => console.error('[главный]', err.message));
   // Старые вакансии и заказы из «Другого» — по профессиям (см. professions.js).
   professions.backfill().catch((err) => console.error('[профессии]', err.message));
 }

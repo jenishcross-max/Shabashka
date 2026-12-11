@@ -7,6 +7,34 @@ const WEBHOOK_URL = process.env.TELEGRAM_WEBHOOK_URL || '';
 
 const router = express.Router();
 
+// Апдейты больше не выбрасываем при старте (аудит 10.12, п.10): с
+// drop_pending_updates: true всё, что люди написали боту, пока Render
+// перезапускал сервис, пропадало молча — нажатые кнопки, /start из группы.
+// Цена — Telegram может прислать тот же апдейт дважды (не дождался ответа,
+// повторил после перезапуска). Повторы отсеиваем по update_id.
+const SEEN_MAX = 5000;
+const seen = new Set();
+
+function firstTime(update) {
+  const id = update && update.update_id;
+  if (!Number.isInteger(id)) return true;
+  if (seen.has(id)) return false;
+  seen.add(id);
+  if (seen.size > SEEN_MAX) {
+    // Set помнит порядок добавления — старые id уходят первыми.
+    for (const old of seen) {
+      seen.delete(old);
+      if (seen.size <= SEEN_MAX / 2) break;
+    }
+  }
+  return true;
+}
+
+function handle(update) {
+  if (!firstTime(update)) return Promise.resolve(false);
+  return bot.handleUpdate(update).then(() => true);
+}
+
 // Отвечаем Telegram сразу, а разбор запускаем в фоне: разбор скриншота занимает
 // несколько секунд, а Telegram считает молчание дольше пары секунд сбоем и
 // присылает тот же апдейт заново — получили бы дубли карточек.
@@ -15,14 +43,14 @@ router.post('/webhook', (req, res) => {
     return res.sendStatus(403);
   }
   res.sendStatus(200);
-  bot.handleUpdate(req.body).catch((err) => console.error('Telegram webhook:', err));
+  handle(req.body).catch((err) => console.error('Telegram webhook:', err));
 });
 
 // Локально webhook некуда направить — там long polling. На Render free он бы не
 // работал: сервис засыпает без входящих запросов, и опрос обрывается. Вебхук,
 // наоборот, будит сервис входящим POST от Telegram.
 async function startPolling() {
-  await tg.call('deleteWebhook', { drop_pending_updates: true });
+  await tg.call('deleteWebhook', { drop_pending_updates: false });
   console.log('Telegram-бот: long polling');
 
   let offset = 0;
@@ -31,7 +59,7 @@ async function startPolling() {
       const updates = await tg.call('getUpdates', { offset, timeout: 30 });
       for (const update of updates) {
         offset = update.update_id + 1;
-        await bot.handleUpdate(update);
+        await handle(update);
       }
     } catch (err) {
       console.error('Telegram polling:', err.message);
@@ -61,7 +89,7 @@ async function start() {
       secret_token: SECRET || undefined,
       // edited_message — для модератора группы (см. groupGuard.js).
       allowed_updates: ['message', 'edited_message', 'callback_query'],
-      drop_pending_updates: true,
+      drop_pending_updates: false,
     });
     console.log('Telegram-бот: webhook');
     return;
@@ -70,4 +98,4 @@ async function start() {
   startPolling(); // намеренно без await — это бесконечный цикл
 }
 
-module.exports = { router, start };
+module.exports = { router, start, firstTime };

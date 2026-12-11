@@ -350,6 +350,14 @@ CREATE TABLE IF NOT EXISTS bot_counters (
 -- Номера, с которых в группы шлют сетевой найм и прочий мусор (см.
 -- telegram/blocklist.js). Посты с ними из групп не разбираются вовсе. Срок —
 -- потому что номер может смениться хозяином, а фильтр — ошибиться.
+-- Аренда «главного» процесса для фоновых задач (см. src/leader.js): при
+-- деплое два процесса не должны вместе слать сводку и читать группы.
+CREATE TABLE IF NOT EXISTS leases (
+  name       TEXT PRIMARY KEY,
+  holder     TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS blocked_phones (
   phone      TEXT PRIMARY KEY,   -- +996XXXXXXXXX
   reason     TEXT,

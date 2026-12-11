@@ -19,6 +19,7 @@ const digestRepo = require('../digestRepo');
 const feedStats = require('./feedStats');
 const blocklist = require('./blocklist');
 const staleListings = require('../staleListings');
+const leader = require('../leader');
 const summary = require('./summary');
 const rejected = require('./rejected');
 const adGroups = require('./adGroups');
@@ -3114,32 +3115,41 @@ function startWatchers() {
   commands.setCommands(tg, [...ADMIN_IDS]).catch((err) => console.error('Команды бота:', err.message));
   commands.describeBot(tg).catch((err) => console.error('Описание бота:', err.message));
   announceMenu().catch((err) => console.error('Меню бота:', err.message));
-  social.adTracker.start({ onReport: onAdReport, onWarn: onAdWarn, onDenied: onAdStatsDenied });
+  // Таймеры, которые пишут людям или в группы, — только в главном процессе:
+  // при деплое старый и новый живут вместе, и сводка с подборкой приходили
+  // дважды (см. leader.js, аудит 10.12, п.10).
+  leader.whenLeader('реклама', () =>
+    social.adTracker.start({ onReport: onAdReport, onWarn: onAdWarn, onDenied: onAdStatsDenied })
+  );
   // Закрытое по сроку — пост в группе на «⛔ Набор закрыт» (аудит 10.12, п.9).
   // Без await: правки идут с паузой, и часовой проход ждать их не должен.
   staleListings.setOnClosed(async (closed) => {
     markClosedPosts(closed).catch((err) => console.error('[закрыто]', err.message));
   });
-  social.leads.start({ onLead, onDenied: onLeadsDenied });
+  leader.whenLeader('заявки', () => social.leads.start({ onLead, onDenied: onLeadsDenied }));
   dm.start({ publish: publishFromDm, admin: onDmEvent });
   // Следом за сводкой — «Кому написать»: админ открывает её и так, а помнить
   // про /outreach не нужно. Пять авторов за раз и десять в день (outreach.js) —
   // значит, в первых двух сводках дня.
   const reportChat = () => process.env.SOURCE_REPORT_CHAT_ID || adminChat();
-  summary.start((text) => tg.sendMessage(reportChat(), text), {
-    extra: pendingLines,
-    after: () => outreach.send(reportChat(), subscriptionDeps, { quiet: true }),
-  });
+  leader.whenLeader('сводка', () =>
+    summary.start((text) => tg.sendMessage(reportChat(), text), {
+      extra: pendingLines,
+      after: () => outreach.send(reportChat(), subscriptionDeps, { quiet: true }),
+    })
+  );
   // Рассылка новых вакансий подписчикам — раз в час днём.
-  subscriptions.start(subscriptionDeps);
+  leader.whenLeader('подписка', () => subscriptions.start(subscriptionDeps));
   // Новая задача на бирже — карточка админам с кнопкой «Раздать».
   taskEvents.onCreated((task) => taskShare.announce(task, taskShareDeps));
   // Новая вакансия с сайта — в группу, Threads и Instagram (см. siteShare.js).
   vacancyEvents.onCreated((vacancy) => siteShare.share(vacancy, { spread: spreadSiteVacancy }));
-  products.start({
-    report: (view) => tg.sendMessage(process.env.SOURCE_REPORT_CHAT_ID || adminChat(), view.text, view.extra),
-  });
-  adRaises.start(raiseDeps);
+  leader.whenLeader('продукты', () =>
+    products.start({
+      report: (view) => tg.sendMessage(process.env.SOURCE_REPORT_CHAT_ID || adminChat(), view.text, view.extra),
+    })
+  );
+  leader.whenLeader('поднятия', () => adRaises.start(raiseDeps));
   // Числа за сутки для строк «подпишись» и «все N за сутки» (см.
   // social/follow.js и social/more.js).
   const countDaily = () =>
@@ -3152,25 +3162,32 @@ function startWatchers() {
       .catch((err) => console.error('[подписка] число за сутки:', err.message));
   countDaily();
   setInterval(countDaily, 60 * 60 * 1000).unref();
-  rubrics.start({
-    siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
-    pretty: prettyLink,
-    channel: CHANNEL_ID ? (html) => tg.sendMessage(CHANNEL_ID, html) : null,
-  });
+  leader.whenLeader('рубрики', () =>
+    rubrics.start({
+      siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
+      pretty: prettyLink,
+      channel: CHANNEL_ID ? (html) => tg.sendMessage(CHANNEL_ID, html) : null,
+    })
+  );
   // Подборки в WhatsApp-канал — со второго номера, если задан WA_CHANNEL.
-  whatsapp.start({
-    siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
-    pretty: prettyLink,
-  });
+  // Одна сессия WhatsApp из двух процессов выбивает сама себя — тоже в главном.
+  leader.whenLeader('WhatsApp', () =>
+    whatsapp.start({
+      siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
+      pretty: prettyLink,
+    })
+  );
   // Раз в день — пост в группу: как получать вакансии в боте и где WhatsApp-канал.
   // Кнопка канала — через шабашка.com/w/telegram: переход виден в сводке.
-  groupPromo.start({
-    botName,
-    chatId: CHANNEL_ID,
-    siteUrl: SITE_URL,
-    waChannel: channelLink(process.env.WA_CHANNEL, SITE_URL, 'telegram'),
-    send: (chatId, html, extra) => tg.sendMessage(chatId, html, extra),
-  });
+  leader.whenLeader('пост дня', () =>
+    groupPromo.start({
+      botName,
+      chatId: CHANNEL_ID,
+      siteUrl: SITE_URL,
+      waChannel: channelLink(process.env.WA_CHANNEL, SITE_URL, 'telegram'),
+      send: (chatId, html, extra) => tg.sendMessage(chatId, html, extra),
+    })
+  );
 }
 
 // Повтор рекламы кнопкой. Выходит тем же постом, что и первый: с файлом
