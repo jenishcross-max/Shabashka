@@ -44,6 +44,7 @@ const quota = {
 
 let reelError = null;
 const carousels = [];
+const morningStills = [];
 const reels = [];
 let trialOn = false;
 let trialRejected = false;
@@ -79,6 +80,10 @@ const requireSrc = install({
   },
   [at('social/card.js')]: {
     renderStill: async () => Buffer.from('jpeg'),
+    renderMorningStill: async (morning) => {
+      morningStills.push(morning);
+      return Buffer.from('morning');
+    },
     stillName: () => 'card.jpg',
     collectionTitle: () => 'Вакансия дня',
     dayLabel: () => '8 ноября',
@@ -217,4 +222,42 @@ test('реклама и рубрика пробными не выходят', as
   } finally {
     trialOn = false;
   }
+});
+
+// «Утро на Шабашке» (аудит 10 декабря 2026): ролик не прошёл — карусель
+// открывается тем же кадром-списком, что и ролик, и подпись у неё та же.
+// Рубрика идёт под площадочным потолком, как реклама, так что до карусели её
+// доводит не норма на ролики, а отказ Meta по самому видео.
+test('утренний ролик не прошёл — карусель начинается кадром-списком', async () => {
+  carousels.length = 0;
+  morningStills.length = 0;
+  room.reels = 5;
+  room.hard = 10;
+  reelError = new Error('Media upload has failed with error code 2207026');
+  const morning = {
+    day: '10 декабря',
+    head: 'Топ-2 вакансии дня по зарплате',
+    rows: [
+      { pay: 'от 60 000 сом', title: 'Курьер' },
+      { pay: 'от 45 000 сом', title: 'Медсестра' },
+    ],
+    note: '',
+  };
+  const [first] = job('Курьер', 12);
+  const [second] = job('Медсестра', 13);
+  const result = await social.shareRubric({
+    text: 'Утро',
+    items: [{ parsed: first, listingType: 'vacancy' }, { parsed: second, listingType: 'vacancy' }],
+    collection: 'Топ-2 по зарплате',
+    cta: 'все вакансии на сайте',
+    morning,
+  }).finally(() => {
+    reelError = null;
+  });
+  assert.equal(result.instagram.posted, true);
+  assert.equal(result.instagram.asCarousel, true);
+  assert.deepEqual(morningStills, [morning]);
+  assert.equal(carousels.length, 1);
+  assert.equal(carousels[0].urls.length, 3, 'кадр-список и по картинке на вакансию');
+  assert.match(carousels[0].caption, /^☕ Утро на Шабашке · 10 декабря\n💰 Топ-2 вакансии дня по зарплате\n/);
 });

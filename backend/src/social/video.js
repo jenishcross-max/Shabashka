@@ -9,6 +9,7 @@ const card = require('./card');
 const music = require('./music');
 const { payText } = require('../salaryUnit');
 const students = require('../students');
+const { MORNING_TITLE } = require('../morning');
 
 // Бинарник ffmpeg приходит npm-пакетом под текущую платформу — на Render его
 // нет в системе, а ставить через apt в бесплатном плане некуда.
@@ -194,10 +195,11 @@ function clampText(text, max) {
 // Хэштеги — объединение по всем типам в ролике. Пачка собирается из одного
 // типа, но повтор по типу первого объявления сломался бы молча, если когда-то
 // в ролик поедет смесь.
-function hashtagsFor(items) {
-  const tags = new Set();
-  for (const { listingType } of items) {
-    const type = CORE_TAGS[listingType] ? listingType : 'order';
+// Добор из набора — раз на тип, а не на объявление: у подборки из пяти вакансий
+// иначе набиралось по девять тегов. lead — тег выпуска, он идёт первым.
+function hashtagsFor(items, lead = '') {
+  const tags = new Set(lead ? [lead] : []);
+  for (const type of new Set(items.map(({ listingType }) => (CORE_TAGS[listingType] ? listingType : 'order')))) {
     for (const tag of CORE_TAGS[type]) tags.add(tag);
     for (const tag of some(TAG_POOL[type], EXTRA_TAGS)) tags.add(tag);
   }
@@ -252,16 +254,25 @@ function adLine() {
 
 // Подпись под постом. items — [{ parsed, listingType, siteLink }, ...], те же
 // объявления и в том же порядке, что и карточки в ролике.
+// Утренний топ (см. drawMorning в card.js) — свой тег: по нему выпуски
+// собираются в одну ленту, как рубрика.
+const MORNING_TAG = '#утронашабашке';
+
 function caption(items, credit, opts = {}) {
   // Шапка та же, что и на кадре: «Заказы дня · 31 июля». В ленте подпись видна
-  // раньше, чем досмотрен ролик, и она должна называть выпуск так же.
-  const lines = [
-    `📋 ${
-      opts.collection ||
-      card.collectionTitle(items[0] && items[0].listingType, 0, { students: card.isStudentBatch(items) })
-    } · ${opts.day || card.dayLabel()}`,
-    '',
-  ];
+  // раньше, чем досмотрен ролик, и она должна называть выпуск так же. У
+  // утреннего топа — та же шапка, что у его поста в Threads: «☕ Утро на
+  // Шабашке · 10 декабря» и «💰 Топ-5 вакансий дня по зарплате».
+  const morning = opts.morning && opts.morning.day ? opts.morning : null;
+  const lines = morning
+    ? [`☕ ${MORNING_TITLE} · ${morning.day}`, `💰 ${morning.head}`, '']
+    : [
+        `📋 ${
+          opts.collection ||
+          card.collectionTitle(items[0] && items[0].listingType, 0, { students: card.isStudentBatch(items) })
+        } · ${opts.day || card.dayLabel()}`,
+        '',
+      ];
   if (opts.ad && adLine()) lines.unshift(adLine());
   lines.push(items.map((item, i) => captionBlock(item, i, items.length)).join('\n\n'));
   // Призыв тот же, что и на концовке ролика: у дайджеста он называет, сколько
@@ -280,7 +291,7 @@ function caption(items, credit, opts = {}) {
   // Автора трека называем обязательно: музыка в фонотеке под Creative Commons,
   // и указание автора — условие, на котором её вообще можно использовать.
   if (credit) lines.push('', credit);
-  lines.push('', hashtagsFor(items));
+  lines.push('', hashtagsFor(items, morning ? MORNING_TAG : ''));
 
   return lines.join('\n');
 }

@@ -118,6 +118,20 @@ test('утренний топ выходит с 9:00 и один раз в де�
   assert.ok(weight(post.text) <= 500, `вес ${weight(post.text)}`);
   assert.equal(post.items.length, 5, 'в ролик — все пять');
   assert.equal(post.collection, 'Топ-5 по зарплате');
+  // Instagram (аудит 10 декабря 2026): тот же выпуск — ролик с кадром-списком
+  // «Утро на Шабашке» первым (см. drawMorning в social/card.js).
+  assert.deepEqual(post.morning, {
+    day: '7 октября',
+    head: 'Топ-5 вакансий дня по зарплате',
+    rows: [
+      { pay: 'от 60 000 сом', title: 'Водитель-экспедитор на грузовик' },
+      { pay: 'от 50 000 сом', title: 'Сварщик' },
+      { pay: 'от 40 000 сом', title: 'Повар в кафе' },
+      { pay: 'от 35 000 сом', title: 'Бариста' },
+      { pay: 'от 30 000 сом', title: 'Продавец-консультант' },
+    ],
+    note: '+104 новые вакансии за сутки',
+  });
   assert.match(channel[0], /<a href="https:\/\/xn--80aaac0cyed\.com\/vacancies\?s=tg">шабашка\.com\/vacancies<\/a>$/);
   assert.doesNotMatch(channel[0], /Подпишись/, 'в Telegram строки «подпишись» нет — читают уже вступившие');
   assert.equal(stats.counters['rub.ok'], 1);
@@ -134,6 +148,7 @@ test('подработка — с 13:00, студенты — по понеде�
   shared.length = 0;
   await rubrics.tick(deps, bishkek(6, 13, 5));
   assert.match(shared[0].text, /^🧰 Подработка на сегодня/);
+  assert.equal(shared[0].morning, undefined, 'кадр «Утро на Шабашке» — только у утреннего топа');
   assert.match(shared[0].text, /1\. Покрасить забор — 3 000 сом, Бишкек\n2\. Грузчик на 2 часа — Бишкек/);
   assert.match(shared[0].text, /Все заказы — шабашка\.com\/orders/);
   assert.equal(await rubrics.tick(deps, bishkek(6, 17, 5)), null, 'вторник — студентов нет');

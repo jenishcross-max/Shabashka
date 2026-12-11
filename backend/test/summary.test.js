@@ -189,8 +189,16 @@ test('бот: профессии подписчиков и переходы за
     assert.doesNotMatch((await summary.build()).text, /Ответил в группе/);
     stats.counters['group.seeker'] = 3;
     assert.match((await summary.build()).text, /\n🙋 Ответил в группе тем, кто ищет работу: 3\n/);
+
+    // Модератор группы (см. telegram/groupGuard.js): что убрал за день.
+    assert.doesNotMatch((await summary.build()).text, /🛡 Группа/);
+    Object.assign(stats.counters, { 'guard.drugs': 2, 'guard.ban': 2, 'guard.service': 30 });
+    assert.match(
+      (await summary.build()).text,
+      /\n🛡 Группа: удалил 2 \(наркотики 2\) · заблокировал 2 · служебных 30\n/
+    );
   } finally {
-    for (const key of ['sub.click.threads', 'sub.click.site', 'sub.click.telegram', 'sub.click.other', 'group.seeker']) {
+    for (const key of ['sub.click.threads', 'sub.click.site', 'sub.click.telegram', 'sub.click.other', 'group.seeker', 'guard.drugs', 'guard.ban', 'guard.service']) {
       delete stats.counters[key];
     }
   }

@@ -425,6 +425,9 @@ async function withImageFallback(job, failure) {
   // подряд — это секунды, не минуты ffmpeg.
   const images = [];
   try {
+    // Утренний топ и каруселью открывается тем же кадром-списком, что и ролик:
+    // в сетке профиля выпуск должен узнаваться одинаково (см. drawMorning).
+    if (job.morning) images.push(await card.renderMorningStill(job.morning));
     for (const item of job.items) images.push(await card.renderStill(item, job));
   } catch (err) {
     console.log(`[картинка] не нарисовалась: ${err.message}`);
@@ -924,7 +927,9 @@ async function shareProduct({ text, threadsImages = [], instagramImages = [], vi
 // «к обеду», а ролик не должен ждать места в своей суточной норме. Пометки
 // «реклама» нет: это наша подборка, — зато есть строка «подпишись».
 // Возвращает { threads, instagram } в форме post(); null — туда не шли.
-async function shareRubric({ text, items = [], collection, cta }) {
+// morning — кадр-список «Утро на Шабашке» первым в ролике (см. drawMorning в
+// card.js); есть только у утреннего топа.
+async function shareRubric({ text, items = [], collection, cta, morning }) {
   const toThreads = async () =>
     threads.isConfigured()
       ? paceThreads(() => post('threads', () => publishToThreads({ text })), { priority: true })
@@ -936,6 +941,7 @@ async function shareRubric({ text, items = [], collection, cta }) {
       listingType: items[0].listingType,
       collection,
       cta,
+      ...(morning ? { morning } : {}),
       digest: true,
       targets: ['instagram'],
       priority: true,

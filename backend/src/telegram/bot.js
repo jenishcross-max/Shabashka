@@ -36,6 +36,7 @@ const whatsapp = require('../whatsapp');
 const { channelLink } = require('../whatsapp/channel');
 const groupPromo = require('./groupPromo');
 const groupSeekers = require('./groupSeekers');
+const groupGuard = require('./groupGuard');
 const taskEvents = require('../taskEvents');
 const vacancyEvents = require('../vacancyEvents');
 const siteShare = require('./siteShare');
@@ -116,6 +117,37 @@ const seekerDeps = {
   pretty: prettyLink,
   send: (chatId, text, extra) => tg.sendMessage(chatId, text, extra),
 };
+
+// Модератор нашей группы (см. groupGuard.js): мусор удаляет, за наркотики,
+// казино, интим и чужие документы блокирует. GROUP_GUARD=off — выключить.
+// GROUP_GUARD_ALLOW — чьи ссылки t.me можно (через запятую), кроме своей группы
+// и бота: например канал партнёра.
+const guardDeps = {
+  groupId: CHANNEL_ID,
+  enabled: !/^(off|no|нет|-)$/i.test(String(process.env.GROUP_GUARD || '').trim()),
+  isAdmin: isAllowed,
+  // Админы группы, назначенные в самом Telegram: их не проверяем.
+  admins: (chatId) => tg.call('getChatAdministrators', { chat_id: chatId }),
+  call: (method, payload) => tg.call(method, payload),
+  report: (text, extra) => notifyAdmins(text, extra),
+  answer: (id, text) => tg.answerCallbackQuery(id, text),
+  edit: (chatId, messageId, extra) =>
+    tg.call('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, ...extra }),
+};
+const GUARD_ALLOW = String(process.env.GROUP_GUARD_ALLOW || '')
+  .split(',')
+  .map((s) => s.trim().replace(/^@/, ''))
+  .filter(Boolean);
+
+// Сообщение группы — модератору. true — убрано. Ссылки на свою группу и на бота
+// разрешены: имя бота узнаём у Telegram один раз (см. botName).
+async function guardGroup(message, opts) {
+  const chat = message && message.chat;
+  if (!guardDeps.enabled || !CHANNEL_ID || !chat || !['group', 'supergroup'].includes(chat.type)) return false;
+  const bot = await botName().catch(() => null);
+  const allowUsernames = [bot, chat.username, CHANNEL_ID.startsWith('@') ? CHANNEL_ID.slice(1) : '', ...GUARD_ALLOW];
+  return groupGuard.onMessage(message, { ...guardDeps, allowUsernames: allowUsernames.filter(Boolean) }, Date.now(), opts);
+}
 
 // Биржа (см. taskShare.js): карточка новой задачи админам и раздача по кнопке —
 // в Threads, Telegram-канал и подписчикам на задачи.
@@ -1796,6 +1828,9 @@ async function onMessage(message) {
   const chatId = message.chat.id;
   const userId = message.from && message.from.id;
   const admin = isAllowed(userId);
+  // Модератор группы — первым, до ограничителя частоты: иначе флудер сверх
+  // нормы проходил бы мимо него молча (см. groupGuard.js).
+  if (await guardGroup(message)) return;
   // Посторонний сверх нормы — молча мимо: завалить бота сообщениями нельзя.
   if (!admin && !throttle.allow(userId)) return;
 
@@ -2094,6 +2129,8 @@ async function onCallback(query) {
     await tg.answerCallbackQuery(query.id, 'Нет доступа');
     return;
   }
+  // «↩️ Разблокировать» под отчётом модератора группы (см. groupGuard.js).
+  if (await groupGuard.onCallback(query, guardDeps)) return;
   // Биржа: «Раздать» под новой задачей и «Ещё» в списке «Кому написать».
   if (await taskShare.onCallback(query, taskShareDeps)) return;
   if (await outreach.onCallback(query, subscriptionDeps)) return;
@@ -3279,6 +3316,9 @@ async function handleUpdate(update) {
   try {
     if (update.message) await onMessage(update.message);
     else if (update.callback_query) await onCallback(update.callback_query);
+    // Правка сообщения в группе: спамер пишет «всем привет», а ссылку или
+    // рекламу дописывает потом. Больше правки ни для чего не нужны.
+    else if (update.edited_message) await guardGroup(update.edited_message, { edited: true });
   } catch (err) {
     console.error('Telegram bot:', err);
     const chat =

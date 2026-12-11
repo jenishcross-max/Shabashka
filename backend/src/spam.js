@@ -258,4 +258,4 @@ function describe(found) {
 
 const LABELS = { mlm: 'сетевой маркетинг', drop: 'оформление на чужие документы' };
 
-module.exports = { check, forbidden, describe, LABELS };
+module.exports = { check, forbidden, describe, flat, LABELS };

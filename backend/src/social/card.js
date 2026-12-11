@@ -1,6 +1,7 @@
 const { createCanvas, GlobalFonts, Path2D } = require('@napi-rs/canvas');
 const path = require('path');
 const crypto = require('crypto');
+const { MORNING_TITLE } = require('../morning');
 
 // Кадры для Instagram рисуем на канвасе, а не через ffmpeg drawtext: там пришлось
 // бы экранировать чужой текст объявления (двоеточия, кавычки, проценты) и вручную
@@ -831,6 +832,180 @@ function drawIntro(ctx, t, intro) {
   rise(ctx, `Шабашка.com · ${intro.day}`, PAD, 1200, at(t, 0.7, 0.5), 30);
 }
 
+// «☕ Утро на Шабашке» — первый кадр утреннего топа (аудит 10 декабря 2026).
+// В Threads тот же выпуск — текстовый пост: все пять сумм видны сразу, и
+// подборки там собирают втрое больше одиночных постов. Ролик же показывал одну
+// карточку за раз, первую сумму — только ко второй секунде, а обложкой брал
+// кремовую карточку, как у двадцати других роликов дня. Поэтому у утреннего
+// ролика первым идёт кадр-список: весь топ «сумма — должность» с нулевого кадра,
+// свой тёмный «кофейный» цвет, чтобы выпуск узнавался в сетке профиля, и он же
+// обложка. Движение есть — пар над чашкой и подсветка, которая идёт по строкам, —
+// но ничего не «выезжает»: досмотр решается в первую секунду.
+const MORNING_SECONDS = 4.5;
+// Обложка — пока подсветка ещё на первой строке (см. drawMorning).
+const MORNING_COVER_AT = 0.6;
+// Карточки после списка короче обычных: суммы зритель уже видел, карточка
+// добавляет подробности. Все появления на карточке кончаются к 3,3 с.
+const MORNING_CARD_SECONDS = 3.8;
+const COFFEE = {
+  bg: '#2a1b14',
+  glow: '#c07a3e',
+  cream: '#f6ead8',
+  amber: '#f5b744',
+};
+// Чашка рисуется кодом, как логотип и шапочка студентов: эмодзи на канвасе
+// Render без цветного шрифта стал бы пустым квадратом.
+function coffeeCup(ctx, x, y, size, t) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 100, size / 100);
+  ctx.fillStyle = COFFEE.amber;
+  roundRect(ctx, 12, 44, 58, 42, 12);
+  roundRect(ctx, 4, 90, 78, 8, 4);
+  ctx.strokeStyle = COFFEE.amber;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(72, 62, 12, -Math.PI / 2, Math.PI / 2);
+  ctx.stroke();
+  // Пар — три волнистые струйки, тихо плывут вверх.
+  ctx.strokeStyle = rgba(COFFEE.cream, 0.75);
+  ctx.lineWidth = 5;
+  for (let i = 0; i < 3; i += 1) {
+    const x0 = 24 + i * 16;
+    const shift = Math.sin(t * 2.4 + i * 1.7) * 4;
+    ctx.beginPath();
+    ctx.moveTo(x0 + shift, 36);
+    ctx.bezierCurveTo(x0 + 8 + shift, 26, x0 - 8 - shift, 18, x0 - shift, 6);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// «Требуется Медсестра в стоматологию» → «Медсестра в стоматологию»: в списке
+// «сумма — должность» слово «требуется» в каждой строке — шум, и из-за него
+// длинная должность обрезается многоточием раньше времени.
+const WANTED = /^(?:срочно[!,.\s]*)?(?:требу(?:е|ю)тся|нужн(?:ы|а|о)|нужен|ищем|ищу)[\s:!,.-]+/iu;
+function listTitle(title) {
+  const full = String(title || '').trim();
+  const rest = full.replace(WANTED, '').trim();
+  if (!rest) return full;
+  return rest[0].toUpperCase() + rest.slice(1);
+}
+
+// Строка не влезла даже самым мелким кеглем — режем по слову и ставим
+// многоточие: обрубок посреди слова на кадре выглядит сбоем вёрстки.
+function ellipsize(ctx, text, maxWidth) {
+  const full = String(text || '').trim();
+  if (ctx.measureText(full).width <= maxWidth) return full;
+  let s = full;
+  while (s && ctx.measureText(`${s}…`).width > maxWidth) s = s.slice(0, -1).trimEnd();
+  return `${s}…`;
+}
+
+// Высота блока со списком. В ролике блок стоит с 300-й точки: выше — имя
+// аккаунта, ниже 1520-й — подпись и кнопки ленты, а сетка профиля вырезает
+// середину и срезает края. В картинке 4:5 своих кнопок нет — блок по центру.
+const MORNING_BLOCK = 1220;
+const morningTop = (h) => (h === DH ? 300 : Math.round((h - MORNING_BLOCK) / 2));
+
+// Разметка списка: кегли и строки считаем один раз на ролик — от времени они
+// не зависят.
+function morningLayout(ctx, m, h) {
+  const top = morningTop(h);
+  const NUM_W = 70;
+
+  let headSize = 96;
+  let head = [];
+  for (const size of [96, 88, 80, 72, 64]) {
+    headSize = size;
+    ctx.font = `${size}px ${BOLD}`;
+    head = wrapAll(ctx, m.head, MAXW);
+    if (head.length <= 2) break;
+  }
+  head = clamp(ctx, head, MAXW, 2);
+  const headTop = top + 150;
+  const headLeading = Math.round(headSize * 1.06);
+  const ruleY = headTop + headLeading * head.length + 28;
+
+  const n = m.rows.length;
+  const rowsTop = ruleY + 40;
+  const rowsBottom = top + MORNING_BLOCK - (m.note ? 110 : 30);
+  const rowH = Math.min(176, Math.floor((rowsBottom - rowsTop) / Math.max(n, 1)));
+  const rows = m.rows.map((row, i) => {
+    let paySize = 64;
+    ctx.font = `${paySize}px ${BOLD}`;
+    while (paySize > 44 && ctx.measureText(row.pay || '').width > MAXW - NUM_W) {
+      paySize -= 4;
+      ctx.font = `${paySize}px ${BOLD}`;
+    }
+    const pay = ellipsize(ctx, row.pay || '', MAXW - NUM_W);
+    ctx.font = `42px ${REGULAR}`;
+    const title = ellipsize(ctx, listTitle(row.title), MAXW - NUM_W);
+    return { y: rowsTop + i * rowH, pay, paySize, title };
+  });
+
+  return { top, head, headSize, headTop, headLeading, ruleY, rows, rowH, NUM_W, noteY: top + MORNING_BLOCK - 34 };
+}
+
+function drawMorning(ctx, t, m, h, L) {
+  ctx.fillStyle = COFFEE.bg;
+  ctx.fillRect(0, 0, DW, h);
+  // Тёплый свет из-за списка — от него кадр не выглядит плоской заливкой.
+  glow(ctx, DW * 0.82 + Math.cos(t * 0.5) * 40, L.top + 320, 700, COFFEE.glow, 0.16);
+  glow(ctx, 120 + Math.sin(t * 0.4) * 40, h * 0.86, 560, COFFEE.glow, 0.1);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  // «УТРО НА ШАБАШКЕ» с чашкой и дата под ней — как в шапке поста в Threads.
+  coffeeCup(ctx, PAD - 6, L.top, 104, t);
+  ctx.font = `46px ${SEMI}`;
+  ctx.fillStyle = COFFEE.amber;
+  tracked(ctx, MORNING_TITLE.toUpperCase(), PAD + 120, L.top + 52, 4);
+  ctx.font = `40px ${SEMI}`;
+  ctx.fillStyle = rgba(COFFEE.cream, 0.8);
+  ctx.fillText(m.day, PAD + 120, L.top + 104);
+
+  ctx.font = `${L.headSize}px ${BOLD}`;
+  ctx.fillStyle = COFFEE.cream;
+  L.head.forEach((line, i) => ctx.fillText(line, PAD, L.headTop + L.headSize + i * L.headLeading));
+
+  ctx.fillStyle = COFFEE.amber;
+  ctx.fillRect(PAD, L.ruleY, MAXW, 8);
+
+  // Подсветка идёт по строкам сверху вниз — взгляд идёт за ней. На картинке
+  // (progress нет) она стоит на первой строке.
+  const step = MORNING_SECONDS / Math.max(L.rows.length, 1);
+  const active = Math.min(L.rows.length - 1, Math.floor(t / step));
+  const ap = at(t - active * step, 0, 0.35);
+  ctx.fillStyle = rgba(COFFEE.amber, 0.12 * easeOut(ap) + 0.04);
+  // Рамка — от верха суммы до низа должности с полями по 14 точек.
+  const hl = L.rows[active];
+  roundRect(ctx, PAD - 28, hl.y + 4, MAXW + 56, hl.paySize + 56 + 24 - 4, 22);
+
+  L.rows.forEach((row, i) => {
+    const baseline = row.y + row.paySize;
+    ctx.font = `40px ${SEMI}`;
+    ctx.fillStyle = rgba(COFFEE.cream, 0.5);
+    ctx.fillText(String(i + 1), PAD, baseline);
+    ctx.font = `${row.paySize}px ${BOLD}`;
+    ctx.fillStyle = COFFEE.amber;
+    ctx.fillText(row.pay, PAD + L.NUM_W, baseline);
+    ctx.font = `42px ${REGULAR}`;
+    ctx.fillStyle = COFFEE.cream;
+    ctx.fillText(row.title, PAD + L.NUM_W, baseline + 56);
+  });
+
+  if (m.note) {
+    ctx.fillStyle = rgba(COFFEE.cream, 0.25);
+    ctx.fillRect(PAD, L.noteY - 66, MAXW, 2);
+    ctx.font = `42px ${SEMI}`;
+    ctx.fillStyle = rgba(COFFEE.cream, 0.9);
+    ctx.fillText(m.note, PAD, L.noteY);
+  }
+}
+
 // Концовка одинаковая для всех роликов: её задача не рассказать про заказ,
 // а оставить в голове адрес сайта. t здесь — время от начала перехода.
 function drawOutro(ctx, t, cta) {
@@ -961,13 +1136,24 @@ function createRenderer(items, opts = {}) {
     theme,
   }));
 
-  const intro = students ? { lines: introLines(items), day } : null;
-  const introSeconds = intro ? INTRO_SECONDS : 0;
-  const outroAt = cards.length * CARD_SECONDS;
-  const seconds = introSeconds + totalSeconds(cards.length);
-  // Обложка для сетки профиля: у студенческого выпуска — первый экран, у
-  // обычного — нарисованная до конца первая карточка.
-  const coverAt = intro ? INTRO_COVER_AT : COVER_AT;
+  // Первый экран до карточек: у утреннего топа — кадр-список (см.
+  // drawMorning), у студенческого выпуска — «для студентов» (см. drawIntro).
+  const morning = opts.morning && opts.morning.rows && opts.morning.rows.length ? opts.morning : null;
+  let opener = null;
+  if (morning) {
+    const L = morningLayout(ctx, morning, DH);
+    opener = { seconds: MORNING_SECONDS, cover: MORNING_COVER_AT, draw: (t) => drawMorning(ctx, t, morning, DH, L) };
+  } else if (students) {
+    const intro = { lines: introLines(items), day };
+    opener = { seconds: INTRO_SECONDS, cover: INTRO_COVER_AT, draw: (t) => drawIntro(ctx, t, intro) };
+  }
+  const introSeconds = opener ? opener.seconds : 0;
+  const cardSeconds = morning ? MORNING_CARD_SECONDS : CARD_SECONDS;
+  const outroAt = cards.length * cardSeconds;
+  const seconds = introSeconds + outroAt + OUTRO_SECONDS;
+  // Обложка для сетки профиля: первый экран, если он есть, у обычного выпуска —
+  // нарисованная до конца первая карточка.
+  const coverAt = opener ? opener.cover : COVER_AT;
 
   return {
     seconds,
@@ -980,22 +1166,22 @@ function createRenderer(items, opts = {}) {
       const tt = t - introSeconds;
 
       if (tt < 0) {
-        drawIntro(ctx, t, intro);
+        opener.draw(t);
       } else if (tt >= outroAt) {
         // Под кругом остаётся застывший последний кадр карточки, а не пустота.
-        drawListing(ctx, cards[cards.length - 1], CARD_SECONDS, progress);
+        drawListing(ctx, cards[cards.length - 1], cardSeconds, progress);
         wipeIn(ctx, at(tt, outroAt, WIPE_SECONDS), () => drawOutro(ctx, tt - outroAt, cta));
       } else {
-        const idx = Math.floor(tt / CARD_SECONDS);
-        const local = tt - idx * CARD_SECONDS;
+        const idx = Math.floor(tt / cardSeconds);
+        const local = tt - idx * cardSeconds;
         if (idx > 0 && local < WIPE_SECONDS) {
           // Переход между объявлениями: предыдущее ещё на экране, новое
           // проступает изнутри и там же начинает свои появления с нуля.
-          drawListing(ctx, cards[idx - 1], CARD_SECONDS, progress);
+          drawListing(ctx, cards[idx - 1], cardSeconds, progress);
           wipeIn(ctx, local / WIPE_SECONDS, () => drawListing(ctx, cards[idx], local, progress));
-        } else if (idx === 0 && intro && local < WIPE_SECONDS) {
+        } else if (idx === 0 && opener && local < WIPE_SECONDS) {
           // Первый экран уступает первой вакансии тем же кругом.
-          drawIntro(ctx, INTRO_SECONDS, intro);
+          opener.draw(opener.seconds);
           wipeIn(ctx, local / WIPE_SECONDS, () => drawListing(ctx, cards[0], local, progress));
         } else {
           drawListing(ctx, cards[idx], local, progress);
@@ -1045,11 +1231,22 @@ function renderStill({ parsed, listingType }, opts = {}) {
   return canvas.encode('jpeg', 92);
 }
 
+// Кадр-список «Утро на Шабашке» картинкой 4:5 — первый слайд запасной карусели
+// утреннего топа (см. withImageFallback в social/index.js): в сетке профиля
+// выпуск узнаётся одинаково, вышел он роликом или каруселью.
+function renderMorningStill(morning) {
+  ensureFonts();
+  const canvas = createCanvas(STILL_W, STILL_H);
+  const ctx = canvas.getContext('2d');
+  drawMorning(ctx, MORNING_COVER_AT, morning, STILL_H, morningLayout(ctx, morning, STILL_H));
+  return canvas.encode('jpeg', 92);
+}
+
 function stillName() {
   return `${crypto.randomBytes(12).toString('hex')}.jpg`;
 }
 
 module.exports = {
-  createRenderer, renderStill, stillName,
-  totalSeconds, collectionTitle, isStudentBatch, dayLabel, W, H, FPS, COVER_AT, INTRO_SECONDS,
+  createRenderer, renderStill, renderMorningStill, stillName, listTitle, MORNING_COVER_AT,
+  totalSeconds, collectionTitle, isStudentBatch, dayLabel, W, H, FPS, COVER_AT, INTRO_SECONDS, MORNING_SECONDS,
 };

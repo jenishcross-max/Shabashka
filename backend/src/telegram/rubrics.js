@@ -14,7 +14,7 @@ const { money } = require('../money');
 const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { clamp, plural } = require('./format');
-const { morningHead } = require('../morning');
+const { morningHead, dayLabel } = require('../morning');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -59,10 +59,11 @@ const RUBRICS = [
       // Сколько вышло за сутки — живое число на утреннем выпуске. Не ответила
       // база — выпуск выходит и без него.
       const fresh = await repo.countFresh({ hours: 24 }).catch(() => 0);
+      const topHead = (n) => `Топ-${n} ${plural(n, ['вакансия', 'вакансии', 'вакансий'])} дня по зарплате`;
       return {
         // Утро на Шабашке — одна шапка с датой во всех каналах (см. morning.js).
         lead: morningHead(deps.now),
-        head: (n) => `💰 Топ-${n} ${plural(n, ['вакансия', 'вакансии', 'вакансий'])} дня по зарплате`,
+        head: (n) => `💰 ${topHead(n)}`,
         ...(fresh
           ? { note: `За сутки на сайте — ${fresh} ${plural(fresh, ['новая вакансия', 'новые вакансии', 'новых вакансий'])}.` }
           : {}),
@@ -73,6 +74,18 @@ const RUBRICS = [
         items,
         collection: (n) => `Топ-${n} по зарплате`,
         cta: 'все вакансии на сайте',
+        // Instagram (аудит 10 декабря 2026): в Threads пять сумм видны сразу, и
+        // подборки там собирают втрое больше одиночных постов, а ролик показывал
+        // одну карточку за раз. Теперь ролик открывается кадром-списком «Утро на
+        // Шабашке» — он же обложка в сетке (см. drawMorning в social/card.js).
+        morning: (n) => ({
+          day: dayLabel(deps.now),
+          head: topHead(n),
+          rows: items
+            .slice(0, n)
+            .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
+          note: fresh ? `+${fresh} ${plural(fresh, ['новая вакансия', 'новые вакансии', 'новых вакансий'])} за сутки` : '',
+        }),
       };
     },
   },
@@ -219,14 +232,15 @@ function render(post, pretty = (url) => url) {
     html: `${tg.esc(body(n).join('\n'))}${link}`,
     items: post.items.slice(0, n),
     collection: post.collection(n),
+    ...(post.morning ? { morning: post.morning(n) } : {}),
   };
 }
 
 async function publish(post, deps) {
-  const { text, html, items, collection } = render(post, deps.pretty);
+  const { text, html, items, collection, morning } = render(post, deps.pretty);
   const [result, inChannel] = await Promise.all([
     social
-      .shareRubric({ text, items, collection, cta: post.cta })
+      .shareRubric({ text, items, collection, cta: post.cta, morning })
       .catch((err) => ({ threads: { posted: false, reason: err.message }, instagram: null })),
     deps.channel
       ? deps

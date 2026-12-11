@@ -59,7 +59,8 @@ async function start() {
     await tg.call('setWebhook', {
       url: `${WEBHOOK_URL.replace(/\/$/, '')}/api/telegram/webhook`,
       secret_token: SECRET || undefined,
-      allowed_updates: ['message', 'callback_query'],
+      // edited_message — для модератора группы (см. groupGuard.js).
+      allowed_updates: ['message', 'edited_message', 'callback_query'],
       drop_pending_updates: true,
     });
     console.log('Telegram-бот: webhook');

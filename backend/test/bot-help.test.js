@@ -271,6 +271,55 @@ test('в группе: на «есть работа?» — свежая подр
   assert.match(tg.sent[0], /Разнорабочие на стройку — 2 000 сом, Бишкек/);
 });
 
+// Модератор группы (см. src/telegram/groupGuard.js) стоит в боте первым: мусор
+// удаляется до ответа ищущим и до ограничителя частоты, правки сообщений и
+// служебные «вступил» тоже доходят до него.
+test('в группе: наркотики — удалить и заблокировать; правка и «вступил» — тоже к модератору', async () => {
+  const group = { id: -1003963768548, type: 'supergroup', username: 'Shabashkacom' };
+  const realCall = tg.api.call;
+  const calls = [];
+  tg.api.call = async (method, payload) => {
+    calls.push({ method, ...payload });
+    // Админ группы, назначенный в Telegram (не из TELEGRAM_ADMIN_IDS).
+    if (method === 'getChatAdministrators') return [{ user: { id: 4600 } }];
+    return realCall(method, payload);
+  };
+  try {
+    requireSrc('telegram/groupGuard.js').reset();
+    tg.clear();
+    await bot.handleUpdate({
+      message: { chat: group, from: { id: 4501 }, message_id: 80, text: 'Есть работа? Мефедрон закладки 24/7' },
+    });
+    assert.deepEqual(
+      calls.filter((c) => !['getMe', 'getChatAdministrators'].includes(c.method)).map((c) => c.method),
+      ['deleteMessage', 'banChatMember']
+    );
+    // Есть что удалять — спросили у Telegram, кто админ в группе (дальше — из памяти).
+    assert.ok(calls.some((c) => c.method === 'getChatAdministrators' && c.chat_id === group.id));
+    assert.equal(tg.sent.length, 0, 'спамеру свежие заказы не отвечаем');
+
+    calls.length = 0;
+    await bot.handleUpdate({
+      edited_message: { chat: group, from: { id: 4502 }, message_id: 81, text: 'Привет, казино онлайн бонус на депозит', edit_date: 1 },
+    });
+    assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.message_id === 81), 'правка');
+
+    calls.length = 0;
+    await bot.handleUpdate({
+      message: { chat: group, from: { id: 4503 }, message_id: 82, new_chat_members: [{ id: 4503, first_name: 'Нурлан' }] },
+    });
+    assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.message_id === 82), 'служебное «вступил»');
+
+    calls.length = 0;
+    await bot.handleUpdate({
+      message: { chat: group, from: { id: 4600 }, message_id: 83, text: 'Наши партнёры: t.me/jumush_partner' },
+    });
+    assert.ok(!calls.some((c) => c.method === 'deleteMessage'), 'ссылку админа группы не трогаем');
+  } finally {
+    tg.api.call = realCall;
+  }
+});
+
 // handleUpdate сообщает об ошибке в тот же чат — админу в личке это подсказка.
 // Но в группе это увидели бы все: «⚠️ Ошибка: Too Many Requests…» под вопросом
 // человека. В группе ошибка остаётся только в логах.

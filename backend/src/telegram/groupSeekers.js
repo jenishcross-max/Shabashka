@@ -151,4 +151,4 @@ async function onMessage(message, deps, now = Date.now()) {
 // Свежие заказы из базы — лениво, чтобы модуль грузился и без неё.
 const defaultLoad = (opts) => require('../rubricsRepo').freshOrders(opts);
 
-module.exports = { onMessage, isSeeker, isKyrgyz, reset };
+module.exports = { onMessage, isSeeker, isKyrgyz, ours, reset };

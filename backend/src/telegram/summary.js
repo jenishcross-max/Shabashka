@@ -6,6 +6,7 @@ const social = require('../social');
 const products = require('./products');
 const subscriptions = require('./subscriptions');
 const whatsapp = require('../whatsapp');
+const groupGuard = require('./groupGuard');
 const { num, plural, viewsWord, clamp, clock } = require('./format');
 
 // Сводка в Telegram вместо потока «кто что опубликовал».
@@ -217,6 +218,8 @@ function botLines(bot, n) {
   }
   // Ответы в группе на «шабашка барбы?» и «есть работа?» (см. groupSeekers.js).
   if (n('group.seeker')) lines.push(`🙋 Ответил в группе тем, кто ищет работу: ${num(n('group.seeker'))}`);
+  // Модератор группы (см. groupGuard.js): что убрал за день.
+  lines.push(...groupGuard.summaryLines(n));
   return [...lines, ...funnelLines(n)];
 }
 

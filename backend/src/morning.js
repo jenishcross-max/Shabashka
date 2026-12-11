@@ -23,6 +23,10 @@ function dayLabel(now = Date.now()) {
   return `${local.getUTCDate()} ${MONTHS[local.getUTCMonth()]}`;
 }
 
-const morningHead = (now = Date.now()) => `☕ Утро на Шабашке · ${dayLabel(now)}`;
+// Название выпуска без эмодзи и даты — для кадра ролика в Instagram (см.
+// drawMorning в social/card.js): эмодзи на канвасе Render не рисуются.
+const MORNING_TITLE = 'Утро на Шабашке';
 
-module.exports = { morningHead, dayLabel };
+const morningHead = (now = Date.now()) => `☕ ${MORNING_TITLE} · ${dayLabel(now)}`;
+
+module.exports = { morningHead, dayLabel, MORNING_TITLE };
