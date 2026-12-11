@@ -7,6 +7,7 @@ const products = require('./products');
 const subscriptions = require('./subscriptions');
 const whatsapp = require('../whatsapp');
 const groupGuard = require('./groupGuard');
+const { GROUP_FROM } = require('./groupLink');
 const { num, plural, viewsWord, clamp, clock } = require('./format');
 
 // Сводка в Telegram вместо потока «кто что опубликовал».
@@ -209,6 +210,11 @@ function botLines(bot, n) {
   if (clicks.length) {
     lines.push(`↪️ Перешли в бота сегодня: ${clicks.map(([key, label]) => `${label} ${num(n(`sub.click.${key}`))}`).join(' · ')}`);
   }
+  // Из группы — по какой кнопке (прямые ссылки, см. groupLink.js).
+  const fromGroup = Object.entries(GROUP_FROM).filter(([key]) => n(`sub.group.${key}`));
+  if (fromGroup.length) {
+    lines.push(`↪️ Из группы в бота: ${fromGroup.map(([key, label]) => `${label} ${num(n(`sub.group.${key}`))}`).join(' · ')}`);
+  }
   // Тест «группа против бота» в постах Threads (см. subLine.js и routes/go.js).
   if (n('join.click.threads')) lines.push(`↪️ Перешли в группу сегодня: из Threads ${num(n('join.click.threads'))}`);
   // WhatsApp-канал: шабашка.com/w/<откуда> (см. routes/go.js).
@@ -217,7 +223,11 @@ function botLines(bot, n) {
     lines.push(`↪️ Перешли в WhatsApp-канал сегодня: ${wa.map(([key, label]) => `${label} ${num(n(`wa.click.${key}`))}`).join(' · ')}`);
   }
   // Ответы в группе на «шабашка барбы?» и «есть работа?» (см. groupSeekers.js).
-  if (n('group.seeker')) lines.push(`🙋 Ответил в группе тем, кто ищет работу: ${num(n('group.seeker'))}`);
+  // «👆 в ответе выше» — тем, кто спросил сразу после полного списка.
+  if (n('group.seeker') || n('group.seeker.pointer')) {
+    const pointer = n('group.seeker.pointer') ? ` (ещё ${num(n('group.seeker.pointer'))} — ссылкой на ответ выше)` : '';
+    lines.push(`🙋 Ответил в группе тем, кто ищет работу: ${num(n('group.seeker'))}${pointer}`);
+  }
   // Модератор группы (см. groupGuard.js): что убрал за день.
   lines.push(...groupGuard.summaryLines(n));
   return [...lines, ...funnelLines(n)];

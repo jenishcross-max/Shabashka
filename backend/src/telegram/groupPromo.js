@@ -11,6 +11,7 @@
 // Устроено как рубрики (см. rubrics.js): обход раз в 10 минут, окно — три часа от
 // часа выхода, отметка дня в app_settings ставится до выхода.
 const feedStats = require('./feedStats');
+const { groupLink } = require('./groupLink');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -57,16 +58,18 @@ const TEXTS = {
     ].join('\n'),
 };
 
-function post(n, { siteUrl, waChannel }) {
+// bot — имя бота: кнопка ведёт прямо в Telegram (см. groupLink.js), без него — через сайт.
+function post(n, { siteUrl, waChannel, bot = null }) {
   const order = waChannel ? ['whatsapp', 'bot', 'kyrgyz'] : ['bot', 'kyrgyz'];
   const text = TEXTS[order[n % order.length]](waChannel);
-  const rows = [[{ text: BOT_BUTTON, url: `${siteUrl}/s/menu/telegram` }]];
+  const rows = [[{ text: BOT_BUTTON, url: groupLink(siteUrl, 'menu', { bot, from: 'd' }) }]];
   if (waChannel) rows.push([{ text: WA_BUTTON, url: waChannel }]);
   return { text, extra: { reply_markup: { inline_keyboard: rows } } };
 }
 
 // Один обход. deps: chatId — группа, siteUrl — адрес сайта, waChannel — ссылка
-// на WhatsApp-канал (пусто — про него молчим), send(chatId, html, extra).
+// на WhatsApp-канал (пусто — про него молчим), send(chatId, html, extra),
+// botName() — имя бота для прямой ссылки (необязательно).
 // Возвращает 'ok' | 'fail' или null, если писать сейчас не время.
 let busy = false;
 async function tick(deps, now = Date.now(), hour = HOUR) {
@@ -77,7 +80,8 @@ async function tick(deps, now = Date.now(), hour = HOUR) {
     if (local < hour || local >= hour + LATE_HOURS) return null;
     if (!(await feedStats.claimSetting(DAY_KEY, feedStats.today(now)))) return null;
     const n = Number(await feedStats.getSetting(TURN_KEY)) || 0;
-    const { text, extra } = post(n, deps);
+    const bot = deps.botName ? await deps.botName().catch(() => null) : null;
+    const { text, extra } = post(n, { ...deps, bot });
     try {
       await deps.send(deps.chatId, text, extra);
     } catch (err) {

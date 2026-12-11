@@ -210,3 +210,122 @@ test('база не ответила — следующий вопрос не ж
   assert.equal(await seekers.onMessage({ ...asked, message_id: 990 }, deps, now + 1000), true);
   assert.equal(sent.length, 1);
 });
+
+// Аудит 10 декабря 2026, п.2 (docs/research/2026-12-10-bot-audit.md): бот
+// промолчал на 7 вопросов из 13. «Сом» считался признаком работодателя,
+// «подроботку» и «любую работу» он не узнавал, длинное «ищу работу…» отсекал.
+test('узнаёт ищущих, на которых раньше молчал', () => {
+  for (const text of [
+    'Есть работа за 1500 сом?',
+    'есть подработка на 2000 сом сегодня',
+    'Ищу подроботку',
+    'ищу падработку на завтра',
+    'Нужна подроботка срочно',
+    'Любая работа нужна',
+    'Работу ищу, могу в ночь',
+    'Ищу какую-нибудь работу',
+    `Здравствуйте! Ищу работу, мне 25 лет, опыт грузчиком 2 года, могу в ночную смену, зп от 30000 сом, звоните 0555123456. ${'Есть права категории B, не пью, не курю. '.repeat(4)}`,
+    'Жумуш керек, оплата күнүгө болсо жакшы',
+    'Ищу работу. Если нужен грузчик или разнорабочий — звоните',
+  ]) {
+    assert.ok(seekers.isSeeker(text), text);
+  }
+});
+
+test('работодателя по-прежнему не принимает за ищущего', () => {
+  for (const text of [
+    'Есть работа на завтра, 1500 сом, звоните 0555123456',
+    'Есть работа, оплата сразу',
+    'Требуются грузчики, 2000 сом',
+    'Ищу работника на склад',
+    'Подробнее в личку',
+    `Добрый день! ${'Склад в Аламедин, ночные смены. '.repeat(8)} Есть работа? пишите`,
+  ]) {
+    assert.ok(!seekers.isSeeker(text), text);
+  }
+});
+
+// Ответ с номерами и без попуток. send возвращает отправленное сообщение, как
+// tg.sendMessage: по его номеру строится ссылка «👆 в ответе выше».
+const posted = [];
+let postedId = 7000;
+const live = (orders = ORDERS, extra = {}) => ({
+  ...deps,
+  load: async () => orders,
+  send: async (chatId, text, opts) => {
+    posted.push({ chatId, text, extra: opts });
+    postedId += 1;
+    return { message_id: postedId };
+  },
+  ...extra,
+});
+
+test('в списке — номер работодателя и WhatsApp через счётчик; попутки и посылки не берём', async () => {
+  seekers.reset();
+  posted.length = 0;
+  const orders = [
+    { id: 1401, parsed: { title: 'Попутка в Ош, посылка алам', city: 'Бишкек', budget: 1500, phone: '+996700111222' } },
+    { id: 1402, parsed: { title: 'Грузчики на 2 часа', city: 'Бишкек', budget: 1500, phone: '+996555123456' } },
+    { id: 1403, parsed: { title: 'Вскопать огород', city: 'Кант', budget: null, phone: '' } },
+    { id: 1404, parsed: { title: 'Доставка', description: 'Возьму пассажиров до Каракола', city: 'Бишкек' } },
+  ];
+  assert.equal(await seekers.onMessage(msg('Ищу подроботку'), live(orders), Date.UTC(2026, 11, 8, 3)), true);
+  const { text } = posted[0];
+  assert.doesNotMatch(text, /Попутка|1401|1404/, 'попутки и пассажиров в ответе нет');
+  assert.match(text, /^1\. Грузчики на 2 часа — 1 500 сом, Бишкек\n📞 \+996 555 123 456 · <a href="https:\/\/xn--80aaac0cyed\.com\/co\/1402\/telegram">💬 WhatsApp<\/a>\n/m);
+  assert.match(text, /^2\. Вскопать огород — Кант\nшабашка\.com\/orders\/1403/m, 'без номера — без строки с номером');
+});
+
+test('кнопка «Получать вакансии» ведёт прямо в бота, когда его имя известно', async () => {
+  seekers.reset();
+  posted.length = 0;
+  const named = live(ORDERS, { botName: async () => 'shabashka_telegram_bot' });
+  await seekers.onMessage(msg('Есть работа?'), named, Date.UTC(2026, 11, 8, 3));
+  const [, bot] = buttons(posted[0].extra);
+  assert.equal(bot.url, 'https://t.me/shabashka_telegram_bot?start=sub_menu-r');
+});
+
+// В 3-минутной паузе бот молчал, и человек думал, что ему не ответили. А один и
+// тот же список выходил трижды за полтора часа.
+test('в паузе и при том же списке — одна строка со ссылкой на ответ выше', async () => {
+  seekers.reset();
+  posted.length = 0;
+  const t0 = Date.UTC(2026, 11, 8, 3);
+  const first = msg('Есть работа?');
+  await seekers.onMessage(first, live(), t0);
+  const listId = postedId;
+  assert.equal(posted.length, 1);
+
+  // Через минуту другой спросил — ссылка на список, ответом на его сообщение.
+  const second = msg('Ищу подработку');
+  assert.equal(await seekers.onMessage(second, live(), t0 + MIN), true);
+  assert.equal(posted.length, 2);
+  assert.equal(posted[1].extra.reply_to_message_id, second.message_id);
+  assert.match(posted[1].text, new RegExp(`👆 Свежая подработка — <a href="https://t\\.me/Shabashkacom/${listId}">в ответе чуть выше</a>`));
+  assert.equal(posted[1].extra.reply_markup, undefined, 'без кнопок: строка, а не второй список');
+  assert.equal(stats.counters['group.seeker.pointer'] >= 1, true, 'видно в сводке');
+
+  // Третий через 30 секунд — строк чаще раза в минуту не пишем.
+  assert.equal(await seekers.onMessage(msg('Иш барбы?'), live(), t0 + MIN + 30 * 1000), false);
+
+  // Через 10 минут — список тот же: снова ссылка, а не повтор.
+  assert.equal(await seekers.onMessage(msg('Нужна работа'), live(), t0 + 10 * MIN), true);
+  assert.match(posted[2].text, /👆/);
+
+  // Список обновился — новый полный ответ.
+  const fresh = [{ id: 1501, parsed: { title: 'Покрасить забор', city: 'Бишкек', budget: 3000 } }, ...ORDERS];
+  assert.equal(await seekers.onMessage(msg('Есть шабашка?'), live(fresh), t0 + 20 * MIN), true);
+  assert.match(posted[3].text, /Покрасить забор/);
+  assert.equal(posted.length, 4);
+});
+
+test('кыргызская строка-ссылка и ссылка на закрытую супергруппу', async () => {
+  assert.equal(seekers.messageLink({ id: -1003963768548 }, 42), 'https://t.me/c/3963768548/42');
+  assert.equal(seekers.messageLink({ id: 777 }, 42), null, 'у обычной группы ссылки нет');
+  seekers.reset();
+  posted.length = 0;
+  const t0 = Date.UTC(2026, 11, 8, 3);
+  await seekers.onMessage(msg('Есть работа?'), live(), t0);
+  await seekers.onMessage(msg('Азыркыга шабашка барбы?'), live(), t0 + MIN);
+  assert.match(posted[1].text, /👆 Бүгүнкү шабашкалар — <a href="[^"]+">жогорудагы жоопто<\/a>/);
+});
