@@ -267,6 +267,62 @@ test('кнопка под постом-вакансией в группе: пр�
   assert.equal(subs.groupButton('vacancy', { category: 'Общепит' }, ''), undefined, 'без адреса сайта кнопки нет');
 });
 
+// Аудит 10 декабря 2026, п.1: через сайт до бота шли «Открыть ссылку?» → сайт →
+// Render (ночью до минуты) → t.me. Теперь кнопка ведёт прямо в Telegram, а
+// «откуда» — в хвосте: -p под постом, -r ответ в группе, -d пост дня.
+test('кнопка в группе ведёт прямо в бота, когда имя бота известно', () => {
+  const bot = 'shabashka_telegram_bot';
+  assert.deepEqual(buttons(subs.groupButton('vacancy', { category: 'Общепит' }, SITE, { bot })), [
+    { text: '🔔 Получать вакансии «Общепит»', url: `https://t.me/${bot}?start=sub_obshchepit-p` },
+  ]);
+  assert.deepEqual(buttons(subs.groupButton('vacancy', { category: 'Другое' }, SITE, { bot })), [
+    { text: '🔔 Получать новые вакансии', url: `https://t.me/${bot}?start=sub_menu-p` },
+  ]);
+});
+
+// Аудит 10 декабря 2026, п.3: работодатели просят «жазбай чалгыла», а под постом в
+// группе кнопки отклика не было. Теперь — «💬 Написать в WhatsApp» через счётчик
+// отклика: /c/<id> у вакансии, /co/<id> у заказа. Номера нет — кнопки нет.
+test('под постом в группе с номером — кнопка WhatsApp через счётчик, у вакансии и у заказа', () => {
+  const bot = 'shabashka_telegram_bot';
+  const wa = (url) => ({ text: '💬 Написать в WhatsApp', url });
+  assert.deepEqual(
+    buttons(subs.groupButton('vacancy', { category: 'Общепит', phone: '+996555123456' }, SITE, { bot, id: 12 })),
+    [wa(`${SITE}/c/12/telegram`), { text: '🔔 Получать вакансии «Общепит»', url: `https://t.me/${bot}?start=sub_obshchepit-p` }]
+  );
+  assert.deepEqual(buttons(subs.groupButton('order', { category: 'Ремонт', phone: '0700 123 456' }, SITE, { id: 34 })), [
+    wa(`${SITE}/co/34/telegram`),
+  ]);
+  assert.equal(
+    subs.groupButton('order', { category: 'Ремонт', phone: '' }, SITE, { id: 34 }),
+    undefined,
+    'заказ без номера — без кнопок'
+  );
+  assert.equal(subs.groupButton('board', { phone: '+996555123456' }, SITE, { id: 5 }), undefined, 'доска — без кнопок');
+});
+
+// Переход из группы бот теперь видит сам: сайт по прямой ссылке его не считает.
+test('/start sub_<профессия>-p: подписка, переход «из группы» и по какой кнопке', async () => {
+  const feedStats = requireSrc('telegram/feedStats.js');
+  const before = await feedStats.day();
+  const was = (key) => before[key] || 0;
+  sent.length = 0;
+  assert.equal(await subs.onMessage(message('/start sub_obshchepit-p', 811), deps), true);
+  assert.deepEqual(await subs.categoriesOf(811), ['Общепит']);
+  assert.match(sent[0].text, /Подписал: Общепит/);
+  assert.equal(await subs.onMessage(message('/start sub_menu-r', 812), deps), true);
+  assert.deepEqual(await subs.categoriesOf(812), [], 'меню — без подписки');
+  await subs.onMessage(message('/start sub_menu-d', 813), deps);
+  await subs.onMessage(message('/start sub_obshchepit', 814), deps);
+  const after = await feedStats.day();
+  const grew = (key) => (after[key] || 0) - was(key);
+  assert.equal(grew('sub.click.telegram'), 3, 'с сайта (без хвоста) переход уже посчитан там');
+  assert.equal(grew('sub.group.p'), 1);
+  assert.equal(grew('sub.group.r'), 1);
+  assert.equal(grew('sub.group.d'), 1);
+  assert.equal(grew('sub.start'), 4);
+});
+
 test('/subs и /start в группе: три простых шага и кнопка в личку бота', async () => {
   sent.length = 0;
   assert.equal(await subs.onMessage(inGroup('/subs@shabashka_telegram_bot'), groupDeps), true);
@@ -278,7 +334,9 @@ test('/subs и /start в группе: три простых шага и кно�
   assert.match(reply.text, /2\. Нажмите «Запустить»/);
   assert.doesNotMatch(reply.text, /рассылк/i, 'без непонятных слов');
   assert.equal(reply.extra.reply_to_message_id, 55);
-  assert.deepEqual(buttons(reply.extra), [{ text: '📲 Открыть бота', url: `${SITE}/s/menu/telegram` }]);
+  assert.deepEqual(buttons(reply.extra), [
+    { text: '📲 Открыть бота', url: 'https://t.me/shabashka_telegram_bot?start=sub_menu-r' },
+  ]);
   assert.deepEqual(await subs.categoriesOf(-1001), [], 'группу саму не подписываем');
 });
 
@@ -293,9 +351,10 @@ test('/stop в группе — как отписаться; чужому бот
 });
 
 // Аудит 12 ноября 2026 (docs/research/2026-11-audit.md): в подборке не было номера —
-// чтобы написать работодателю, человек шёл на сайт и искал кнопку там. Теперь у
-// вакансии с номером — «💬 Написать»: через счётчик отклика сразу в WhatsApp.
-test('подборка: у вакансии с номером — «💬 Написать» через счётчик отклика', async () => {
+// чтобы написать работодателю, человек шёл на сайт и искал кнопку там. Тогда у
+// вакансии с номером появилась кнопка через счётчик отклика сразу в WhatsApp. Аудит
+// 10 декабря 2026, п.3: работодатели просят звонить — номер теперь прямо в строке.
+test('подборка: у вакансии с номером — номер и «💬 WhatsApp» через счётчик отклика', async () => {
   await subs.onMessage(message('/start sub_gruzchik', 701), deps);
   const withPhone = (
     await db.query(
@@ -311,10 +370,10 @@ test('подборка: у вакансии с номером — «💬 Нап�
   assert.match(
     text,
     new RegExp(
-      `• Грузчик — Бишкек\n<a href="[^"]+/vacancies/${withPhone}\\?s=b">[^<]+</a> · <a href="https://xn--80aaac0cyed\\.com/c/${withPhone}/digest">💬 Написать</a>`
+      `• Грузчик — Бишкек\n📞 \\+996 555 123 456 · <a href="https://xn--80aaac0cyed\\.com/c/${withPhone}/digest">💬 WhatsApp</a>\n<a href="[^"]+/vacancies/${withPhone}\\?s=b">[^<]+</a>`
     )
   );
-  assert.match(text, new RegExp(`/vacancies/${noPhone}\\?s=b">[^<]+</a>\\n`), 'без номера — без кнопки');
+  assert.match(text, new RegExp(`• Кладовщик — Бишкек\\n<a href="[^"]+/vacancies/${noPhone}\\?s=b">`), 'без номера — ни номера, ни кнопки');
 });
 
 // Воронка подписки в сводке (см. summary.js): сколько пришли по ссылке,

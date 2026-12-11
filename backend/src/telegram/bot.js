@@ -112,6 +112,7 @@ const subscriptionDeps = {
 // Ответ ищущему работу в нашей группе (см. groupSeekers.js): три свежих заказа
 // за сутки и кнопки «вся подработка» и «получать вакансии».
 const seekerDeps = {
+  botName,
   groupId: CHANNEL_ID,
   siteUrl: SITE_URL,
   pretty: prettyLink,
@@ -842,10 +843,11 @@ async function spreadSiteVacancy(importId, parsed, vacancy) {
   const shown = prettyLink(siteLink);
   if (CHANNEL_ID) {
     const channelTag = siteLink ? `\n\n<a href="${tag(siteLink, 'telegram')}">${tg.esc(shown)}</a>` : '';
+    const bot = await botName().catch(() => null);
     const inChannel = await tg.sendMessage(
       CHANNEL_ID,
       `${tg.esc(publicText(parsed, 'vacancy', ''))}${channelTag}`,
-      subscriptions.groupButton('vacancy', parsed, SITE_URL)
+      subscriptions.groupButton('vacancy', parsed, SITE_URL, { bot, id: vacancy.id })
     );
     await imports.setPosts(importId, { channelMessageId: inChannel.message_id });
   }
@@ -881,8 +883,12 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
   let channelLine = '';
   if (CHANNEL_ID) {
     try {
-      // Под вакансией — кнопка подписки в боте (см. groupButton в subscriptions.js).
-      const subscribe = priority ? undefined : subscriptions.groupButton(result.type, ready, SITE_URL);
+      // Под постом — WhatsApp работодателя и, под вакансией, подписка в боте
+      // прямой ссылкой (см. groupButton в subscriptions.js).
+      const bot = priority ? null : await botName().catch(() => null);
+      const subscribe = priority
+        ? undefined
+        : subscriptions.groupButton(result.type, ready, SITE_URL, { bot, id: result.id });
       const inChannel = await tg.sendMessage(CHANNEL_ID, `${tg.esc(body)}${channelTag}`, subscribe);
       await imports.setPosts(id, { channelMessageId: inChannel.message_id });
       channelLine = '📢 Выложено в Telegram-канал';
@@ -3026,6 +3032,7 @@ function startWatchers() {
   // Раз в день — пост в группу: как получать вакансии в боте и где WhatsApp-канал.
   // Кнопка канала — через шабашка.com/w/telegram: переход виден в сводке.
   groupPromo.start({
+    botName,
     chatId: CHANNEL_ID,
     siteUrl: SITE_URL,
     waChannel: channelLink(process.env.WA_CHANNEL, SITE_URL, 'telegram'),

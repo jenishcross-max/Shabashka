@@ -16,6 +16,8 @@ const { money } = require('../money');
 const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { esc } = require('./api');
+const { displayPhone } = require('../phone');
+const { groupLink, parseStart: splitStart } = require('./groupLink');
 const feedStats = require('./feedStats');
 
 const PROFESSIONS = landings.filter((l) => l.category);
@@ -120,24 +122,43 @@ async function showMenu(chatId, { send }, lead = '') {
   await send(chatId, esc(menuText(chosen, lead)), keyboard(chosen));
 }
 
-// Ссылка в бота с сайта (см. routes/subscribe.js): переход считается в сводке
-// «↪️ Перешли в бота: из группы». Профессия — сразу подписка на неё, menu —
-// просто меню бота (такой профессии нет).
-const groupLink = (siteUrl, slug) => `${siteUrl}/s/${slug}/telegram`;
+// Ссылка из группы в бота — прямо в Telegram (см. groupLink.js).
 const urlButton = (text, url) => ({ reply_markup: { inline_keyboard: [[{ text, url }]] } });
 
-// Кнопка под постом-вакансией в Telegram-группе. Команду /subs там знают
-// немногие, а кнопку поймёт любой: читает вакансию повара — одним нажатием
-// подписывается на «Общепит». Под заказом и прочим кнопки нет: бот присылает
-// только вакансии, и звать из заказа — обещать не то. Без адреса сайта ссылке
-// некуда вести — тоже нет.
-function groupButton(listingType, parsed, siteUrl) {
-  if (!siteUrl || listingType !== 'vacancy') return undefined;
-  const profession = parsed ? byCategory(parsed.category) : null;
-  if (profession && profession !== STUDENTS) {
-    return urlButton(`🔔 Получать вакансии «${profession.category}»`, groupLink(siteUrl, profession.slug));
+// Кнопка WhatsApp под постом в группе — через счётчик отклика (см.
+// routes/contact.js): /c/<id> у вакансии, /co/<id> у заказа. Работодатели прямо
+// просят «жазбай чалгыла», а номер под постом был только текстом (аудит
+// 10 декабря 2026, п.3). Номера нет — кнопки нет: писать некуда.
+const CONTACT_PATH = { vacancy: 'c', order: 'co' };
+function whatsappButton(listingType, id, parsed, siteUrl) {
+  const path = CONTACT_PATH[listingType];
+  const phone = String((parsed && parsed.phone) || '').replace(/\D/g, '');
+  if (!path || !id || !phone || !siteUrl) return null;
+  return { text: '💬 Написать в WhatsApp', url: `${siteUrl}/${path}/${id}/telegram` };
+}
+
+// Кнопки под постом в Telegram-группе. Команду /subs там знают немногие, а
+// кнопку поймёт любой: читает вакансию повара — одним нажатием подписывается на
+// «Общепит». Подписка — только под вакансией: бот присылает только вакансии, и
+// звать из заказа — обещать не то. Над ней — WhatsApp работодателя, если номер
+// есть. Без адреса сайта ссылкам некуда вести — кнопок нет.
+// opts: bot — имя бота (прямая ссылка), id — номер объявления на сайте.
+function groupButton(listingType, parsed, siteUrl, { bot = null, id = null } = {}) {
+  if (!siteUrl) return undefined;
+  const rows = [];
+  const write = whatsappButton(listingType, id, parsed, siteUrl);
+  if (write) rows.push([write]);
+  if (listingType === 'vacancy') {
+    const profession = parsed ? byCategory(parsed.category) : null;
+    const known = profession && profession !== STUDENTS;
+    rows.push([
+      {
+        text: known ? `🔔 Получать вакансии «${profession.category}»` : '🔔 Получать новые вакансии',
+        url: groupLink(siteUrl, known ? profession.slug : 'menu', { bot }),
+      },
+    ]);
   }
-  return urlButton('🔔 Получать новые вакансии', groupLink(siteUrl, 'menu'));
+  return rows.length ? { reply_markup: { inline_keyboard: rows } } : undefined;
 }
 
 // Команды подписки в группе. Подписка живёт в личке: в группе новые вакансии
@@ -148,10 +169,8 @@ const GROUP_COMMAND = /^\/(start|subs|stop)(?:@(\w+))?(?:\s|$)/i;
 async function onGroupMessage(message, deps) {
   const match = String(message.text || '').trim().match(GROUP_COMMAND);
   if (!match) return false;
-  if (match[2] && deps.botName) {
-    const name = await deps.botName().catch(() => null);
-    if (name && match[2].toLowerCase() !== String(name).toLowerCase()) return false;
-  }
+  const name = deps.botName ? await deps.botName().catch(() => null) : null;
+  if (match[2] && name && match[2].toLowerCase() !== String(name).toLowerCase()) return false;
   const stop = match[1].toLowerCase() === 'stop';
   const text = stop
     ? '🔕 Отписаться можно в личке бота: нажмите «📲 Открыть бота» и отправьте /stop.'
@@ -165,7 +184,7 @@ async function onGroupMessage(message, deps) {
   await deps.send(message.chat.id, esc(text), {
     reply_to_message_id: message.message_id,
     allow_sending_without_reply: true,
-    ...urlButton('📲 Открыть бота', groupLink(deps.siteUrl, 'menu')),
+    ...urlButton('📲 Открыть бота', groupLink(deps.siteUrl, 'menu', { bot: name, from: 'r' })),
   });
   return true;
 }
@@ -183,7 +202,14 @@ async function onMessage(message, deps, { admin = false } = {}) {
   const link = text.match(/^\/start\s+sub_([\w-]+)$/);
   if (link) {
     await feedStats.bump('sub.start');
-    const profession = bySlug(link[1]);
+    const { slug, from } = splitStart(link[1], (raw) => Boolean(bySlug(raw)));
+    // Пришёл по прямой ссылке из группы (см. groupLink): это и есть переход —
+    // сайт его больше не видит.
+    if (from) {
+      await feedStats.bump('sub.click.telegram');
+      await feedStats.bump(`sub.group.${from}`);
+    }
+    const profession = bySlug(slug);
     if (profession) await subscribe(chatId, profession.category);
     await showMenu(chatId, deps, profession ? `✅ Подписал: ${profession.category}` : '');
     if (profession) await sample(chatId, profession, deps);
@@ -273,15 +299,19 @@ const writeCursor = (id) =>
 // sourceTag.js), чтобы Метрика отличала заходы из подборки от прямых.
 const linkTo = (url, pretty) => `<a href="${esc(tag(url, 'bot'))}">${esc(pretty(url))}</a>`;
 
-// «💬 Написать» — через счётчик отклика (см. routes/contact.js и /c/:id/:from в
-// netlify.toml): номера в подборке нет, а без кнопки человек шёл на сайт искать
-// её там. Нет номера — нет и кнопки: писать некуда, карточка по ссылке рядом.
+// Номер — прямо в строке: Telegram делает его нажимаемым, позвонить можно не
+// уходя из бота. Работодатели просят «жазбай чалгыла» (звоните, не пишите), а
+// номера в подборке не было (аудит 10 декабря 2026, п.3). Рядом «💬 WhatsApp» —
+// через счётчик отклика (см. routes/contact.js и /c/:id/:from в netlify.toml).
+// Нет номера — нет ни строки, ни кнопки: писать некуда, карточка по ссылке рядом.
 function vacancyLine(v, { siteUrl, pretty }) {
   const sum = payText('vacancy', v.salary_min);
   const pay = sum ? `, ${sum}` : '';
-  const phone = String(v.whatsapp_phone || '').replace(/\D/g, '');
-  const write = phone ? ` · <a href="${esc(`${siteUrl}/c/${v.id}/digest`)}">💬 Написать</a>` : '';
-  return `• ${esc(v.title)} — ${esc(v.city)}${pay}\n${linkTo(`${siteUrl}/vacancies/${v.id}`, pretty)}${write}`;
+  const shown = displayPhone(v.whatsapp_phone);
+  const contact = shown
+    ? `\n📞 ${esc(shown)} · <a href="${esc(`${siteUrl}/c/${v.id}/digest`)}">💬 WhatsApp</a>`
+    : '';
+  return `• ${esc(v.title)} — ${esc(v.city)}${pay}${contact}\n${linkTo(`${siteUrl}/vacancies/${v.id}`, pretty)}`;
 }
 
 function digestText(sections, deps) {

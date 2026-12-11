@@ -45,7 +45,7 @@ test('несуществующий адрес — 404 с той же SPA', () =>
 });
 
 test('служебные адреса по-прежнему ведут на бэкенд', () => {
-  for (const path of ['/robots.txt', '/sitemap.xml', '/s/obshchepit', '/s/obshchepit/telegram', '/c/12/digest', '/g', '/w', '/w/site']) {
+  for (const path of ['/robots.txt', '/sitemap.xml', '/s/obshchepit', '/s/obshchepit/telegram', '/c/12/digest', '/c/12/telegram', '/co/12/telegram', '/g', '/w', '/w/site']) {
     assert.match(ruleFor(path).to, /^https:\/\/shabashka-zvkc\.onrender\.com\//, path);
   }
 });

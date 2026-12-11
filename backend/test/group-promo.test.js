@@ -94,6 +94,15 @@ test('Telegram не принял пост — «не вышло», в этот �
   }
 });
 
+// Аудит 10 декабря 2026, п.1: кнопка — прямо в бота, без сайта и сна Render.
+// «-d» в конце — переход из поста дня (см. groupLink.js).
+test('кнопка бота ведёт прямо в Telegram, когда имя бота известно', async () => {
+  const before = sent.length;
+  await groupPromo.tick({ ...deps, botName: async () => 'shabashka_telegram_bot' }, bishkek(15, 19, 5));
+  const [bot] = buttons(sent[before].extra);
+  assert.equal(bot.url, 'https://t.me/shabashka_telegram_bot?start=sub_menu-d');
+});
+
 test('GROUP_PROMO — час или off', () => {
   assert.equal(groupPromo.parseHour(''), 19);
   assert.equal(groupPromo.parseHour(undefined), 19);

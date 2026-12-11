@@ -185,10 +185,20 @@ test('бот: профессии подписчиков и переходы за
     stats.counters['sub.click.telegram'] = 4;
     assert.match((await summary.build()).text, /из Threads 7 · с сайта 3 · из группы 4 · без метки 1\n/);
 
+    // Прямые ссылки из группы (см. groupLink.js): по какой кнопке пришли.
+    assert.doesNotMatch((await summary.build()).text, /Из группы в бота/);
+    Object.assign(stats.counters, { 'sub.group.p': 2, 'sub.group.d': 1 });
+    assert.match((await summary.build()).text, /\n↪️ Из группы в бота: под постом 2 · пост дня 1\n/);
+
     // Ответы ищущим работу в группе (см. telegram/groupSeekers.js).
     assert.doesNotMatch((await summary.build()).text, /Ответил в группе/);
     stats.counters['group.seeker'] = 3;
     assert.match((await summary.build()).text, /\n🙋 Ответил в группе тем, кто ищет работу: 3\n/);
+    stats.counters['group.seeker.pointer'] = 2;
+    assert.match(
+      (await summary.build()).text,
+      /\n🙋 Ответил в группе тем, кто ищет работу: 3 \(ещё 2 — ссылкой на ответ выше\)\n/
+    );
 
     // Модератор группы (см. telegram/groupGuard.js): что убрал за день.
     assert.doesNotMatch((await summary.build()).text, /🛡 Группа/);
@@ -198,7 +208,7 @@ test('бот: профессии подписчиков и переходы за
       /\n🛡 Группа: удалил 2 \(наркотики 2\) · заблокировал 2 · служебных 30\n/
     );
   } finally {
-    for (const key of ['sub.click.threads', 'sub.click.site', 'sub.click.telegram', 'sub.click.other', 'group.seeker', 'guard.drugs', 'guard.ban', 'guard.service']) {
+    for (const key of ['sub.click.threads', 'sub.click.site', 'sub.click.telegram', 'sub.click.other', 'sub.group.p', 'sub.group.d', 'group.seeker', 'group.seeker.pointer', 'guard.drugs', 'guard.ban', 'guard.service']) {
       delete stats.counters[key];
     }
   }

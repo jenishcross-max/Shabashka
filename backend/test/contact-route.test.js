@@ -17,11 +17,15 @@ const VACANCIES = {
   12: { id: 12, title: 'Повар', whatsapp_phone: '+996 (555) 12-34-56' },
   13: { id: 13, title: 'Без номера', whatsapp_phone: '' },
 };
+const ORDERS = {
+  34: { id: 34, title: 'Грузчики на 2 часа', whatsapp_phone: '+996700111222' },
+  35: { id: 35, title: 'Без номера', whatsapp_phone: null },
+};
 const requireSrc = install({
   [at('db/index.js')]: {
     query: async (sql, params) => {
       queries.push(sql);
-      const row = VACANCIES[params[0]];
+      const row = (/FROM orders/.test(sql) ? ORDERS : VACANCIES)[params[0]];
       return { rows: row ? [row] : [] };
     },
   },
@@ -97,4 +101,15 @@ test('заказ: отклик считается так же, как у вак�
   });
   assert.equal(res.status, 204);
   assert.deepEqual(bumps, ['contact.tel.threads']);
+});
+
+// Аудит 10 декабря 2026, п.3: под заказом в группе и в ответе ищущему —
+// «💬 WhatsApp» через тот же счётчик (шабашка.com/co/<id>/telegram).
+test('заказ: в WhatsApp работодателя с переходом «из группы», без номера — на карточку', async () => {
+  bumps.length = 0;
+  const location = await go('order/34/telegram');
+  assert.match(location, /^https:\/\/wa\.me\/996700111222\?text=/);
+  assert.match(decodeURIComponent(location), /по объявлению «Грузчики на 2 часа»/);
+  assert.equal(await go('order/35/telegram'), 'https://xn--80aaac0cyed.com/orders/35');
+  assert.deepEqual(bumps, ['contact.wa.telegram']);
 });

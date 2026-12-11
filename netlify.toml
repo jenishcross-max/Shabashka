@@ -38,6 +38,13 @@
   to = "https://shabashka-zvkc.onrender.com/api/contact/vacancy/:id/:from"
   status = 302
 
+# То же для заказа: шабашка.com/co/12/telegram — кнопка «💬 WhatsApp» под заказом
+# в Telegram-группе и строка в ответе ищущему работу (см. telegram/groupSeekers.js).
+[[redirects]]
+  from = "/co/:id/:from"
+  to = "https://shabashka-zvkc.onrender.com/api/contact/order/:id/:from"
+  status = 302
+
 # Ссылка в Telegram-группу из постов Threads (см. backend/src/social/subLine.js):
 # бэкенд считает переход и ведёт в группу — рядом с переходами в бота по /s/.
 [[redirects]]

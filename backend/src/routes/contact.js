@@ -4,9 +4,11 @@
 // этого числа любое решение — «убрать номер из поста», «поднять кнопку» —
 // принималось вслепую.
 //
-// GET /vacancy/:id/:from — кнопка «💬 Написать» в подборке бота (короткий адрес
-// шабашка.com/c/<id>/digest, см. netlify.toml): считаем и ведём в WhatsApp
-// работодателя. POST /vacancy/:id и /order/:id — сигнал с карточки сайта (sendBeacon): кнопка
+// GET /vacancy/:id/:from — кнопка «💬 WhatsApp» в подборке бота и под вакансией
+// в Telegram-группе (короткий адрес шабашка.com/c/<id>/digest или /telegram, см.
+// netlify.toml): считаем и ведём в WhatsApp работодателя. GET /order/:id/:from —
+// то же для заказа (шабашка.com/co/<id>/telegram): кнопка под заказом в группе и
+// строка в ответе ищущему (аудит 10 декабря 2026, п.3). POST /vacancy/:id и /order/:id — сигнал с карточки сайта (sendBeacon): кнопка
 // сама открывает WhatsApp или звонок, а сюда только сообщает, что её нажали.
 //
 // Просмотр карточки здесь не пишется: его считает только сама карточка.
@@ -26,27 +28,36 @@ const sourceOf = (from) => (SOURCES.includes(from) ? from : 'direct');
 
 const siteUrl = () => (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 
-function waLink(phone, title) {
-  const text = encodeURIComponent(`Здравствуйте! Пишу по вакансии «${title}» на Шабашка.`);
+// Кому пишут: у вакансии и у заказа своя таблица, своя страница и своё слово в
+// приветствии.
+const KINDS = {
+  vacancy: { table: 'vacancies', page: 'vacancies', word: 'вакансии' },
+  order: { table: 'orders', page: 'orders', word: 'объявлению' },
+};
+
+function waLink(phone, title, word = KINDS.vacancy.word) {
+  const text = encodeURIComponent(`Здравствуйте! Пишу по ${word} «${title}» на Шабашка.`);
   return `https://wa.me/${phone}?text=${text}`;
 }
 
-router.get(
-  '/vacancy/:id/:from?',
-  asyncHandler(async (req, res) => {
-    const id = parseInt(req.params.id, 10);
-    const { rows } = Number.isInteger(id)
-      ? await db.query('SELECT id, title, whatsapp_phone FROM vacancies WHERE id = $1', [id])
-      : { rows: [] };
-    const vacancy = rows[0];
-    const phone = String((vacancy && vacancy.whatsapp_phone) || '').replace(/\D/g, '');
-    // Нет номера — пусть человек увидит карточку: там и переписка на сайте.
-    if (!phone) return res.redirect(302, `${siteUrl()}/vacancies/${req.params.id}`);
-    // Telegram сам открывает ссылку, чтобы нарисовать превью, — это не отклик.
-    if (!BOT_UA_RE.test(req.get('user-agent') || '')) feedStats.bump(`contact.wa.${sourceOf(req.params.from)}`);
-    res.redirect(302, waLink(phone, vacancy.title));
-  })
-);
+for (const [kind, { table, page, word }] of Object.entries(KINDS)) {
+  router.get(
+    `/${kind}/:id/:from?`,
+    asyncHandler(async (req, res) => {
+      const id = parseInt(req.params.id, 10);
+      const { rows } = Number.isInteger(id)
+        ? await db.query(`SELECT id, title, whatsapp_phone FROM ${table} WHERE id = $1`, [id])
+        : { rows: [] };
+      const listing = rows[0];
+      const phone = String((listing && listing.whatsapp_phone) || '').replace(/\D/g, '');
+      // Нет номера — пусть человек увидит карточку: там и переписка на сайте.
+      if (!phone) return res.redirect(302, `${siteUrl()}/${page}/${req.params.id}`);
+      // Telegram сам открывает ссылку, чтобы нарисовать превью, — это не отклик.
+      if (!BOT_UA_RE.test(req.get('user-agent') || '')) feedStats.bump(`contact.wa.${sourceOf(req.params.from)}`);
+      res.redirect(302, waLink(phone, listing.title, word));
+    })
+  );
+}
 
 // sendBeacon шлёт тело как text/plain — разбираем его сами.
 // У заказа кнопки те же, и считаются они вместе с вакансиями.

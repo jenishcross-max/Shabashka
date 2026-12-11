@@ -60,4 +60,17 @@ function phonesIn(text, opts) {
   return [...new Set(chunks(text).map((chunk) => normalizePhone(chunk, opts)).filter(Boolean))];
 }
 
-module.exports = { normalizePhone, formPhone, hasPhone, phoneFrom, phonesIn };
+// Номер для глаз: «+996 555 123 456». Telegram сам делает такую строку
+// нажимаемой — позвонить можно прямо из сообщения. Чужой формат — как есть.
+function displayPhone(value) {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  const kg = normalizePhone(value);
+  if (kg) return `+996 ${kg.slice(4, 7)} ${kg.slice(7, 10)} ${kg.slice(10)}`;
+  if (digits.length === 11 && digits.startsWith('7')) {
+    return `+7 ${digits.slice(1, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 9)} ${digits.slice(9)}`;
+  }
+  return `+${digits}`;
+}
+
+module.exports = { normalizePhone, formPhone, hasPhone, phoneFrom, phonesIn, displayPhone };
