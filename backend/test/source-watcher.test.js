@@ -68,28 +68,31 @@ const watcher = requireSrc('telegram/sourceWatcher.js');
 let seq = 0;
 const post = (text) => watcher.handleMessage({ id: (seq += 1), message: text, date: Math.floor(Date.now() / 1000) });
 
-test('сетевой найм отсеивается без модели, а его номер — в чёрный список', async () => {
+// Аудит 10.12, п.6: за сетевой найм пост отсеивается, но номер не блокируется —
+// фильтр по словам может ошибиться, и с номером замолчал бы живой работодатель.
+test('сетевой найм отсеивается без модели, но номер в чёрный список не идёт', async () => {
   await post(`Ищем Девушек и парней Помощника Администратора в офис! Можно и без опыта — всему научим!
 Работа в офисе в центре города. Реальный карьерный рост. Возраст от 16 до 40 лет. 0700 123 456`);
   await wait(10);
   assert.equal(parsed.length, 0, 'к модели не ходили');
   assert.equal(stats.counters['grp.no.mlm'], 1);
-  assert.ok(stats.blocked.has('+996700123456'));
-
-  // Назавтра тот же вербовщик пишет другими словами — номер его выдаёт.
-  await post('Работа для студентов, звоните 0700123456');
-  await wait(10);
-  assert.equal(parsed.length, 0);
-  assert.equal(stats.counters['grp.blocked'], 1);
+  assert.ok(!stats.blocked.has('+996700123456'));
 });
 
-test('доверенность на машину из Китая отсеивается без модели', async () => {
+test('доверенность на машину из Китая отсеивается без модели, а номер — в чёрный список', async () => {
   await post(
     'Нотариуска барып Китайдан келген машинага доверность жазыш керек. Загс барлар жарабайт. Эч кандай зыяны тийбейт. Акчасы дароо колго берилет 0555 987 654'
   );
   await wait(10);
   assert.equal(parsed.length, 0);
   assert.equal(stats.counters['grp.no.drop'], 1);
+  assert.ok(stats.blocked.has('+996555987654'));
+
+  // Назавтра тот же человек пишет другими словами — номер его выдаёт.
+  await post('Срочно нужен человек, звоните 0555987654');
+  await wait(10);
+  assert.equal(parsed.length, 0);
+  assert.equal(stats.counters['grp.blocked'], 1);
 });
 
 test('то же объявление из второй группы не разбирается заново', async () => {

@@ -43,6 +43,14 @@ const MAX_BOOSTS = 2;
 // тащим вечно: через трое суток отчитываться поздно.
 const FORGET_AFTER_MS = 3 * 24 * HOUR_MS;
 
+// Статистика, которую не удалось обновить за этот срок, — уже не правда:
+// пост, ни разу не ответивший Threads, числится с нулём, и рекламодатель
+// получал отчёт «0 просмотров» при живом посте (аудит 10.12, п.7).
+const STALE_AFTER_MS = HOUR_MS;
+// Сколько ещё ждать свежих чисел после суток. Обход раз в 20 минут — это до
+// 18 попыток. Потом отчёт всё же уходит, но с честным «статистика недоступна».
+const REPORT_GRACE_MS = 6 * HOUR_MS;
+
 const STATS = ['views', 'likes', 'replies', 'reposts', 'quotes', 'shares'];
 
 // Заводит кампанию по первому опубликованному посту рекламы. media — файл
@@ -182,6 +190,12 @@ async function summary(days = 7) {
 
 const ageOf = (campaign, now = Date.now()) => now - new Date(campaign.created_at).getTime();
 
+// Есть ли у кампании пост без свежей статистики: никогда не отвечал или
+// последний раз отвечал больше часа назад. По таким числам отчёт не шлём.
+function staleStats(posts, now = Date.now()) {
+  return posts.some((post) => !post.checked_at || now - new Date(post.checked_at).getTime() > STALE_AFTER_MS);
+}
+
 // Отстаёт ли реклама от обещания. Сравниваем не с полной целью, а с её долей:
 // к шестому часу тысячи нет почти ни у кого, а вот меньше шестисот — это уже
 // повод поднимать.
@@ -222,9 +236,23 @@ async function tick(now = Date.now()) {
     if (!due && !warnDue) continue;
     try {
       const { posts, totals } = await refresh(campaign, { force: due });
+      const stale = staleStats(posts, now);
       if (due) {
-        await hooks.onReport(campaign, totals, posts, { final: true, boostable: await canBoost(campaign) });
+        // Threads не отдал свежие числа — ждём следующего обхода, а не шлём нули.
+        // Через 6 часов после суток отчитываемся как есть, но без цифр.
+        if (stale && age < REPORT_AFTER_MS + REPORT_GRACE_MS) {
+          console.log(`[реклама] кампания ${campaign.id}: статистика не свежая, отчёт отложен`);
+          continue;
+        }
+        await hooks.onReport(campaign, totals, posts, {
+          final: true,
+          boostable: await canBoost(campaign),
+          unavailable: stale,
+        });
         await markReported(campaign.id);
+      } else if (stale) {
+        // Без свежих чисел «отстаёт» не понять — попробуем на следующем обходе.
+        continue;
       } else {
         // Идёт хорошо — молчим: в обычный день предупреждение ничего не добавит.
         if (lagging(totals, campaign.goal)) {
@@ -274,5 +302,7 @@ module.exports = {
   GOAL,
   MAX_BOOSTS,
   REPORT_AFTER_MS,
+  REPORT_GRACE_MS,
   WARN_AFTER_MS,
+  staleStats,
 };

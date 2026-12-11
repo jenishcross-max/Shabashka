@@ -274,14 +274,15 @@ async function handleMessage(message) {
 
   // Сетевой найм и оформление на чужие документы — по словам, до модели (см.
   // spam.js): и норму бережём, и запасные модели лесенки такое пропускают.
-  // Номер запоминаем: завтра тот же вербовщик напишет другими словами.
+  // Номер запоминаем только за дроп-схемы и на неделю (см. blocklist.addAuto):
+  // за сетевой найм пост отсеивается, но номер не трогаем.
   const junk = spam.check(text);
   if (junk) {
     console.log(`[источник] отсеял по словам: ${spam.describe(junk)}`);
     feedStats.bump(`grp.no.${junk.kind}`);
     rejected.add({ text, reason: spam.describe(junk), phones: soleNumber(text) });
     blocklist
-      .add(soleNumber(text), spam.describe(junk))
+      .addAuto(soleNumber(text), spam.describe(junk), junk.kind)
       .catch((err) => console.error('[чёрный список] не записал:', err.message));
     return;
   }
@@ -371,7 +372,7 @@ function enqueue(post) {
         : listings.filter((p) => p.is_listing && FORCE_TYPES.includes(p.listing_type));
 
       // Что модель (или проверка по словам после неё) не взяла — в сводку, по
-      // причинам. Сетевой найм, пойманный после модели, ещё и в чёрный список.
+      // причинам. Дроп-схема, пойманная после модели, ещё и в чёрный список на неделю.
       for (const p of listings.filter((item) => !filtered.includes(item))) {
         const reason = feedStats.reasonOf(p);
         feedStats.bump(`grp.no.${reason}`);
@@ -382,7 +383,7 @@ function enqueue(post) {
         }
         if (p.spam) {
           blocklist
-            .add(soleNumber(text), p.note)
+            .addAuto(soleNumber(text), p.note, p.spam)
             .catch((err) => console.error('[чёрный список] не записал:', err.message));
         }
       }

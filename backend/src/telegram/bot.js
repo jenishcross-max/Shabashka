@@ -1780,11 +1780,13 @@ async function sendHelp(chatId) {
       'Сетевой маркетинг («помощник администратора в офис, карьерный рост,',
       'всему научим») и оформление на чужие документы («доверенность',
       'на машину из Китая, деньги сразу») отсеиваю и без модели, по словам.',
-      'Номер такого поста запоминаю сам. Одно и то же объявление, разосланное',
+      `Номер запоминаю сам только за оформление на чужие документы, на ${blocklist.AUTO_DAYS} дней,`,
+      'и не трогаю номера с открытыми объявлениями. Одно и то же объявление, разосланное',
       'по десятку групп, разбираю один раз — норма модели уходит на новое.',
       '',
       '/spam — что отсеяно как мусор, с причиной. Ошибся — нажмите ✅:',
       'номер уйдёт из чёрного списка, а пост — на разбор заново.',
+      '/blocklist — весь чёрный список номеров с причиной и сроком, ✅ — разблокировать.',
       '',
       '🎓 Для студентов. Если в объявлении прямо написано «можно студентам»,',
       '«для студентов» или «совмещать с учёбой», ставлю пометку сам: на сайте',
@@ -1969,6 +1971,12 @@ async function onMessage(message) {
 
   if (text === '/spam') {
     const { text: report, extra } = spamText();
+    await tg.sendMessage(chatId, report, extra);
+    return;
+  }
+
+  if (text === '/blocklist') {
+    const { text: report, extra } = await blocklistText();
     await tg.sendMessage(chatId, report, extra);
     return;
   }
@@ -2381,7 +2389,8 @@ async function onCallback(query) {
         totals = social.adTracker.totalsOf(posts);
       }
       const final = social.adTracker.ageOf(campaign) >= social.adTracker.REPORT_AFTER_MS;
-      await tg.sendMessage(chatId, adReportText(campaign, totals, posts, { final }));
+      const unavailable = social.adTracker.staleStats(posts);
+      await tg.sendMessage(chatId, adReportText(campaign, totals, posts, { final, unavailable }));
     })().catch(async (err) => {
       console.error('Отчёт по рекламе:', err);
       await tg.sendMessage(chatId, `⚠️ Отчёт не собрать: ${tg.esc(err.message)}`).catch(() => {});
@@ -2405,6 +2414,19 @@ async function onCallback(query) {
       query.id,
       !ok ? 'Разговор не найден' : action === 'dmp' ? 'Бот молчит в этом разговоре сутки' : 'Разговор снова ведёт бот'
     );
+    return;
+  }
+
+  // «✅ Разблокировать» в /blocklist: номер — из списка, список — заново.
+  if (action === 'bu') {
+    const phone = `+${String(rawId).replace(/\D/g, '')}`;
+    const freed = await blocklist.remove([phone]).catch((err) => {
+      console.error('[чёрный список] не снять:', err.message);
+      return 0;
+    });
+    await tg.answerCallbackQuery(query.id, freed ? `${phone} разблокирован` : 'Не вышло снять номер');
+    const { text: report, extra } = await blocklistText();
+    await tg.editMessageText(chatId, messageId, report, extra).catch(() => {});
     return;
   }
 
@@ -2503,6 +2525,34 @@ function spamText() {
     buttons.push({ text: `✅ ${i + 1}`, callback_data: `ns:${item.id}` });
   }
   lines.push('', '✅ — это не спам: убрать номер из чёрного списка и разобрать пост заново.');
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 5) rows.push(buttons.slice(i, i + 5));
+  return { text: lines.join('\n'), extra: { reply_markup: { inline_keyboard: rows } } };
+}
+
+// /blocklist — номера, посты с которыми бот из групп не берёт (см.
+// blocklist.js). Раньше список жил только в базе: увидеть, кого и за что
+// заблокировал фильтр, и снять ошибку было нельзя (аудит 10.12, п.6).
+const BLOCKLIST_LIMIT = 15;
+
+async function blocklistText() {
+  const [items, total] = await Promise.all([blocklist.list(BLOCKLIST_LIMIT), blocklist.size()]);
+  if (!items.length) return { text: '🚫 Чёрный список пуст: посты из групп бот разбирает со всех номеров.' };
+  const lines = [`🚫 <b>Чёрный список номеров</b> — ${total}. Посты с ними из групп бот не разбирает.`];
+  const buttons = [];
+  for (const [i, item] of items.entries()) {
+    const days = Math.max(1, Math.ceil((new Date(item.expires_at).getTime() - Date.now()) / 86400000));
+    lines.push(
+      `${i + 1}. ${tg.esc(item.phone)} — ${tg.esc(clamp(item.reason || 'без причины', 90))}`,
+      `   добавлен ${agoText(Date.now() - new Date(item.created_at).getTime())}, ещё ${days} дн.`
+    );
+    buttons.push({ text: `✅ ${i + 1}`, callback_data: `bu:${String(item.phone).replace(/\D/g, '')}` });
+  }
+  if (total > items.length) lines.push(`…и ещё ${total - items.length}, показаны последние ${items.length}.`);
+  lines.push(
+    '',
+    `✅ — разблокировать номер. Сам бот блокирует только за оформление на чужие документы и на ${blocklist.AUTO_DAYS} дней; номера с открытыми объявлениями не трогает.`
+  );
   const rows = [];
   for (let i = 0; i < buttons.length; i += 5) rows.push(buttons.slice(i, i + 5));
   return { text: lines.join('\n'), extra: { reply_markup: { inline_keyboard: rows } } };
@@ -2693,7 +2743,7 @@ async function restoreDeferred() {
 
 // Отчёт по рекламе. Сделан так, чтобы его можно было переслать рекламодателю
 // как есть: название, когда вышла, сколько набрала и выполнена ли гарантия.
-function adReportText(campaign, totals, posts, { final }) {
+function adReportText(campaign, totals, posts, { final, unavailable = false }) {
   const link = (posts.find((post) => post.permalink) || {}).permalink;
   const hours = Math.max(1, Math.round(social.adTracker.ageOf(campaign) / 3600000));
   const goal = Number(campaign.goal) || social.adTracker.GOAL;
@@ -2701,10 +2751,19 @@ function adReportText(campaign, totals, posts, { final }) {
     final ? '📊 Отчёт по рекламе в Threads' : `📊 Реклама в Threads — ${hours} ч с публикации`,
     `«${tg.esc(clamp(campaign.title || 'реклама', 80))}»`,
     `Вышла: ${whenText(campaign.created_at)}`,
+  ];
+  // Threads не отдал свежие числа: нули тут были бы неправдой (аудит, п.7).
+  if (unavailable) {
+    lines.push('👁 Статистика Threads сейчас недоступна — просмотры не получить.');
+    lines.push('Откройте пост в приложении Threads: там просмотры видны.');
+    if (link) lines.push(`<a href="${link}">Пост в Threads</a>`);
+    return lines.join('\n');
+  }
+  lines.push(
     `👁 ${num(totals.views)} ${viewsWord(totals.views)} · ❤️ ${num(totals.likes)} · 💬 ${num(totals.replies)} · 🔁 ${num(
       totals.reposts + totals.quotes
-    )}`,
-  ];
+    )}`
+  );
   if (totals.boosts) lines.push(`Постов: ${totals.posts} (повторов: ${totals.boosts})`);
   if (totals.views >= goal) {
     lines.push(final ? `✅ Гарантия ${num(goal)}+ просмотров за сутки выполнена` : `✅ ${num(goal)} уже набрано`);
@@ -2729,16 +2788,22 @@ function boostKeyboard(campaignId) {
 
 // Итог через сутки. Если не дотянули — кнопка повтора: повтор после суток уже
 // не «добирает» гарантию, но рекламодателю можно отдать обещанное.
-async function onAdReport(campaign, totals, posts, { boostable }) {
+async function onAdReport(campaign, totals, posts, { boostable, unavailable = false }) {
   const goal = Number(campaign.goal) || social.adTracker.GOAL;
-  const short = totals.views < goal;
+  const short = !unavailable && totals.views < goal;
   // Рекламодателю из директа отчёт уходит сам — но только выполненный: как
-  // быть с недобором, решает админ, а не бот (см. onReport в src/dm).
-  const client = await dm.onReport(campaign.id, totals, goal).catch((err) => {
-    console.error('[директ] отчёт рекламодателю не ушёл:', err.message);
-    return null;
-  });
-  const lines = [adReportText(campaign, totals, posts, { final: true })];
+  // быть с недобором, решает админ, а не бот (см. onReport в src/dm). Без
+  // свежей статистики рекламодателю не пишем ничего — ни нулей, ни догадок.
+  const client = unavailable
+    ? null
+    : await dm.onReport(campaign.id, totals, goal).catch((err) => {
+        console.error('[директ] отчёт рекламодателю не ушёл:', err.message);
+        return null;
+      });
+  const lines = [adReportText(campaign, totals, posts, { final: true, unavailable })];
+  if (unavailable) {
+    lines.push('', '✉️ Рекламодателю отчёт не отправлял: без чисел Threads его не составить.');
+  }
   if (client === 'sent') lines.push('', '✉️ Отчёт отправлен рекламодателю в директ Threads.');
   if (client === 'short') {
     lines.push('', '✉️ Рекламодателю из директа отчёт не отправлял — недобор. Поднимите рекламу или ответьте ему сами.');

@@ -97,6 +97,8 @@ async function remove(items, actor) {
 
   let removed = 0;
   const phones = new Set();
+  // Проход без админа блокирует номера мягко (см. blocklist.addAuto).
+  const auto = String(actor || '').startsWith('auto:');
   for (const [type, ids] of Object.entries(wanted)) {
     for (const row of await rowsOf(type, ids)) {
       const found = verdict(row);
@@ -111,11 +113,16 @@ async function remove(items, actor) {
       if (await moderation.removeWithLog({ listingType: type, listingId: row.id, actor, reason })) removed += 1;
       // Номер вербовщика — в чёрный список, как делает бот с постами из групп:
       // завтра тот же человек пришлёт то же другими словами.
-      for (const phone of phonesIn(row.phone || '')) phones.add(phone);
+      if (!auto || found.kind === 'drop') for (const phone of phonesIn(row.phone || '')) phones.add(phone);
     }
   }
 
-  const blocked = phones.size ? await blocklist.add([...phones], 'снято проверкой опубликованного') : 0;
+  const reason = 'снято проверкой опубликованного';
+  const blocked = !phones.size
+    ? 0
+    : auto
+      ? await blocklist.addAuto([...phones], reason, 'drop')
+      : await blocklist.add([...phones], reason);
   if (removed) invalidate('home:');
   return { removed, blocked };
 }

@@ -123,12 +123,19 @@ function statsStub() {
         for (const phone of phones) blocked.add(phone);
         return phones.length;
       },
+      // Без админа — только дроп-схемы (см. blocklist.addAuto).
+      addAuto: async (phones, reason, kind) => {
+        if (kind !== 'drop') return 0;
+        for (const phone of phones) blocked.add(phone);
+        return phones.length;
+      },
       remove: async (phones) => {
         for (const phone of phones) blocked.delete(phone);
         return phones.length;
       },
       size: async () => blocked.size,
       DEFAULT_DAYS: 30,
+      AUTO_DAYS: 7,
     },
   };
 }
