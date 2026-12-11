@@ -441,8 +441,8 @@ test('«Шабашка на сегодня»: заказы каждые 15 ми�
   // Первый проход только запоминает, докуда дошли.
   await order('Старый заказ');
   sent.length = 0;
-  await subs.onMessage(message('/start sub_shabashka', 901), deps);
-  assert.deepEqual(await subs.categoriesOf(901), ['Шабашка на сегодня']);
+  await subs.onMessage(message('/start sub_shabashka', 951), deps);
+  assert.deepEqual(await subs.categoriesOf(951), ['Шабашка на сегодня']);
   assert.deepEqual(await subs.ordersDigest({ ...deps, now: AT_10 }), { sent: 0, removed: 0 });
 
   const fresh = await order('Разгрузить фуру', { budget: 3000, phone: '+996700123456' });
@@ -451,7 +451,7 @@ test('«Шабашка на сегодня»: заказы каждые 15 ми�
   sent.length = 0;
   assert.equal(await subs.ordersDigest({ ...deps, now: AT_23 }), null, 'ночью не шлём');
   assert.deepEqual(await subs.ordersDigest({ ...deps, now: AT_10 }), { sent: 1, removed: 0 });
-  assert.equal(sent[0].chatId, 901);
+  assert.equal(sent[0].chatId, 951);
   assert.match(sent[0].text, /🧰 <b>Шабашка на сегодня<\/b>/);
   assert.match(sent[0].text, /• Разгрузить фуру — Бишкек, 3 000 сом/);
   assert.ok(sent[0].text.includes(`${deps.siteUrl}/co/${fresh}/digest`), 'WhatsApp — через счётчик отклика');

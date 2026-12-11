@@ -18,7 +18,6 @@ const spam = require('../spam');
 const digestRepo = require('../digestRepo');
 const feedStats = require('./feedStats');
 const blocklist = require('./blocklist');
-const staleListings = require('../staleListings');
 const leader = require('../leader');
 const summary = require('./summary');
 const rejected = require('./rejected');
@@ -3123,7 +3122,8 @@ function startWatchers() {
   );
   // Закрытое по сроку — пост в группе на «⛔ Набор закрыт» (аудит 10.12, п.9).
   // Без await: правки идут с паузой, и часовой проход ждать их не должен.
-  staleListings.setOnClosed(async (closed) => {
+  // Требуем здесь, а не в шапке: staleListings тянет базу, а bot.js грузят и тесты без неё.
+  require('../staleListings').setOnClosed(async (closed) => {
     markClosedPosts(closed).catch((err) => console.error('[закрыто]', err.message));
   });
   leader.whenLeader('заявки', () => social.leads.start({ onLead, onDenied: onLeadsDenied }));

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const os = require('os');
-const db = require('./db');
+// База — при первом запросе: bot.js, который зовёт whenLeader, грузят и тесты без базы.
+const db = { query: (...args) => require('./db').query(...args) };
 
 // Один «главный» процесс для фоновых задач (аудит 10.12, п.10).
 //
