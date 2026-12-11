@@ -61,6 +61,9 @@ test('ссылка с сайта подписывает сразу, кнопки
   assert.deepEqual(await subs.categoriesOf(501), ['Общепит']);
   assert.match(sent[0].text, /✅ Подписал: Общепит/);
   assert.match(sent[0].text, /раз в час, с 9:00 до 21:00/);
+  assert.equal(buttons(sent[0].extra)[0].text, '🧰 Шабашка на сегодня — каждые 15 мин', 'первая кнопка — шабашка');
+  assert.ok(!buttons(sent[0].extra).some((b) => b.callback_data === 'sub:birzha'), 'биржи в меню больше нет');
+  assert.doesNotMatch(sent[0].text, /Задачи биржи/);
   const marked = buttons(sent[0].extra).find((b) => b.callback_data === 'sub:obshchepit');
   assert.equal(marked.text, '✅ Общепит');
   assert.ok(buttons(sent[0].extra).some((b) => b.callback_data === 'sub:off'), 'есть «отписаться от всех»');
@@ -153,7 +156,10 @@ test('подписка на задачи биржи: кнопкой с сайт�
   assert.deepEqual(await subs.categoriesOf(701), ['Задачи биржи']);
   assert.match(sent[0].text, /✅ Подписал: Задачи биржи/);
   assert.match(sent[0].text, /Задачи биржи — пришлю сразу/);
-  assert.equal(buttons(sent[0].extra)[0].text, '✅ ⚡ Задачи биржи — сразу', 'первая кнопка — биржа');
+  assert.ok(
+    buttons(sent[0].extra).some((b) => b.text === '✅ ⚡ Задачи биржи — сразу'),
+    'подписанный видит кнопку биржи и может её снять'
+  );
 
   await subs.onMessage(message('/start sub_obshchepit', 702), deps);
   await subs.onMessage(message('/start sub_birzha', 703), deps);
@@ -256,10 +262,14 @@ test('кнопка под постом-вакансией в группе: пр�
   assert.deepEqual(buttons(subs.groupButton('vacancy', { category: 'Общепит' }, SITE)), [
     { text: '🔔 Получать вакансии «Общепит»', url: `${SITE}/s/obshchepit/telegram` },
   ]);
+  // Аудит 10.12, п.4: заказы бот теперь тоже присылает — «🧰 Шабашка на сегодня».
+  assert.deepEqual(buttons(subs.groupButton('order', { category: 'Общепит' }, SITE)), [
+    { text: '🔔 Получать шабашку на сегодня', url: `${SITE}/s/shabashka/telegram` },
+  ]);
   assert.equal(
-    subs.groupButton('order', { category: 'Общепит' }, SITE),
+    subs.groupButton('order', { title: 'Попутка в Ош', category: 'Перевозки' }, SITE),
     undefined,
-    'под заказом — нет: бот присылает только вакансии, звать из заказа — обещать не то'
+    'под попуткой — нет: это не работа'
   );
   assert.deepEqual(buttons(subs.groupButton('vacancy', { category: 'Другое' }, SITE)), [
     { text: '🔔 Получать новые вакансии', url: `${SITE}/s/menu/telegram` },
@@ -290,13 +300,15 @@ test('под постом в группе с номером — кнопка Wha
     buttons(subs.groupButton('vacancy', { category: 'Общепит', phone: '+996555123456' }, SITE, { bot, id: 12 })),
     [wa(`${SITE}/c/12/telegram`), { text: '🔔 Получать вакансии «Общепит»', url: `https://t.me/${bot}?start=sub_obshchepit-p` }]
   );
+  const shabashka = { text: '🔔 Получать шабашку на сегодня', url: `${SITE}/s/shabashka/telegram` };
   assert.deepEqual(buttons(subs.groupButton('order', { category: 'Ремонт', phone: '0700 123 456' }, SITE, { id: 34 })), [
     wa(`${SITE}/co/34/telegram`),
+    shabashka,
   ]);
-  assert.equal(
-    subs.groupButton('order', { category: 'Ремонт', phone: '' }, SITE, { id: 34 }),
-    undefined,
-    'заказ без номера — без кнопок'
+  assert.deepEqual(
+    buttons(subs.groupButton('order', { category: 'Ремонт', phone: '' }, SITE, { id: 34 })),
+    [shabashka],
+    'заказ без номера — без WhatsApp'
   );
   assert.equal(subs.groupButton('board', { phone: '+996555123456' }, SITE, { id: 5 }), undefined, 'доска — без кнопок');
 });
@@ -411,4 +423,41 @@ test('счётчики воронки подписки — по людям, а �
   await subs.digest({ ...deps, now: AT_10 });
   assert.equal(await delta('sub.digest'), 1);
   assert.equal(await delta('sub.blocked'), 1);
+});
+
+// Аудит 10 декабря 2026, п.4: «🧰 Шабашка на сегодня» вместо «⚡ Задачи биржи» —
+// новые заказы раз в 15 минут, днём, без попуток.
+test('«Шабашка на сегодня»: заказы каждые 15 минут, без закрытых, попуток и повторов', async () => {
+  await db.query('ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_example BOOLEAN NOT NULL DEFAULT false');
+  const order = async (title, { status = 'open', budget = null, phone = null } = {}) =>
+    (
+      await db.query(
+        `INSERT INTO orders (user_id, title, description, category, city, budget, whatsapp_phone, status)
+         VALUES ($1, $2, 'Описание', 'Ремонт', 'Бишкек', $3, $4, $5) RETURNING id`,
+        [userId, title, budget, phone, status]
+      )
+    ).rows[0].id;
+
+  // Первый проход только запоминает, докуда дошли.
+  await order('Старый заказ');
+  sent.length = 0;
+  await subs.onMessage(message('/start sub_shabashka', 901), deps);
+  assert.deepEqual(await subs.categoriesOf(901), ['Шабашка на сегодня']);
+  assert.deepEqual(await subs.ordersDigest({ ...deps, now: AT_10 }), { sent: 0, removed: 0 });
+
+  const fresh = await order('Разгрузить фуру', { budget: 3000, phone: '+996700123456' });
+  await order('Закрытый заказ', { status: 'closed' });
+  await order('Попутка в Ош');
+  sent.length = 0;
+  assert.equal(await subs.ordersDigest({ ...deps, now: AT_23 }), null, 'ночью не шлём');
+  assert.deepEqual(await subs.ordersDigest({ ...deps, now: AT_10 }), { sent: 1, removed: 0 });
+  assert.equal(sent[0].chatId, 901);
+  assert.match(sent[0].text, /🧰 <b>Шабашка на сегодня<\/b>/);
+  assert.match(sent[0].text, /• Разгрузить фуру — Бишкек, 3 000 сом/);
+  assert.ok(sent[0].text.includes(`${deps.siteUrl}/co/${fresh}/digest`), 'WhatsApp — через счётчик отклика');
+  assert.doesNotMatch(sent[0].text, /Закрытый|Попутка|Старый/);
+
+  sent.length = 0;
+  assert.deepEqual(await subs.ordersDigest({ ...deps, now: AT_10 }), { sent: 0, removed: 0 }, 'второй раз то же не шлём');
+  assert.equal(sent.length, 0);
 });

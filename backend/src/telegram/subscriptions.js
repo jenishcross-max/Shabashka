@@ -19,6 +19,7 @@ const { esc } = require('./api');
 const { displayPhone } = require('../phone');
 const { groupLink, parseStart: splitStart } = require('./groupLink');
 const feedStats = require('./feedStats');
+const { isRide } = require('./groupSeekers');
 
 const PROFESSIONS = landings.filter((l) => l.category);
 // Задачи биржи — не профессия, а отдельная подписка для исполнителей: заказчик
@@ -27,12 +28,18 @@ const PROFESSIONS = landings.filter((l) => l.category);
 // того заказчик и видит первым. В таблице — та же строка категории; у вакансий
 // такой категории нет, и часовая подборка её не задевает.
 const TASKS = { slug: 'birzha', category: 'Задачи биржи' };
+// «🧰 Шабашка на сегодня» — новые заказы (разовая работа на день) каждые 15
+// минут. Заменила кнопку «⚡ Задачи биржи»: заказов за неделю — два десятка, а
+// задач биржи за всё время — одна (аудит 10 декабря 2026, п.4). Подписка на
+// задачи осталась: ссылка sub_birzha с сайта работает, а кто уже подписан,
+// видит свою кнопку и может её снять.
+const ORDERS = { slug: 'shabashka', category: 'Шабашка на сегодня' };
 // «Студентам» — тоже не профессия, а пометка «можно совмещать с учёбой» (см.
 // students.js): в подборку идут вакансии с этой пометкой из любой категории.
 // Студенты — заметная часть подписчиков из Threads, а своей кнопки у них не было.
 const STUDENTS = { slug: 'studentam', category: 'Студентам' };
 const bySlug = (slug) =>
-  [TASKS, STUDENTS].find((s) => s.slug === slug) || PROFESSIONS.find((p) => p.slug === slug) || null;
+  [TASKS, ORDERS, STUDENTS].find((s) => s.slug === slug) || PROFESSIONS.find((p) => p.slug === slug) || null;
 const byCategory = (category) =>
   (category === STUDENTS.category ? STUDENTS : PROFESSIONS.find((p) => p.category === category)) || null;
 
@@ -45,6 +52,10 @@ const PER_CATEGORY = 5;
 const SAMPLE = 3;
 const CURSOR_KEY = 'subs:last_vacancy_id';
 const EVERY_MS = 60 * 60 * 1000;
+// Шабашка — на сегодня: ждать часовой подборки ей долго, работу разбирают за час.
+const ORDERS_CURSOR_KEY = 'subs:last_order_id';
+const ORDERS_EVERY_MS = 15 * 60 * 1000;
+const ORDERS_SHOWN = 8;
 // Telegram пускает около 30 сообщений в секунду на бота — держимся ниже.
 const PAUSE_MS = 50;
 
@@ -96,7 +107,11 @@ function keyboard(chosen) {
     callback_data: `sub:${p.slug}`,
   }));
   const rows = [
-    [{ text: `${set.has(TASKS.category) ? '✅ ' : ''}⚡ Задачи биржи — сразу`, callback_data: `sub:${TASKS.slug}` }],
+    [{ text: `${set.has(ORDERS.category) ? '✅ ' : ''}🧰 Шабашка на сегодня — каждые 15 мин`, callback_data: `sub:${ORDERS.slug}` }],
+    // Задачи биржи — только тем, кто уже подписан: снять галочку.
+    ...(set.has(TASKS.category)
+      ? [[{ text: `✅ ⚡ Задачи биржи — сразу`, callback_data: `sub:${TASKS.slug}` }]]
+      : []),
     [{ text: `${set.has(STUDENTS.category) ? '✅ ' : ''}🎓 Студентам`, callback_data: `sub:${STUDENTS.slug}` }],
   ];
   for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
@@ -111,7 +126,8 @@ function menuText(chosen, lead = '') {
     `Нажмите на свою профессию: раз в час, с ${HOUR_FROM}:00 до ${HOUR_TO}:00, пришлю новые вакансии — и только когда они есть.`,
     'Кесибиңизди тандаңыз — жаңы вакансияларды саат сайын ушул жерге жиберем.',
     '',
-    '⚡ Задачи биржи — пришлю сразу, как появятся: предложите цену первым.',
+    `🧰 Шабашка на сегодня — разовая работа на день: новые заказы пришлю каждые 15 минут, с ${HOUR_FROM}:00 до ${HOUR_TO}:00.`,
+    ...(chosen.includes(TASKS.category) ? ['⚡ Задачи биржи — пришлю сразу, как появятся: предложите цену первым.'] : []),
     '',
     chosen.length ? `Сейчас: ${chosen.join(', ')}` : 'Пока ничего не выбрано.',
   ].join('\n');
@@ -139,9 +155,8 @@ function whatsappButton(listingType, id, parsed, siteUrl) {
 
 // Кнопки под постом в Telegram-группе. Команду /subs там знают немногие, а
 // кнопку поймёт любой: читает вакансию повара — одним нажатием подписывается на
-// «Общепит». Подписка — только под вакансией: бот присылает только вакансии, и
-// звать из заказа — обещать не то. Над ней — WhatsApp работодателя, если номер
-// есть. Без адреса сайта ссылкам некуда вести — кнопок нет.
+// «Общепит», читает заказ — на «🧰 Шабашку на сегодня». Над ней — WhatsApp
+// работодателя, если номер есть. Без адреса сайта ссылкам некуда вести — кнопок нет.
 // opts: bot — имя бота (прямая ссылка), id — номер объявления на сайте.
 function groupButton(listingType, parsed, siteUrl, { bot = null, id = null } = {}) {
   if (!siteUrl) return undefined;
@@ -157,6 +172,9 @@ function groupButton(listingType, parsed, siteUrl, { bot = null, id = null } = {
         url: groupLink(siteUrl, known ? profession.slug : 'menu', { bot }),
       },
     ]);
+  }
+  if (listingType === 'order' && !isRide({ parsed })) {
+    rows.push([{ text: '🔔 Получать шабашку на сегодня', url: groupLink(siteUrl, ORDERS.slug, { bot }) }]);
   }
   return rows.length ? { reply_markup: { inline_keyboard: rows } } : undefined;
 }
@@ -232,6 +250,15 @@ async function onMessage(message, deps, { admin = false } = {}) {
 // понимал, что именно будет приходить. Пусто — молчим: меню уже ответило.
 async function sample(chatId, profession, deps) {
   if (profession === TASKS) return;
+  if (profession === ORDERS) {
+    const orders = (await freshOrders({ limit: SAMPLE * 3 })).filter((o) => !isRide({ parsed: o })).slice(0, SAMPLE);
+    if (!orders.length) return;
+    await deps.send(
+      chatId,
+      ['Последние заказы — <b>Шабашка на сегодня</b>:', ...orders.map((o) => orderLine(o, deps))].join('\n\n')
+    );
+    return;
+  }
   const students = profession === STUDENTS;
   const { rows } = await db.query(
     `SELECT id, title, city, salary_min, whatsapp_phone FROM vacancies
@@ -284,15 +311,15 @@ async function onCallback(query, deps) {
 
 const bishkekHour = (now) => (now.getUTCHours() + BISHKEK_OFFSET_H) % 24;
 
-async function readCursor() {
-  const { rows } = await db.query('SELECT value FROM app_settings WHERE key = $1', [CURSOR_KEY]);
+async function readCursor(key = CURSOR_KEY) {
+  const { rows } = await db.query('SELECT value FROM app_settings WHERE key = $1', [key]);
   return rows[0] ? Number(rows[0].value) : null;
 }
-const writeCursor = (id) =>
+const writeCursor = (id, key = CURSOR_KEY) =>
   db.query(
     `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, NOW())
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-    [CURSOR_KEY, String(id)]
+    [key, String(id)]
   );
 
 // Ссылка тегом: в тексте — чистый адрес, а в самой ссылке — метка бота (см.
@@ -400,6 +427,85 @@ async function digest({ now = new Date(), pause = (ms) => new Promise((r) => set
   return { sent, removed };
 }
 
+// Заказ — как вакансия в подборке (см. vacancyLine): номер прямо в строке и
+// «💬 WhatsApp» через счётчик отклика (/co/<id>/digest, см. routes/contact.js).
+function orderLine(o, { siteUrl, pretty }) {
+  const pay = o.budget ? `, ${money(o.budget)} сом` : '';
+  const shown = displayPhone(o.whatsapp_phone);
+  const contact = shown
+    ? `\n📞 ${esc(shown)} · <a href="${esc(`${siteUrl}/co/${o.id}/digest`)}">💬 WhatsApp</a>`
+    : '';
+  return `• ${esc(o.title)} — ${esc(o.city)}${pay}${contact}\n${linkTo(`${siteUrl}/orders/${o.id}`, pretty)}`;
+}
+
+function ordersText(orders, deps) {
+  const shown = orders.slice(0, ORDERS_SHOWN);
+  const rest = orders.length - shown.length;
+  return [
+    '🧰 <b>Шабашка на сегодня</b>',
+    ...shown.map((o) => orderLine(o, deps)),
+    ...(rest > 0 ? [`Ещё ${rest} — ${linkTo(`${deps.siteUrl}/orders`, deps.pretty)}`] : []),
+    'Настроить подписки — /subs, отписаться — /stop',
+  ].join('\n\n');
+}
+
+const freshOrdersSql = `SELECT id, title, description, category, city, budget, whatsapp_phone FROM orders
+  WHERE status = 'open' AND NOT is_example`;
+
+async function freshOrders({ limit }) {
+  const { rows } = await db.query(`${freshOrdersSql} ORDER BY id DESC LIMIT $1`, [limit]);
+  return rows;
+}
+
+// Один проход рассылки заказов: как digest, только раз в 15 минут и одно и то
+// же сообщение всем подписанным. Попутки и «посылка алам» — не работа (см.
+// isRide в groupSeekers.js). null — не время (ночь); иначе { sent, removed }.
+async function ordersDigest({ now = new Date(), pause = (ms) => new Promise((r) => setTimeout(r, ms)), ...deps }) {
+  const hour = bishkekHour(now);
+  if (hour < HOUR_FROM || hour > HOUR_TO) return null;
+
+  const { rows: top } = await db.query('SELECT COALESCE(MAX(id), 0)::int AS id FROM orders');
+  const maxId = top[0].id;
+  const cursor = await readCursor(ORDERS_CURSOR_KEY);
+  if (cursor === null) {
+    await writeCursor(maxId, ORDERS_CURSOR_KEY);
+    return { sent: 0, removed: 0 };
+  }
+
+  const { rows: subscribers } = await db.query('SELECT chat_id FROM subscriptions WHERE category = $1', [
+    ORDERS.category,
+  ]);
+  let orders = [];
+  if (subscribers.length && maxId > cursor) {
+    const { rows } = await db.query(`${freshOrdersSql} AND id > $1 AND id <= $2 ORDER BY id DESC`, [cursor, maxId]);
+    orders = rows.filter((o) => !isRide({ parsed: o }));
+  }
+
+  let sent = 0;
+  let removed = 0;
+  if (orders.length) {
+    const text = ordersText(orders, deps);
+    for (const { chat_id: chatId } of subscribers) {
+      try {
+        await deps.send(chatId, text);
+        sent += 1;
+      } catch (err) {
+        if (/Forbidden|chat not found|user is deactivated/i.test(err.message)) {
+          await unsubscribeAll(chatId, { blocked: true });
+          removed += 1;
+        } else {
+          console.error(`[подписка] шабашка → ${chatId}:`, err.message);
+        }
+      }
+      await pause(PAUSE_MS);
+    }
+  }
+  if (maxId !== cursor) await writeCursor(maxId, ORDERS_CURSOR_KEY);
+  if (sent) await feedStats.bump('sub.digest', sent);
+  if (sent || removed) console.log(`[подписка] шабашка: разослал ${sent}, убрал заблокировавших ${removed}`);
+  return { sent, removed };
+}
+
 function taskText(task, { siteUrl, pretty }) {
   const pay = task.budget ? `💰 ${money(task.budget)} сом` : '💰 цену предлагаете вы';
   const where = task.work_format === 'online' ? 'удалённо' : task.city;
@@ -461,12 +567,15 @@ async function stats() {
 function start(deps) {
   const run = () => digest(deps).catch((err) => console.error('[подписка]', err.message));
   setInterval(run, EVERY_MS).unref();
+  const runOrders = () => ordersDigest(deps).catch((err) => console.error('[подписка] шабашка:', err.message));
+  setInterval(runOrders, ORDERS_EVERY_MS).unref();
 }
 
 module.exports = {
   onMessage,
   onCallback,
   digest,
+  ordersDigest,
   notifyTask,
   taskSubscribers,
   stats,
@@ -475,5 +584,6 @@ module.exports = {
   groupButton,
   PROFESSIONS,
   TASKS,
+  ORDERS,
   STUDENTS,
 };
