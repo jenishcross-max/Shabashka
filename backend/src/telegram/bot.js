@@ -130,6 +130,8 @@ const guardDeps = {
   isAdmin: isAllowed,
   // Админы группы, назначенные в самом Telegram: их не проверяем.
   admins: (chatId) => tg.call('getChatAdministrators', { chat_id: chatId }),
+  // Привязанный к группе канал: его посты от имени канала — свои.
+  chat: (chatId) => tg.call('getChat', { chat_id: chatId }),
   call: (method, payload) => tg.call(method, payload),
   report: (text, extra) => notifyAdmins(text, extra),
   answer: (id, text) => tg.answerCallbackQuery(id, text),

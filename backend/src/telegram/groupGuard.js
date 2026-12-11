@@ -177,6 +177,7 @@ function reset() {
   rates = new Map();
   rightsWarned = false;
   chatAdmins = new Map();
+  linkedChats = new Map();
 }
 
 // Админы группы, назначенные в самом Telegram, — не только TELEGRAM_ADMIN_IDS:
@@ -204,8 +205,8 @@ async function isChatAdmin(chatId, userId, deps, now) {
   return entry.ids.has(String(userId));
 }
 
-function flood(message, text, now) {
-  const user = String(message.from.id);
+function flood(authorId, text, now) {
+  const user = String(authorId);
   const recent = (rates.get(user) || []).filter((at) => now - at < RATE_MS);
   recent.push(now);
   rates.set(user, recent);
@@ -223,9 +224,33 @@ function flood(message, text, now) {
   return last !== undefined && now - last < REPEAT_MS;
 }
 
+// Свой канал — привязанный к группе: его админ может писать в обсуждении от
+// имени канала руками, это не автопересылка. Узнаём у Telegram (getChat →
+// linked_chat_id) только когда есть что удалять, и держим полчаса, как админов.
+let linkedChats = new Map();
+async function isOwnChannel(chatId, channel, deps, now) {
+  const own = new Set((deps.allowUsernames || []).map((name) => String(name).toLowerCase()));
+  if (channel.username && own.has(String(channel.username).toLowerCase())) return true;
+  if (typeof deps.chat !== 'function') return false;
+  const key = String(chatId);
+  let entry = linkedChats.get(key);
+  if (!entry || now >= entry.until) {
+    try {
+      const info = await deps.chat(chatId);
+      entry = { id: info && info.linked_chat_id ? String(info.linked_chat_id) : '', until: now + ADMINS_TTL_MS };
+    } catch (err) {
+      console.error('[модератор] getChat:', err.message);
+      entry = { id: '', until: now + ADMINS_RETRY_MS };
+    }
+    linkedChats.set(key, entry);
+  }
+  return entry.id !== '' && entry.id === String(channel.id);
+}
+
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const nameOf = (user) =>
   [user.first_name, user.last_name].filter(Boolean).join(' ') + (user.username ? ` (@${user.username})` : '');
+const chatName = (chat) => String(chat.title || '') + (chat.username ? ` (@${chat.username})` : '');
 
 const NO_RIGHTS = /not enough rights|can't be deleted|CHAT_ADMIN_REQUIRED|have no rights|need administrator|not an administrator|can't remove chat owner/i;
 
@@ -258,11 +283,17 @@ async function onMessage(message, deps, now = Date.now(), { edited = false } = {
   if (deps.enabled === false) return false;
   if (!message || !message.chat || !['group', 'supergroup'].includes(message.chat.type)) return false;
   if (!ours(message.chat, deps.groupId)) return false;
-  // Анонимный админ пишет от имени группы, привязанный канал — от своего;
-  // оба — свои.
-  if (message.sender_chat || message.is_automatic_forward) return false;
+  // Пост привязанного канала, который Telegram сам переслал в группу, — свой.
+  if (message.is_automatic_forward) return false;
+  // Анонимный админ пишет от имени самой группы — тоже свой.
+  const channel = message.sender_chat;
+  if (channel && String(channel.id) === String(message.chat.id)) return false;
+  // От имени чужого канала пишут и спамеры: в from тогда служебный бот
+  // Telegram (Channel_Bot), а автор — канал. До 11.12.2026 модератор таких
+  // пропускал целиком, и реклама наркотиков от имени каналов висела в группе.
   const from = message.from;
-  if (!from || from.is_bot || deps.isAdmin(from.id)) return false;
+  if (!channel && (!from || from.is_bot || deps.isAdmin(from.id))) return false;
+  const author = channel ? { id: channel.id, name: chatName(channel) } : { id: from.id, name: nameOf(from) };
 
   const chatId = message.chat.id;
   const remove = () => apiCall(deps, 'deleteMessage', { chat_id: chatId, message_id: message.message_id });
@@ -277,35 +308,49 @@ async function onMessage(message, deps, now = Date.now(), { edited = false } = {
   let verdict = judge(text);
   // Имя тоже реклама: «ЗАКЛАДКИ БИШКЕК 24/7» пишет «всем привет».
   if (!verdict) {
-    const byName = judge(nameOf(from));
+    const byName = judge(author.name);
     if (byName && byName.mute) verdict = byName;
   }
   if (!verdict && foreignLink(message, deps.allowUsernames)) verdict = { kind: 'link', mute: false };
   if (!verdict && fromForeignChannel(message, deps.allowUsernames)) verdict = { kind: 'forward', mute: false };
-  if (!verdict && !edited && flood(message, text, now)) verdict = { kind: 'flood', mute: false };
+  if (!verdict && !edited && flood(author.id, text, now)) verdict = { kind: 'flood', mute: false };
   if (!verdict) return false;
-  if (await isChatAdmin(chatId, from.id, deps, now)) return false;
+  if (channel ? await isOwnChannel(chatId, channel, deps, now) : await isChatAdmin(chatId, from.id, deps, now)) return false;
 
+  // Строка в логах Render — видно, что модератор работает, без сводки.
+  console.log(`[модератор] ${LABELS[verdict.kind]}${channel ? ' (от имени канала)' : ''}: убираю сообщение ${message.message_id}`);
   await remove();
   await feedStats.bump(`guard.${verdict.kind}`).catch(() => {});
   if (verdict.mute) {
-    const muted = await apiCall(deps, 'restrictChatMember', {
-      chat_id: chatId,
-      user_id: from.id,
-      permissions: MUTED,
-      use_independent_chat_permissions: true,
-    });
+    // Человеку — запрет писать (restrict). Каналу запретить писать можно только
+    // так: banChatSenderChat — от имени этого канала в группу больше не пишут,
+    // а сам человек остаётся участником.
+    const muted = channel
+      ? await apiCall(deps, 'banChatSenderChat', { chat_id: chatId, sender_chat_id: channel.id })
+      : await apiCall(deps, 'restrictChatMember', {
+          chat_id: chatId,
+          user_id: from.id,
+          permissions: MUTED,
+          use_independent_chat_permissions: true,
+        });
     if (muted) {
       await feedStats.bump('guard.mute').catch(() => {});
       const clip = text.length > 300 ? `${text.slice(0, 300)}…` : text;
+      const who = esc(author.name) || author.id;
       await deps
         .report(
           [
-            `🛡 Запретил писать в группе: ${esc(nameOf(from)) || from.id} — ${LABELS[verdict.kind]}. Сообщение удалил.`,
+            channel
+              ? `🛡 Запретил писать в группе от имени канала: ${who} — ${LABELS[verdict.kind]}. Сообщение удалил.`
+              : `🛡 Запретил писать в группе: ${who} — ${LABELS[verdict.kind]}. Сообщение удалил.`,
             ...(clip ? [`Текст: «${esc(clip)}»`] : []),
             'Ошибка — нажмите кнопку, и он снова сможет писать.',
           ].join('\n'),
-          { reply_markup: { inline_keyboard: [[{ text: '↩️ Разрешить писать', callback_data: `gr:${from.id}` }]] } }
+          {
+            reply_markup: {
+              inline_keyboard: [[{ text: '↩️ Разрешить писать', callback_data: `${channel ? 'gc' : 'gr'}:${author.id}` }]],
+            },
+          }
         )
         .catch(() => {});
     }
@@ -313,18 +358,19 @@ async function onMessage(message, deps, now = Date.now(), { edited = false } = {
   return true;
 }
 
-// Кнопка «↩️ Разрешить писать» (gr:) под отчётом о запрете и старая
+// Кнопка «↩️ Разрешить писать» под отчётом о запрете (gr: человеку, gc:
+// каналу) и старая
 // «↩️ Разблокировать» (gu:) под отчётами до 11.12.2026, когда модератор ещё
 // банил. Только для админов — это проверяет bot.js до вызова.
 async function onCallback(query, deps) {
-  const m = /^(gr|gu):(\d+)$/.exec(String(query.data || ''));
+  const m = /^(gr|gu|gc):(-?\d+)$/.exec(String(query.data || ''));
   if (!m) return false;
-  const userId = Number(m[2]);
-  const ok =
-    m[1] === 'gr'
-      ? await apiCall(deps, 'restrictChatMember', { chat_id: deps.groupId, user_id: userId, permissions: UNMUTED })
-      : await apiCall(deps, 'unbanChatMember', { chat_id: deps.groupId, user_id: userId, only_if_banned: true });
-  const done = m[1] === 'gr' ? 'Разрешил — он снова может писать в группу' : 'Разблокировал — он снова может писать в группу';
+  const id = Number(m[2]);
+  let ok;
+  if (m[1] === 'gr') ok = await apiCall(deps, 'restrictChatMember', { chat_id: deps.groupId, user_id: id, permissions: UNMUTED });
+  else if (m[1] === 'gc') ok = await apiCall(deps, 'unbanChatSenderChat', { chat_id: deps.groupId, sender_chat_id: id });
+  else ok = await apiCall(deps, 'unbanChatMember', { chat_id: deps.groupId, user_id: id, only_if_banned: true });
+  const done = m[1] === 'gu' ? 'Разблокировал — он снова может писать в группу' : 'Разрешил — он снова может писать в группу';
   await deps.answer(query.id, ok ? done : 'Не вышло — проверьте права бота в группе');
   if (ok && query.message) {
     await deps
