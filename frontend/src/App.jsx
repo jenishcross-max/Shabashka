@@ -13,43 +13,68 @@ import AllOrders from './pages/AllOrders';
 import OrderDetail from './pages/OrderDetail';
 import Vacancies from './pages/Vacancies';
 import VacancyDetail from './pages/VacancyDetail';
-import NewVacancy from './pages/NewVacancy';
-import EditVacancy from './pages/EditVacancy';
-import MyVacancies from './pages/MyVacancies';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import NewOrder from './pages/NewOrder';
-import EditOrder from './pages/EditOrder';
-import MyOrders from './pages/MyOrders';
-import Favorites from './pages/Favorites';
-import Messages from './pages/Messages';
-import Conversation from './pages/Conversation';
 import Tasks from './pages/Tasks';
-import TaskDetail from './pages/TaskDetail';
-import NewTask from './pages/NewTask';
-import MyTasks from './pages/MyTasks';
 import Ads from './pages/Ads';
 import AdDetail from './pages/AdDetail';
-import NewAd from './pages/NewAd';
-import MyAds from './pages/MyAds';
-import Terms from './pages/Terms';
-import Privacy from './pages/Privacy';
-import VerifyEmail from './pages/VerifyEmail';
 import Landing from './pages/Landing';
 import NotFound from './pages/NotFound';
 import { SkeletonPage } from './components/Skeleton';
 
+// Страницы, которые первый посетитель почти никогда не открывает (формы,
+// кабинет, переписка, вход, правила), — отдельными чанками: главная и списки
+// грузятся быстрее, особенно по мобильному интернету. Главная, списки и
+// страницы заказов и вакансий остаются в основном чанке: с них приходят из поиска.
+//
+// После выкладки старые чанки с прежними хешами исчезают, и вкладка, открытая
+// до неё, не смогла бы догрузить страницу. Тогда один раз перезагружаемся —
+// флаг в sessionStorage не даёт уйти в бесконечную перезагрузку.
+const RELOAD_FLAG = 'shabashka_chunk_reload';
+function lazyPage(load) {
+  return lazy(() =>
+    load()
+      .then((mod) => {
+        sessionStorage.removeItem(RELOAD_FLAG);
+        return mod;
+      })
+      .catch((err) => {
+        if (sessionStorage.getItem(RELOAD_FLAG)) throw err;
+        sessionStorage.setItem(RELOAD_FLAG, '1');
+        window.location.reload();
+        return new Promise(() => {});
+      })
+  );
+}
+const NewVacancy = lazyPage(() => import('./pages/NewVacancy'));
+const EditVacancy = lazyPage(() => import('./pages/EditVacancy'));
+const MyVacancies = lazyPage(() => import('./pages/MyVacancies'));
+const Login = lazyPage(() => import('./pages/Login'));
+const Register = lazyPage(() => import('./pages/Register'));
+const NewOrder = lazyPage(() => import('./pages/NewOrder'));
+const EditOrder = lazyPage(() => import('./pages/EditOrder'));
+const MyOrders = lazyPage(() => import('./pages/MyOrders'));
+const Favorites = lazyPage(() => import('./pages/Favorites'));
+const Messages = lazyPage(() => import('./pages/Messages'));
+const Conversation = lazyPage(() => import('./pages/Conversation'));
+const TaskDetail = lazyPage(() => import('./pages/TaskDetail'));
+const NewTask = lazyPage(() => import('./pages/NewTask'));
+const MyTasks = lazyPage(() => import('./pages/MyTasks'));
+const NewAd = lazyPage(() => import('./pages/NewAd'));
+const MyAds = lazyPage(() => import('./pages/MyAds'));
+const Terms = lazyPage(() => import('./pages/Terms'));
+const Privacy = lazyPage(() => import('./pages/Privacy'));
+const VerifyEmail = lazyPage(() => import('./pages/VerifyEmail'));
+
 // Код админки грузится отдельным чанком только тем, кто реально заходит в /admin —
 // обычные посетители и исполнители его не скачивают.
-const AdminLayout = lazy(() => import('./admin/AdminLayout'));
-const AdminOverview = lazy(() => import('./admin/AdminOverview'));
-const AdminUsers = lazy(() => import('./admin/AdminUsers'));
-const AdminOrders = lazy(() => import('./admin/AdminOrders'));
-const AdminVacancies = lazy(() => import('./admin/AdminVacancies'));
-const AdminBoard = lazy(() => import('./admin/AdminBoard'));
-const AdminReports = lazy(() => import('./admin/AdminReports'));
-const AdminCategories = lazy(() => import('./admin/AdminCategories'));
-const AdminSpam = lazy(() => import('./admin/AdminSpam'));
+const AdminLayout = lazyPage(() => import('./admin/AdminLayout'));
+const AdminOverview = lazyPage(() => import('./admin/AdminOverview'));
+const AdminUsers = lazyPage(() => import('./admin/AdminUsers'));
+const AdminOrders = lazyPage(() => import('./admin/AdminOrders'));
+const AdminVacancies = lazyPage(() => import('./admin/AdminVacancies'));
+const AdminBoard = lazyPage(() => import('./admin/AdminBoard'));
+const AdminReports = lazyPage(() => import('./admin/AdminReports'));
+const AdminCategories = lazyPage(() => import('./admin/AdminCategories'));
+const AdminSpam = lazyPage(() => import('./admin/AdminSpam'));
 
 function PublicSite() {
   return (
@@ -57,6 +82,8 @@ function PublicSite() {
       <Navbar />
       <WakingBanner />
       <main className="container">
+        {/* Пока догружается чанк страницы, шапка и подвал остаются на месте. */}
+        <Suspense fallback={<SkeletonPage />}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
@@ -191,12 +218,16 @@ function PublicSite() {
           />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </main>
       <Footer />
       <BottomNav />
     </>
   );
 }
+
+// шабашка.com в punycode — как в og:url и разметке в index.html.
+const SITE_ORIGIN = 'https://xn--80aaac0cyed.com';
 
 function RouteTracker() {
   const location = useLocation();
@@ -228,7 +259,9 @@ function RouteTracker() {
       tag.rel = 'canonical';
       document.head.appendChild(tag);
     }
-    tag.setAttribute('href', window.location.origin + location.pathname);
+    // Домен — всегда основной: с адреса *.netlify.app, превью выкладки или www.
+    // страница иначе объявляла бы канонической копию на чужом хосте.
+    tag.setAttribute('href', SITE_ORIGIN + location.pathname);
   }, [location.pathname]);
 
   return null;

@@ -11,6 +11,8 @@ import { offerWaLink, rememberGuestOffer, sentAsGuest } from '../guestOffer';
 import FormatIcon from '../components/FormatIcon';
 import SafetyNote from '../components/SafetyNote';
 import { SkeletonOrderDetail } from '../components/Skeleton';
+import { copyLink } from '../share';
+import LoadError from '../components/LoadError';
 
 // Страница задачи биржи. Одна страница на троих — гостя, исполнителя и
 // заказчика: задача у всех одна, а разница только в нижнем блоке. Заказчик
@@ -407,7 +409,7 @@ export default function TaskDetail() {
   const { refreshUnread } = useUnread();
   const [data, setData] = useState(null);
   const [offers, setOffers] = useState([]);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [shareMsg, setShareMsg] = useState('');
@@ -431,10 +433,18 @@ export default function TaskDetail() {
     setData(result);
   }, [id, token, user, refreshUnread]);
 
+  // Новая задача — с чистого листа: иначе ошибка или данные прежней задачи
+  // висели бы, пока грузится следующая.
+  useEffect(() => {
+    setData(null);
+    setOffers([]);
+    setError(null);
+  }, [id]);
+
   useEffect(() => {
     if (authLoading) return;
-    load().catch((e) => setError(e.message));
-  }, [authLoading, load]);
+    load().catch((e) => currentId.current === id && setError(e));
+  }, [authLoading, load, id]);
 
   // Любое действие — и перечитать задачу: статусы меняют сразу несколько блоков.
   async function run(action) {
@@ -466,7 +476,7 @@ export default function TaskDetail() {
       }
       return;
     }
-    await navigator.clipboard.writeText(url);
+    if (!(await copyLink(url))) return;
     setShareMsg('Ссылка скопирована');
     setTimeout(() => setShareMsg(''), 2500);
   }
@@ -483,7 +493,7 @@ export default function TaskDetail() {
     setTimeout(() => setReportMsg(''), 4000);
   }
 
-  if (error) return <p className="status-msg error">{error}</p>;
+  if (error) return <LoadError error={error} backTo="/tasks" backLabel="Ко всем задачам" />;
   if (!data) return <SkeletonOrderDetail />;
 
   const isOwner = user?.id === task.user_id;

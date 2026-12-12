@@ -49,10 +49,21 @@
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Шрифты не держат первую отрисовку: стили Google грузятся как «print»
+         и включаются, когда скачались. До этого текст виден системным шрифтом
+         (display=swap), а не белый экран на медленном мобильном интернете. -->
     <link
       href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&family=Golos+Text:wght@400;500;600&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&family=Golos+Text:wght@400;500;600&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <!-- Метка источника из постов бота: «?s=t» → utm_source=threads (коды — в
          backend/src/sourceTag.js). Telegram и встроенный браузер Threads не
          говорят сайту, откуда пришёл человек, и Метрика писала такие заходы в
@@ -83,7 +94,9 @@
     </script>
     <script type="text/javascript">
       var YM_ID = "%VITE_YANDEX_METRIKA_ID%";
-      if (YM_ID) {
+      // Без переменной на Netlify сюда попала бы сама строка-заготовка —
+      // непустая, и Метрика стартовала бы с мусорным номером.
+      if (/^\d+$/.test(YM_ID)) {
         (function (m, e, t, r, i, k, a) {
           m[i] =
             m[i] ||
