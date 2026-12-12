@@ -47,12 +47,37 @@
         ]
       }
     </script>
+    <!-- WebSite с именем — чтобы в выдаче над ссылкой стояло «Шабашка», а не
+         голый домен xn--80aaac0cyed.com (так Google пишет punycode-адреса). -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Шабашка",
+        "alternateName": ["шабашка.com", "Shabashka"],
+        "url": "https://xn--80aaac0cyed.com/",
+        "inLanguage": "ru"
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Шрифты грузим, не задерживая первую отрисовку: обычный <link rel="stylesheet">
+         с чужого домена держит белый экран, пока не скачается CSS Google Fonts, —
+         на мобильном интернете это заметные сотни миллисекунд, и по ним Google
+         считает скорость страницы. Текст сразу рисуется системным шрифтом, а
+         Rubik и Golos подменяют его, когда приедут (display=swap). -->
     <link
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&family=Golos+Text:wght@400;500;600&display=swap"
-      rel="stylesheet"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&family=Golos+Text:wght@400;500;600&display=swap"
+      />
+    </noscript>
     <!-- Метка источника из постов бота: «?s=t» → utm_source=threads (коды — в
          backend/src/sourceTag.js). Telegram и встроенный браузер Threads не
          говорят сайту, откуда пришёл человек, и Метрика писала такие заходы в
