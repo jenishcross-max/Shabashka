@@ -186,7 +186,7 @@ export default function Ads() {
 
       {meta.pages > 1 && (
         <div className="pagination">
-          <button disabled={page <= 1} onClick={() => applyFilters({ page: page - 1 })}>
+          <button disabled={page <= 1} onClick={() => applyFilters({ page: page - 1 })} aria-label="Предыдущая страница">
             ←
           </button>
           {pageList(page, meta.pages).map((p, i) =>
@@ -195,12 +195,12 @@ export default function Ads() {
                 …
               </span>
             ) : (
-              <button key={p} className={p === page ? 'active' : ''} onClick={() => applyFilters({ page: p })}>
+              <button key={p} className={p === page ? 'active' : ''} aria-current={p === page ? 'page' : undefined} onClick={() => applyFilters({ page: p })}>
                 {p}
               </button>
             )
           )}
-          <button disabled={page >= meta.pages} onClick={() => applyFilters({ page: page + 1 })}>
+          <button disabled={page >= meta.pages} onClick={() => applyFilters({ page: page + 1 })} aria-label="Следующая страница">
             →
           </button>
         </div>

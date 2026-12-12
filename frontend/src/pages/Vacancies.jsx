@@ -53,20 +53,33 @@ export default function Vacancies() {
   const [crossTotal, setCrossTotal] = useState(null);
 
   useEffect(() => {
-    api.categories().then(({ categories }) => setCategories(categories));
+    // Без .catch холодный старт сервера сыпал «Uncaught (in promise)» в консоль.
+    api.categories().then(({ categories }) => setCategories(categories)).catch(() => {});
     api
       .categoryCounts()
       .then(({ students }) => setStudentOrders(students || 0))
       .catch(() => {});
-    api.employmentTypes().then(({ employmentTypes }) => setEmploymentTypes(employmentTypes));
+    api
+      .employmentTypes()
+      .then(({ employmentTypes }) => setEmploymentTypes(employmentTypes))
+      .catch(() => {});
   }, []);
 
   // С «Для студентов» числа у категорий — тоже только студенческие.
+  // Быстро щёлкнули фильтр туда-обратно — старый ответ не должен затереть новый.
   useEffect(() => {
-    api.vacancyCategoryCounts(students).then(({ counts, students: n }) => {
-      setCounts(counts);
-      setStudentCount(n || 0);
-    });
+    let alive = true;
+    api
+      .vacancyCategoryCounts(students)
+      .then(({ counts, students: n }) => {
+        if (!alive) return;
+        setCounts(counts);
+        setStudentCount(n || 0);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [students]);
 
   function toggleCategory(c) {
@@ -211,7 +224,7 @@ export default function Vacancies() {
 
           {meta.pages > 1 && (
             <div className="pagination">
-              <button disabled={page <= 1} onClick={() => goToPage(Math.max(1, page - 1))}>
+              <button disabled={page <= 1} onClick={() => goToPage(Math.max(1, page - 1))} aria-label="Предыдущая страница">
                 ←
               </button>
               {pageList(page, meta.pages).map((p, i) =>
@@ -220,7 +233,7 @@ export default function Vacancies() {
                     …
                   </span>
                 ) : (
-                  <button key={p} className={p === page ? 'active' : ''} onClick={() => goToPage(p)}>
+                  <button key={p} className={p === page ? 'active' : ''} aria-current={p === page ? 'page' : undefined} onClick={() => goToPage(p)}>
                     {p}
                   </button>
                 )
@@ -228,6 +241,7 @@ export default function Vacancies() {
               <button
                 disabled={page >= meta.pages}
                 onClick={() => goToPage(Math.min(meta.pages, page + 1))}
+                aria-label="Следующая страница"
               >
                 →
               </button>

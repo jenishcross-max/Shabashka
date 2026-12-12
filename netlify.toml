@@ -194,3 +194,11 @@
   from = "/*"
   to = "/index.html"
   status = 404
+
+# Файлы сборки с хешем в имени (index-CEH50k74.js) не меняются никогда: новая
+# выкладка — новое имя. По умолчанию Netlify велит браузеру перепроверять их на
+# каждом заходе, и повторный визит снова ждал ответа за ~420 КБ JS и CSS.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
