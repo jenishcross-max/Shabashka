@@ -324,16 +324,25 @@ router.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
 });
 
+// Объявления из чатов попадают в sitemap не сразу, а через IMPORT_HOLD_HOURS.
+// Фильтр мошенников (spamSweep.js) проходит по ним раз в час и удаляет мусор:
+// если Google успел взять адрес из sitemap, на месте удалённого он находил 404,
+// и Search Console слал письма «Страница не найдена» (10 декабря 2026). Поданное
+// на сайте автор проверил сам — его отдаём сразу. Примеры (is_example) — не
+// настоящие объявления, в поиске им не место.
+const IMPORT_HOLD_HOURS = 2;
+const sitemapSql = (table) =>
+  `SELECT id, created_at FROM ${table}
+    WHERE status = 'open' AND NOT is_example
+      AND NOT (is_imported AND created_at > NOW() - make_interval(hours => $1))
+    ORDER BY created_at DESC LIMIT 5000`;
+
 router.get(
   '/sitemap.xml',
   asyncHandler(async (req, res) => {
     const base = baseUrl(req);
-    const { rows: orders } = await db.query(
-      "SELECT id, created_at FROM orders WHERE status = 'open' ORDER BY created_at DESC LIMIT 5000"
-    );
-    const { rows: vacancies } = await db.query(
-      "SELECT id, created_at FROM vacancies WHERE status = 'open' ORDER BY created_at DESC LIMIT 5000"
-    );
+    const { rows: orders } = await db.query(sitemapSql('orders'), [IMPORT_HOLD_HOURS]);
+    const { rows: vacancies } = await db.query(sitemapSql('vacancies'), [IMPORT_HOLD_HOURS]);
 
     // Посадочные — сразу за разделами: это страницы под поисковые запросы
     // («работа официантом Бишкек»), см. landings.js.
@@ -363,3 +372,4 @@ router.get(
 );
 
 module.exports = router;
+module.exports.IMPORT_HOLD_HOURS = IMPORT_HOLD_HOURS;
