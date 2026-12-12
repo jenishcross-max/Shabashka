@@ -104,6 +104,9 @@ export default function Conversation() {
               {conversation.listing_title}
             </Link>
           </p>
+          {conversation.phone_after_reply && (
+            <p className="conversation-subtitle">Номер откроется, когда автор ответит</p>
+          )}
         </div>
         {waDigits && (
           <a
