@@ -90,3 +90,28 @@ test('ключ лежит на сайте — без него Яндекс ад�
   const file = path.resolve(__dirname, '..', '..', 'frontend', 'public', `${indexNow.KEY}.txt`);
   assert.equal(fs.readFileSync(file, 'utf8').trim(), indexNow.KEY);
 });
+
+// Объявление из чата первые часы может снять фильтр мошенников — тогда Яндекс
+// получил бы 404. Такие уходят, когда им исполнится IMPORT_HOLD_HOURS, и ровно
+// один раз: окна соседних проходов стыкуются.
+test('объявление из чата — Яндексу только через IMPORT_HOLD_HOURS', async () => {
+  const H = indexNow.IMPORT_HOLD_HOURS * 3600e3;
+  const imported = async (title, at) => {
+    const { rows } = await db.query(
+      `INSERT INTO vacancies (user_id, title, description, category, employment_type, city, is_imported, created_at)
+       VALUES (1, $1, 'Описание', 'Общепит', 'full_time', 'Бишкек', true, $2) RETURNING id`,
+      [title, at]
+    );
+    return `${SITE}/vacancies/${rows[0].id}`;
+  };
+  const now = Date.now();
+  const fresh = await imported('Только что из чата', new Date(now));
+  const aged = await imported('Пережило фильтр', new Date(now - H - 30e3));
+
+  const urls = await indexNow.freshUrls(SITE, new Date(now - 60e3), new Date(now));
+  assert.ok(urls.includes(aged), 'исполнилось — уходит');
+  assert.ok(!urls.includes(fresh), 'свежее из чата ждёт');
+
+  const later = await indexNow.freshUrls(SITE, new Date(now + H - 60e3), new Date(now + H + 60e3));
+  assert.deepEqual(later, [fresh], 'через IMPORT_HOLD_HOURS уходит и оно, без повторов');
+});
