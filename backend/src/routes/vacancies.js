@@ -6,7 +6,8 @@ const KNOWN_CITIES = require('../cities');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
 const EXPERIENCE_LEVELS = require('../experienceLevels');
 const asyncHandler = require('../asyncHandler');
-const { reportLimiter } = require('../rateLimit');
+const { reportLimiter, listingLimiter } = require('../rateLimit');
+const { LIMITS, asText, MAX_PAGE } = require('../listingFields');
 const reportsRepo = require('../reportsRepo');
 const { VACANCY_FIELDS } = require('../sqlFields');
 const { invalidate } = require('../cache');
@@ -68,7 +69,9 @@ router.get(
   asyncHandler(async (req, res) => {
     const { city, q, sort, employmentType, experience, workFormat } = req.query;
     const students = req.query.students === '1' || req.query.students === 'true';
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    // Сверху тоже ограничиваем: page=1e18 переполнял OFFSET в Postgres, и
+    // вместо пустой страницы сервер отвечал пятисотой.
+    const page = Math.min(MAX_PAGE, Math.max(1, parseInt(req.query.page, 10) || 1));
     const limit = Math.min(48, Math.max(1, parseInt(req.query.limit, 10) || 12));
     const offset = (page - 1) * limit;
 
@@ -236,12 +239,16 @@ async function validateVacancyFields(body, { partial }) {
   const result = {};
 
   if (!partial || title !== undefined) {
-    if (!title || !title.trim()) errors.push('Укажите название вакансии');
-    else result.title = title.trim();
+    const t = asText(title);
+    if (!t) errors.push('Укажите название вакансии');
+    else if (t.length > LIMITS.title) errors.push(`Заголовок слишком длинный (макс. ${LIMITS.title} символов)`);
+    else result.title = t;
   }
   if (!partial || description !== undefined) {
-    if (!description || !description.trim()) errors.push('Опишите вакансию');
-    else result.description = description.trim();
+    const d = asText(description);
+    if (!d) errors.push('Опишите вакансию');
+    else if (d.length > LIMITS.description) errors.push(`Описание слишком длинное (макс. ${LIMITS.description} символов)`);
+    else result.description = d;
   }
   if (!partial || category !== undefined) {
     const knownCategories = await categoriesRepo.listNames();
@@ -253,8 +260,10 @@ async function validateVacancyFields(body, { partial }) {
     else result.employment_type = employment_type;
   }
   if (!partial || city !== undefined) {
-    if (!city || !city.trim()) errors.push('Укажите город');
-    else result.city = city.trim();
+    const c = asText(city);
+    if (!c) errors.push('Укажите город');
+    else if (c.length > LIMITS.city) errors.push(`Название города слишком длинное (макс. ${LIMITS.city} символов)`);
+    else result.city = c;
   }
   if (!partial || address !== undefined) {
     const trimmed = String(address || '').trim();
@@ -329,6 +338,7 @@ async function validateVacancyFields(body, { partial }) {
 router.post(
   '/',
   requireAuth,
+  listingLimiter,
   asyncHandler(async (req, res) => {
     const { errors, result } = await validateVacancyFields(req.body || {}, { partial: false });
     if (errors.length) return res.status(400).json({ error: errors[0] });
@@ -498,7 +508,7 @@ router.post(
     if (!Number.isInteger(id)) return res.status(404).json({ error: 'Вакансия не найдена' });
 
     const { reason } = req.body || {};
-    if (!reason || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
+    if (typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
 
     const reportId = await reportsRepo.create({ listingType: 'vacancy', listingId: id, reason });
     if (!reportId) return res.status(404).json({ error: 'Вакансия не найдена' });

@@ -83,7 +83,21 @@ const photoLimiter = rateLimit({
   message: { error: 'Слишком много фото за час. Попробуйте позже.' },
 });
 
+// Заказы и вакансии с сайта. Раньше на них был только общий лимит 240 в
+// минуту: пачкой свежих аккаунтов можно было залить ленту (а вакансии с сайта
+// ещё и уходят в группу и соцсети). Двадцати в час на адрес хватит любому
+// честному работодателю; админ публикует без лимита.
+const listingLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.user?.role === 'admin',
+  message: { error: 'Слишком много объявлений за час. Попробуйте позже.' },
+});
+
 module.exports = {
+  listingLimiter,
   authLimiter,
   reportLimiter,
   apiLimiter,

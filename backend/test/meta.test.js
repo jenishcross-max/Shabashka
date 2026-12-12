@@ -204,3 +204,29 @@ test('разметка вакансии: работодатель из чата,
   const junk = await ldOf({ ...VACANCY, salary_min: 10 });
   assert.equal(junk.baseSalary, undefined, '«10 сом» — ошибка разбора, а не зарплата');
 });
+
+// Search Console, 10 декабря 2026: «Страница не найдена» на объявлениях, которые
+// фильтр удалил уже после того, как Google взял их из sitemap.
+test('sitemap: свежие объявления из чатов ждут проверки фильтром, примеры не попадают', async () => {
+  const seen = [];
+  const db = require(at('db/index.js'));
+  const query = db.query;
+  db.query = async (sql, params) => {
+    seen.push({ sql, params });
+    return { rows: /FROM orders/.test(sql) ? [{ id: 7, created_at: '2026-12-01T10:00:00Z' }] : [] };
+  };
+  try {
+    const res = await get('/sitemap.xml');
+    assert.equal(res.status, 200);
+    const xml = await res.text();
+    assert.match(xml, /<loc>https:\/\/xn--80aaac0cyed\.com\/orders\/7<\/loc><lastmod>2026-12-01<\/lastmod>/);
+    assert.equal(seen.length, 2, 'заказы и вакансии');
+    for (const { sql, params } of seen) {
+      assert.match(sql, /NOT is_example/);
+      assert.match(sql, /NOT \(is_imported AND created_at > NOW\(\) - make_interval\(hours => \$1\)\)/);
+      assert.deepEqual(params, [meta.IMPORT_HOLD_HOURS]);
+    }
+  } finally {
+    db.query = query;
+  }
+});
