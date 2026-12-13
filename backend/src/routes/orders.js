@@ -3,7 +3,8 @@ const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const categoriesRepo = require('../categoriesRepo');
 const KNOWN_CITIES = require('../cities');
-const { reportLimiter } = require('../rateLimit');
+const { reportLimiter, listingLimiter } = require('../rateLimit');
+const { LIMITS, asText, MAX_PAGE } = require('../listingFields');
 const reportsRepo = require('../reportsRepo');
 const asyncHandler = require('../asyncHandler');
 const { ORDER_FIELDS } = require('../sqlFields');
@@ -101,7 +102,9 @@ router.get(
     const { city, q, sort, budgetMin, budgetMax, workFormat } = req.query;
     const hasBudget = req.query.hasBudget === 'true';
     const students = req.query.students === '1' || req.query.students === 'true';
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    // Сверху тоже ограничиваем: page=1e18 переполнял OFFSET в Postgres, и
+    // вместо пустой страницы сервер отвечал пятисотой.
+    const page = Math.min(MAX_PAGE, Math.max(1, parseInt(req.query.page, 10) || 1));
     const limit = Math.min(48, Math.max(1, parseInt(req.query.limit, 10) || 12));
     const offset = (page - 1) * limit;
 
@@ -245,12 +248,16 @@ async function validateOrderFields(body, { partial }) {
   const result = {};
 
   if (!partial || title !== undefined) {
-    if (!title || !title.trim()) errors.push('Укажите заголовок заказа');
-    else result.title = title.trim();
+    const t = asText(title);
+    if (!t) errors.push('Укажите заголовок заказа');
+    else if (t.length > LIMITS.title) errors.push(`Заголовок слишком длинный (макс. ${LIMITS.title} символов)`);
+    else result.title = t;
   }
   if (!partial || description !== undefined) {
-    if (!description || !description.trim()) errors.push('Опишите заказ');
-    else result.description = description.trim();
+    const d = asText(description);
+    if (!d) errors.push('Опишите заказ');
+    else if (d.length > LIMITS.description) errors.push(`Описание слишком длинное (макс. ${LIMITS.description} символов)`);
+    else result.description = d;
   }
   if (!partial || category !== undefined) {
     const knownCategories = await categoriesRepo.listNames();
@@ -258,8 +265,10 @@ async function validateOrderFields(body, { partial }) {
     else result.category = category;
   }
   if (!partial || city !== undefined) {
-    if (!city || !city.trim()) errors.push('Укажите город');
-    else result.city = city.trim();
+    const c = asText(city);
+    if (!c) errors.push('Укажите город');
+    else if (c.length > LIMITS.city) errors.push(`Название города слишком длинное (макс. ${LIMITS.city} символов)`);
+    else result.city = c;
   }
   if (!partial || address !== undefined) {
     const trimmed = String(address || '').trim();
@@ -310,6 +319,7 @@ async function validateOrderFields(body, { partial }) {
 router.post(
   '/',
   requireAuth,
+  listingLimiter,
   asyncHandler(async (req, res) => {
     const { errors, result } = await validateOrderFields(req.body || {}, { partial: false });
     if (errors.length) return res.status(400).json({ error: errors[0] });
@@ -462,7 +472,7 @@ router.post(
     if (id === null) return res.status(404).json({ error: 'Заказ не найден' });
 
     const { reason } = req.body || {};
-    if (!reason || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
+    if (typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
 
     const reportId = await reportsRepo.create({ listingType: 'order', listingId: id, reason });
     if (!reportId) return res.status(404).json({ error: 'Заказ не найден' });

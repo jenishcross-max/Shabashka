@@ -12,6 +12,9 @@ const router = express.Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
+// Хеш случайной строки: с ним сверяем пароль, когда такого email нет.
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
+
 function verifyLink(token) {
   const base = process.env.PUBLIC_URL || 'http://localhost:5173';
   return `${base}/verify-email?token=${token}`;
@@ -44,13 +47,18 @@ router.post(
   asyncHandler(async (req, res) => {
     const { name, email, phone, password, city } = req.body || {};
 
-    if (!name || !name.trim()) return res.status(400).json({ error: 'Укажите имя' });
+    // Не строка вместо имени или пароля роняла .trim() и bcrypt — пятисотая
+    // вместо понятной ошибки формы.
+    if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Укажите имя' });
+    if (name.trim().length > 80) return res.status(400).json({ error: 'Имя слишком длинное (макс. 80 символов)' });
 
     const normalizedEmail = normalizeEmail(email);
     if (!EMAIL_RE.test(normalizedEmail)) return res.status(400).json({ error: 'Укажите корректный email' });
 
-    if (!password || password.length < 8)
+    if (typeof password !== 'string' || password.length < 8)
       return res.status(400).json({ error: 'Пароль должен быть не короче 8 символов' });
+    // bcrypt смотрит только на первые 72 байта, а длинная строка лишь грузит процессор.
+    if (password.length > 200) return res.status(400).json({ error: 'Пароль слишком длинный' });
 
     const normalizedPhone = normalizePhone(phone);
     if (normalizedPhone.length < 9)
@@ -62,11 +70,12 @@ router.post(
     // Письма «подтвердите почту» с 13 ноября 2026 нет: оно и плашка на сайте
     // отпугивали от регистрации, а мусор ловят фильтр и жалобы. Ссылки из старых
     // писем по-прежнему работают (/verify-email).
-    const passwordHash = bcrypt.hashSync(password, 10);
+    // Асинхронно: синхронный bcrypt держит весь сервер ~70 мс на каждый вызов.
+    const passwordHash = await bcrypt.hash(password, 10);
     const inserted = await db.query(
       `INSERT INTO users (name, email, phone, password_hash, city, email_verified)
        VALUES ($1, $2, $3, $4, $5, false) RETURNING id`,
-      [name.trim(), normalizedEmail, normalizedPhone, passwordHash, city ? city.trim() : null]
+      [name.trim(), normalizedEmail, normalizedPhone, passwordHash, typeof city === 'string' && city.trim() ? city.trim().slice(0, 100) : null]
     );
 
     const { rows } = await db.query('SELECT * FROM users WHERE id = $1', [inserted.rows[0].id]);
@@ -129,7 +138,11 @@ router.post(
 
     const { rows } = await db.query('SELECT * FROM users WHERE email = $1', [normalizedEmail]);
     const user = rows[0];
-    if (!user || !bcrypt.compareSync(password || '', user.password_hash)) {
+    // Сверяем всегда, даже если такого email нет: иначе по времени ответа
+    // видно, зарегистрирован ли адрес. И асинхронно — синхронный bcrypt
+    // останавливал весь сервер на время проверки.
+    const ok = await bcrypt.compare(typeof password === 'string' ? password : '', user ? user.password_hash : DUMMY_HASH);
+    if (!user || !ok) {
       return res.status(401).json({ error: 'Неверный email или пароль' });
     }
     if (user.is_blocked) return res.status(403).json({ error: 'Ваш аккаунт заблокирован' });
@@ -194,7 +207,7 @@ router.post(
     }
     if (!user) {
       const name = String(profile.name || profile.given_name || email.split('@')[0]).trim().slice(0, 80);
-      const passwordHash = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
+      const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
       ({ rows } = await db.query(
         `INSERT INTO users (name, email, phone, password_hash, email_verified)
          VALUES ($1, $2, '', $3, true) RETURNING *`,

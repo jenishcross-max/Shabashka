@@ -170,7 +170,7 @@ router.post(
     if (!Number.isInteger(id)) return res.status(404).json({ error: 'Объявление не найдено' });
 
     const { reason } = req.body || {};
-    if (!reason || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
+    if (typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
 
     const reportId = await reportsRepo.create({ listingType: 'board', listingId: id, reason });
     if (!reportId) return res.status(404).json({ error: 'Объявление не найдено' });
