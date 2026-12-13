@@ -15,16 +15,27 @@ const ENDPOINT = 'https://yandex.com/indexnow';
 const EVERY_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 15 * 1000;
 
+// Объявление из чата первые часы может снять фильтр мошенников (spamSweep.js),
+// и тогда Яндекс по адресу получит 404. Такие сообщаем, только когда им
+// исполнилось IMPORT_HOLD_HOURS: то же правило у sitemap в meta.js.
+const IMPORT_HOLD_HOURS = 2;
+
 // Открытые вакансии и заказы, появившиеся после since. Примеры (is_example) в
-// поиск не нужны.
-async function freshUrls(site, since) {
+// поиск не нужны. Объявления из чатов — те, кому IMPORT_HOLD_HOURS исполнилось
+// в промежутке (since, until]: так ни одно не пропадёт и не уйдёт дважды.
+async function freshUrls(site, since, until = new Date()) {
+  const hold = `INTERVAL '${IMPORT_HOLD_HOURS} hours'`;
+  const when = `(
+        (NOT is_imported AND created_at > $1)
+        OR (is_imported AND created_at > $1::timestamptz - ${hold} AND created_at <= $2::timestamptz - ${hold})
+      )`;
   const { rows } = await db.query(
     `SELECT 'vacancies' AS kind, id FROM vacancies
-      WHERE status = 'open' AND NOT is_example AND created_at > $1
+      WHERE status = 'open' AND NOT is_example AND ${when}
      UNION ALL
      SELECT 'orders' AS kind, id FROM orders
-      WHERE status = 'open' AND NOT is_example AND created_at > $1`,
-    [since]
+      WHERE status = 'open' AND NOT is_example AND ${when}`,
+    [since, until]
   );
   return rows.map((r) => `${site}/${r.kind}/${r.id}`);
 }
@@ -37,7 +48,7 @@ async function tick(site, since, fetchImpl = fetch) {
   const {
     rows: [{ now }],
   } = await db.query('SELECT NOW() AS now');
-  const urls = await freshUrls(site, since);
+  const urls = await freshUrls(site, since, now);
   if (!urls.length) return now;
 
   const { host, origin } = new URL(site);
@@ -67,4 +78,4 @@ function start() {
   setInterval(run, EVERY_MS).unref();
 }
 
-module.exports = { KEY, freshUrls, tick, start };
+module.exports = { KEY, IMPORT_HOLD_HOURS, freshUrls, tick, start };

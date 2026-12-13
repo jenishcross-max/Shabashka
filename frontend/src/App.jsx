@@ -13,22 +13,20 @@ import AllOrders from './pages/AllOrders';
 import OrderDetail from './pages/OrderDetail';
 import Vacancies from './pages/Vacancies';
 import VacancyDetail from './pages/VacancyDetail';
-import Tasks from './pages/Tasks';
-import Ads from './pages/Ads';
-import AdDetail from './pages/AdDetail';
 import Landing from './pages/Landing';
 import NotFound from './pages/NotFound';
 import { SkeletonPage } from './components/Skeleton';
 
-// Страницы, которые первый посетитель почти никогда не открывает (формы,
-// кабинет, переписка, вход, правила), — отдельными чанками: главная и списки
-// грузятся быстрее, особенно по мобильному интернету. Главная, списки и
-// страницы заказов и вакансий остаются в основном чанке: с них приходят из поиска.
-//
+// Всё, что не нужно человеку, пришедшему из поиска или соцсетей на вакансию,
+// заказ или посадочную, — отдельными чанками: формы, кабинет, переписка, вход,
+// биржа и объявления. Первая загрузка с телефона легче, а Google по скорости
+// (Core Web Vitals) судит именно о ней.
 // После выкладки старые чанки с прежними хешами исчезают, и вкладка, открытая
 // до неё, не смогла бы догрузить страницу. Тогда один раз перезагружаемся —
 // флаг в sessionStorage не даёт уйти в бесконечную перезагрузку.
 const RELOAD_FLAG = 'shabashka_chunk_reload';
+const SITE_ORIGIN = 'https://xn--80aaac0cyed.com';
+
 function lazyPage(load) {
   return lazy(() =>
     load()
@@ -44,6 +42,7 @@ function lazyPage(load) {
       })
   );
 }
+
 const NewVacancy = lazyPage(() => import('./pages/NewVacancy'));
 const EditVacancy = lazyPage(() => import('./pages/EditVacancy'));
 const MyVacancies = lazyPage(() => import('./pages/MyVacancies'));
@@ -55,9 +54,12 @@ const MyOrders = lazyPage(() => import('./pages/MyOrders'));
 const Favorites = lazyPage(() => import('./pages/Favorites'));
 const Messages = lazyPage(() => import('./pages/Messages'));
 const Conversation = lazyPage(() => import('./pages/Conversation'));
+const Tasks = lazyPage(() => import('./pages/Tasks'));
 const TaskDetail = lazyPage(() => import('./pages/TaskDetail'));
 const NewTask = lazyPage(() => import('./pages/NewTask'));
 const MyTasks = lazyPage(() => import('./pages/MyTasks'));
+const Ads = lazyPage(() => import('./pages/Ads'));
+const AdDetail = lazyPage(() => import('./pages/AdDetail'));
 const NewAd = lazyPage(() => import('./pages/NewAd'));
 const MyAds = lazyPage(() => import('./pages/MyAds'));
 const Terms = lazyPage(() => import('./pages/Terms'));
@@ -82,142 +84,141 @@ function PublicSite() {
       <Navbar />
       <WakingBanner />
       <main className="container">
-        {/* Пока догружается чанк страницы, шапка и подвал остаются на месте. */}
         <Suspense fallback={<SkeletonPage />}>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/verify-email" element={<VerifyEmail />} />
-          {/* «Доска» стала «Объявлениями» (октябрь 2026): ссылки из старых постов
-              в соцсетях — /board#p123 — ведут в раздел, а не в пустоту. */}
-          <Route path="/board" element={<Navigate to="/ads" replace />} />
-          <Route path="/tasks" element={<Tasks />} />
-          <Route path="/tasks/:id" element={<TaskDetail />} />
-          <Route path="/ads" element={<Ads />} />
-          <Route path="/ads/:id" element={<AdDetail />} />
-          <Route path="/orders" element={<AllOrders />} />
-          <Route path="/orders/:id" element={<OrderDetail />} />
-          <Route path="/vacancies" element={<Vacancies />} />
-          <Route path="/vacancies/:id" element={<VacancyDetail />} />
-          <Route path="/rabota/:slug" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/favorites" element={<Favorites />} />
-          <Route path="/terms" element={<Terms />} />
-          <Route path="/privacy" element={<Privacy />} />
-          <Route
-            path="/orders/new"
-            element={
-              <ProtectedRoute>
-                <NewOrder />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/orders/:id/edit"
-            element={
-              <ProtectedRoute>
-                <EditOrder />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/my-orders"
-            element={
-              <ProtectedRoute>
-                <MyOrders />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/vacancies/new"
-            element={
-              <ProtectedRoute>
-                <NewVacancy />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/vacancies/:id/edit"
-            element={
-              <ProtectedRoute>
-                <EditVacancy />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/my-vacancies"
-            element={
-              <ProtectedRoute>
-                <MyVacancies />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/tasks/new"
-            element={
-              <ProtectedRoute>
-                <NewTask />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/tasks/:id/edit"
-            element={
-              <ProtectedRoute>
-                <NewTask />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/my-tasks"
-            element={
-              <ProtectedRoute>
-                <MyTasks />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/ads/new"
-            element={
-              <ProtectedRoute>
-                <NewAd />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/ads/:id/edit"
-            element={
-              <ProtectedRoute>
-                <NewAd />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/my-ads"
-            element={
-              <ProtectedRoute>
-                <MyAds />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/messages"
-            element={
-              <ProtectedRoute>
-                <Messages />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/messages/:id"
-            element={
-              <ProtectedRoute>
-                <Conversation />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            {/* «Доска» стала «Объявлениями» (октябрь 2026): ссылки из старых постов
+                в соцсетях — /board#p123 — ведут в раздел, а не в пустоту. */}
+            <Route path="/board" element={<Navigate to="/ads" replace />} />
+            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/tasks/:id" element={<TaskDetail />} />
+            <Route path="/ads" element={<Ads />} />
+            <Route path="/ads/:id" element={<AdDetail />} />
+            <Route path="/orders" element={<AllOrders />} />
+            <Route path="/orders/:id" element={<OrderDetail />} />
+            <Route path="/vacancies" element={<Vacancies />} />
+            <Route path="/vacancies/:id" element={<VacancyDetail />} />
+            <Route path="/rabota/:slug" element={<Landing />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/favorites" element={<Favorites />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route
+              path="/orders/new"
+              element={
+                <ProtectedRoute>
+                  <NewOrder />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/orders/:id/edit"
+              element={
+                <ProtectedRoute>
+                  <EditOrder />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-orders"
+              element={
+                <ProtectedRoute>
+                  <MyOrders />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/vacancies/new"
+              element={
+                <ProtectedRoute>
+                  <NewVacancy />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/vacancies/:id/edit"
+              element={
+                <ProtectedRoute>
+                  <EditVacancy />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-vacancies"
+              element={
+                <ProtectedRoute>
+                  <MyVacancies />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/tasks/new"
+              element={
+                <ProtectedRoute>
+                  <NewTask />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/tasks/:id/edit"
+              element={
+                <ProtectedRoute>
+                  <NewTask />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-tasks"
+              element={
+                <ProtectedRoute>
+                  <MyTasks />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/ads/new"
+              element={
+                <ProtectedRoute>
+                  <NewAd />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/ads/:id/edit"
+              element={
+                <ProtectedRoute>
+                  <NewAd />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-ads"
+              element={
+                <ProtectedRoute>
+                  <MyAds />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/messages"
+              element={
+                <ProtectedRoute>
+                  <Messages />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/messages/:id"
+              element={
+                <ProtectedRoute>
+                  <Conversation />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
         </Suspense>
       </main>
       <Footer />
@@ -225,9 +226,6 @@ function PublicSite() {
     </>
   );
 }
-
-// шабашка.com в punycode — как в og:url и разметке в index.html.
-const SITE_ORIGIN = 'https://xn--80aaac0cyed.com';
 
 function RouteTracker() {
   const location = useLocation();
@@ -259,9 +257,11 @@ function RouteTracker() {
       tag.rel = 'canonical';
       document.head.appendChild(tag);
     }
-    // Домен — всегда основной: с адреса *.netlify.app, превью выкладки или www.
-    // страница иначе объявляла бы канонической копию на чужом хосте.
-    tag.setAttribute('href', SITE_ORIGIN + location.pathname);
+    // «/vacancies/» и «/vacancies» — одна страница: без слэша на конце, как в sitemap.
+    const path = location.pathname.length > 1 ? location.pathname.replace(/\/+$/, '') : location.pathname;
+    // Всегда основной домен: превью Netlify и зеркала не должны называть себя
+    // каноническими.
+    tag.setAttribute('href', SITE_ORIGIN + path);
   }, [location.pathname]);
 
   return null;
