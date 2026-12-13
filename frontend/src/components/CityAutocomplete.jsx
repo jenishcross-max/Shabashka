@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 export default function CityAutocomplete({
   value,
@@ -7,10 +7,13 @@ export default function CityAutocomplete({
   placeholder,
   required,
   className,
+  ariaLabel,
 }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
   const wrapRef = useRef(null);
+  // Своё id у каждого поля: на странице их бывает два (поиск и форма).
+  const listId = useId();
 
   const query = value.trim().toLowerCase();
   const filtered = (
@@ -59,6 +62,12 @@ export default function CityAutocomplete({
         autoComplete="off"
         required={required}
         placeholder={placeholder}
+        aria-label={ariaLabel || placeholder}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open && filtered.length > 0}
+        aria-controls={listId}
+        aria-activedescendant={open && highlight >= 0 ? `${listId}-${highlight}` : undefined}
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
@@ -69,10 +78,13 @@ export default function CityAutocomplete({
         onKeyDown={onKeyDown}
       />
       {open && filtered.length > 0 && (
-        <ul className="city-autocomplete-menu">
+        <ul className="city-autocomplete-menu" id={listId} role="listbox">
           {filtered.map((c, i) => (
             <li
               key={c}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === highlight}
               className={i === highlight ? 'active' : ''}
               onMouseDown={(e) => {
                 e.preventDefault();

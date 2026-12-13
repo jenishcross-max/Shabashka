@@ -29,6 +29,13 @@ async function request(path, { method = 'GET', body, token } = {}) {
       headers,
       body: body ? JSON.stringify(body) : undefined,
     });
+  } catch {
+    // fetch падает без ответа сервера: нет сети или Render ещё просыпается.
+    // Браузер пишет по-английски «Failed to fetch» — человеку это ничего не говорит.
+    // status 0 отличает обрыв связи от настоящего отказа сервера.
+    const err = new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз');
+    err.status = 0;
+    throw err;
   } finally {
     track(-1);
   }
@@ -39,6 +46,9 @@ async function request(path, { method = 'GET', body, token } = {}) {
   if (!res.ok) {
     // code — для ответов, на которые сайт реагирует по-своему (GUEST_USED на бирже).
     const err = new Error(data?.error || 'Что-то пошло не так');
+    // status — чтобы страница отличала «такого нет» (404) и «вход устарел» (401)
+    // от временной ошибки, когда сервер просыпается (502/503).
+    err.status = res.status;
     if (data?.code) err.code = data.code;
     throw err;
   }

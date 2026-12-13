@@ -20,6 +20,8 @@ import { StudentBadge } from '../components/StudentField';
 import { salaryUnit, JUNK_BELOW } from '../salary';
 import { trackContact, telLink } from '../contact';
 import { lastList } from '../listState';
+import { copyLink } from '../share';
+import LoadError from '../components/LoadError';
 
 // schema.org JobPosting ожидает свои значения employmentType, а не наши внутренние коды.
 const SCHEMA_EMPLOYMENT_TYPE = {
@@ -54,23 +56,32 @@ export default function VacancyDetail() {
   const navigate = useNavigate();
   const [vacancy, setVacancy] = useState(null);
   const [similar, setSimilar] = useState([]);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
   const [reportMsg, setReportMsg] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
 
+  // Переход на соседнюю вакансию из «Похожих» не размонтирует страницу:
+  // сбрасываем прежнюю и не даём запоздавшему ответу лечь поверх новой.
   useEffect(() => {
+    let alive = true;
+    setVacancy(null);
+    setError(null);
+    setSimilar([]);
     api
       .vacancy(id)
-      .then(({ vacancy }) => setVacancy(vacancy))
-      .catch((e) => setError(e.message));
+      .then(({ vacancy }) => alive && setVacancy(vacancy))
+      .catch((e) => alive && setError(e));
     // С одной вакансии раньше некуда было идти дальше — человек уходил с сайта.
     api
       .similarVacancies(id)
-      .then(({ vacancies }) => setSimilar(vacancies))
+      .then(({ vacancies }) => alive && setSimilar(vacancies))
       .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [id]);
 
   async function handleShare() {
@@ -83,7 +94,7 @@ export default function VacancyDetail() {
       }
       return;
     }
-    await navigator.clipboard.writeText(url);
+    if (!(await copyLink(url))) return;
     setShareMsg('Ссылка скопирована');
     setTimeout(() => setShareMsg(''), 2500);
   }
@@ -178,7 +189,7 @@ export default function VacancyDetail() {
     }
   );
 
-  if (error) return <p className="status-msg error">{error}</p>;
+  if (error) return <LoadError error={error} backTo={lastList('/vacancies')} backLabel="Ко всем вакансиям" />;
   if (!vacancy) return <SkeletonOrderDetail />;
 
   const isOwner = user?.id === vacancy.user_id;

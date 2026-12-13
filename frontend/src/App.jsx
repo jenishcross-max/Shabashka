@@ -21,40 +21,62 @@ import { SkeletonPage } from './components/Skeleton';
 // заказ или посадочную, — отдельными чанками: формы, кабинет, переписка, вход,
 // биржа и объявления. Первая загрузка с телефона легче, а Google по скорости
 // (Core Web Vitals) судит именно о ней.
-const NewVacancy = lazy(() => import('./pages/NewVacancy'));
-const EditVacancy = lazy(() => import('./pages/EditVacancy'));
-const MyVacancies = lazy(() => import('./pages/MyVacancies'));
-const Login = lazy(() => import('./pages/Login'));
-const Register = lazy(() => import('./pages/Register'));
-const NewOrder = lazy(() => import('./pages/NewOrder'));
-const EditOrder = lazy(() => import('./pages/EditOrder'));
-const MyOrders = lazy(() => import('./pages/MyOrders'));
-const Favorites = lazy(() => import('./pages/Favorites'));
-const Messages = lazy(() => import('./pages/Messages'));
-const Conversation = lazy(() => import('./pages/Conversation'));
-const Tasks = lazy(() => import('./pages/Tasks'));
-const TaskDetail = lazy(() => import('./pages/TaskDetail'));
-const NewTask = lazy(() => import('./pages/NewTask'));
-const MyTasks = lazy(() => import('./pages/MyTasks'));
-const Ads = lazy(() => import('./pages/Ads'));
-const AdDetail = lazy(() => import('./pages/AdDetail'));
-const NewAd = lazy(() => import('./pages/NewAd'));
-const MyAds = lazy(() => import('./pages/MyAds'));
-const Terms = lazy(() => import('./pages/Terms'));
-const Privacy = lazy(() => import('./pages/Privacy'));
-const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
+// После выкладки старые чанки с прежними хешами исчезают, и вкладка, открытая
+// до неё, не смогла бы догрузить страницу. Тогда один раз перезагружаемся —
+// флаг в sessionStorage не даёт уйти в бесконечную перезагрузку.
+const RELOAD_FLAG = 'shabashka_chunk_reload';
+const SITE_ORIGIN = 'https://xn--80aaac0cyed.com';
+
+function lazyPage(load) {
+  return lazy(() =>
+    load()
+      .then((mod) => {
+        sessionStorage.removeItem(RELOAD_FLAG);
+        return mod;
+      })
+      .catch((err) => {
+        if (sessionStorage.getItem(RELOAD_FLAG)) throw err;
+        sessionStorage.setItem(RELOAD_FLAG, '1');
+        window.location.reload();
+        return new Promise(() => {});
+      })
+  );
+}
+
+const NewVacancy = lazyPage(() => import('./pages/NewVacancy'));
+const EditVacancy = lazyPage(() => import('./pages/EditVacancy'));
+const MyVacancies = lazyPage(() => import('./pages/MyVacancies'));
+const Login = lazyPage(() => import('./pages/Login'));
+const Register = lazyPage(() => import('./pages/Register'));
+const NewOrder = lazyPage(() => import('./pages/NewOrder'));
+const EditOrder = lazyPage(() => import('./pages/EditOrder'));
+const MyOrders = lazyPage(() => import('./pages/MyOrders'));
+const Favorites = lazyPage(() => import('./pages/Favorites'));
+const Messages = lazyPage(() => import('./pages/Messages'));
+const Conversation = lazyPage(() => import('./pages/Conversation'));
+const Tasks = lazyPage(() => import('./pages/Tasks'));
+const TaskDetail = lazyPage(() => import('./pages/TaskDetail'));
+const NewTask = lazyPage(() => import('./pages/NewTask'));
+const MyTasks = lazyPage(() => import('./pages/MyTasks'));
+const Ads = lazyPage(() => import('./pages/Ads'));
+const AdDetail = lazyPage(() => import('./pages/AdDetail'));
+const NewAd = lazyPage(() => import('./pages/NewAd'));
+const MyAds = lazyPage(() => import('./pages/MyAds'));
+const Terms = lazyPage(() => import('./pages/Terms'));
+const Privacy = lazyPage(() => import('./pages/Privacy'));
+const VerifyEmail = lazyPage(() => import('./pages/VerifyEmail'));
 
 // Код админки грузится отдельным чанком только тем, кто реально заходит в /admin —
 // обычные посетители и исполнители его не скачивают.
-const AdminLayout = lazy(() => import('./admin/AdminLayout'));
-const AdminOverview = lazy(() => import('./admin/AdminOverview'));
-const AdminUsers = lazy(() => import('./admin/AdminUsers'));
-const AdminOrders = lazy(() => import('./admin/AdminOrders'));
-const AdminVacancies = lazy(() => import('./admin/AdminVacancies'));
-const AdminBoard = lazy(() => import('./admin/AdminBoard'));
-const AdminReports = lazy(() => import('./admin/AdminReports'));
-const AdminCategories = lazy(() => import('./admin/AdminCategories'));
-const AdminSpam = lazy(() => import('./admin/AdminSpam'));
+const AdminLayout = lazyPage(() => import('./admin/AdminLayout'));
+const AdminOverview = lazyPage(() => import('./admin/AdminOverview'));
+const AdminUsers = lazyPage(() => import('./admin/AdminUsers'));
+const AdminOrders = lazyPage(() => import('./admin/AdminOrders'));
+const AdminVacancies = lazyPage(() => import('./admin/AdminVacancies'));
+const AdminBoard = lazyPage(() => import('./admin/AdminBoard'));
+const AdminReports = lazyPage(() => import('./admin/AdminReports'));
+const AdminCategories = lazyPage(() => import('./admin/AdminCategories'));
+const AdminSpam = lazyPage(() => import('./admin/AdminSpam'));
 
 function PublicSite() {
   return (
@@ -237,7 +259,9 @@ function RouteTracker() {
     }
     // «/vacancies/» и «/vacancies» — одна страница: без слэша на конце, как в sitemap.
     const path = location.pathname.length > 1 ? location.pathname.replace(/\/+$/, '') : location.pathname;
-    tag.setAttribute('href', window.location.origin + path);
+    // Всегда основной домен: превью Netlify и зеркала не должны называть себя
+    // каноническими.
+    tag.setAttribute('href', SITE_ORIGIN + path);
   }, [location.pathname]);
 
   return null;

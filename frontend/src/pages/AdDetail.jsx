@@ -11,6 +11,8 @@ import { CATEGORY_LABELS, KIND_LABELS, STATUS_LABELS, priceLabel, waLink } from 
 import FavoriteButton from '../components/FavoriteButton';
 import SafetyNote from '../components/SafetyNote';
 import { SkeletonOrderDetail } from '../components/Skeleton';
+import { copyLink } from '../share';
+import LoadError from '../components/LoadError';
 
 // Фото: большое сверху и полоска миниатюр. Листать можно и стрелками —
 // на телефоне миниатюры мелкие, а пальцем по стрелке попасть проще.
@@ -140,7 +142,7 @@ export default function AdDetail() {
   const { user, token } = useAuth();
   const navigate = useNavigate();
   const [ad, setAd] = useState(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
@@ -154,11 +156,11 @@ export default function AdDetail() {
   useEffect(() => {
     currentId.current = id;
     setAd(null);
-    setError('');
+    setError(null);
     api
       .ad(id, token)
       .then(({ ad }) => currentId.current === id && setAd(ad))
-      .catch((e) => currentId.current === id && setError(e.message));
+      .catch((e) => currentId.current === id && setError(e));
   }, [id, token]);
 
   useMeta(
@@ -203,18 +205,12 @@ export default function AdDetail() {
       }
       return;
     }
-    await navigator.clipboard.writeText(url);
+    if (!(await copyLink(url))) return;
     setShareMsg('Ссылка скопирована');
     setTimeout(() => setShareMsg(''), 2500);
   }
 
-  if (error) {
-    return (
-      <p className="status-msg error">
-        {error}. <Link to="/ads">Ко всем объявлениям</Link>
-      </p>
-    );
-  }
+  if (error) return <LoadError error={error} backTo="/ads" backLabel="Ко всем объявлениям" />;
   if (!ad) return <SkeletonOrderDetail />;
 
   const isOwner = user?.id === ad.user_id;

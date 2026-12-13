@@ -15,6 +15,8 @@ import { StudentBadge } from '../components/StudentField';
 import { formatBudget, JUNK_BELOW } from '../salary';
 import { trackContact, telLink } from '../contact';
 import { lastList } from '../listState';
+import { copyLink } from '../share';
+import LoadError from '../components/LoadError';
 
 function waLink(phone, title) {
   const digits = phone.replace(/[^\d]/g, '');
@@ -28,22 +30,31 @@ export default function OrderDetail() {
   const navigate = useNavigate();
   const [order, setOrder] = useState(null);
   const [similar, setSimilar] = useState([]);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
   const [reportMsg, setReportMsg] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
 
+  // Переход на соседний заказ из «Похожих» не размонтирует страницу: сбрасываем
+  // прежний и не даём запоздавшему ответу про старый id лечь поверх нового.
   useEffect(() => {
+    let alive = true;
+    setOrder(null);
+    setError(null);
+    setSimilar([]);
     api
       .order(id)
-      .then(({ order }) => setOrder(order))
-      .catch((e) => setError(e.message));
+      .then(({ order }) => alive && setOrder(order))
+      .catch((e) => alive && setError(e));
     api
       .similarOrders(id)
-      .then(({ orders }) => setSimilar(orders))
+      .then(({ orders }) => alive && setSimilar(orders))
       .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [id]);
 
   async function handleShare() {
@@ -56,7 +67,7 @@ export default function OrderDetail() {
       }
       return;
     }
-    await navigator.clipboard.writeText(url);
+    if (!(await copyLink(url))) return;
     setShareMsg('Ссылка скопирована');
     setTimeout(() => setShareMsg(''), 2500);
   }
@@ -99,7 +110,7 @@ export default function OrderDetail() {
       )
   );
 
-  if (error) return <p className="status-msg error">{error}</p>;
+  if (error) return <LoadError error={error} backTo={lastList('/orders')} backLabel="Ко всем заказам" />;
   if (!order) return <SkeletonOrderDetail />;
 
   const isOwner = user?.id === order.user_id;

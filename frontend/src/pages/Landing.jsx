@@ -33,29 +33,39 @@ export default function Landing() {
 
   const load = landing && landing.kind === 'orders' ? api.orders : api.vacancies;
 
+  // С одной посадочной на другую (/rabota/bishkek → /rabota/osh) компонент тот
+  // же: запоздавший ответ про прежнюю страницу не должен лечь поверх новой.
   useEffect(() => {
-    if (!landing) return;
+    if (!landing) return undefined;
+    let alive = true;
     setLoading(true);
     setError('');
+    setItems([]);
+    setTotal(null);
     setPage(1);
     setOrders([]);
     setOrdersTotal(0);
     load({ ...landing.params, limit: PAGE })
       .then((data) => {
+        if (!alive) return;
         setItems(data[landing.kind]);
         setTotal(data.total);
       })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e) => alive && setError(e.message))
+      .finally(() => alive && setLoading(false));
     if (landing.orders) {
       api
         .orders({ ...landing.params, limit: 12 })
         .then((data) => {
+          if (!alive) return;
           setOrders(data.orders);
           setOrdersTotal(data.total);
         })
         .catch(() => {});
     }
+    return () => {
+      alive = false;
+    };
   }, [slug]);
 
   if (!landing) return <NotFound />;

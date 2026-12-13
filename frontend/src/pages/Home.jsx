@@ -129,6 +129,7 @@ export default function Home() {
           <input
             className="search-q"
             type="search"
+            aria-label="Профессия или ключевое слово"
             placeholder="Профессия: официант, повар…"
             value={qInput}
             onChange={(e) => setQInput(e.target.value)}
@@ -137,6 +138,7 @@ export default function Home() {
           <CityAutocomplete
             className="search-city"
             placeholder="Город"
+            ariaLabel="Город"
             cities={cities}
             value={cityInput}
             onChange={setCityInput}
