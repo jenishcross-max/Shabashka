@@ -169,6 +169,19 @@ const taskShareDeps = {
   },
 };
 
+// Вакансии с сайта (см. siteShare.js): постоянных работодателей бот раздаёт сам,
+// новых и со ссылками — по кнопке админа.
+const siteShareDeps = {
+  review: true,
+  spread: (importId, parsed, vacancy) => spreadSiteVacancy(importId, parsed, vacancy),
+  adminIds: [...ADMIN_IDS],
+  send: (chatId, text, extra) => tg.sendMessage(chatId, text, extra),
+  answer: (id, text) => tg.answerCallbackQuery(id, text),
+  edit: (chatId, messageId, text) => tg.editMessageText(chatId, messageId, text),
+  link: (id) => listingUrl('vacancy', id),
+  pretty: prettyLink,
+};
+
 // «✍️ Написать в группу» (см. groupPost.js): пост админа от имени бота.
 const groupPostDeps = {
   ...subscriptionDeps,
@@ -2207,6 +2220,8 @@ async function onCallback(query) {
   if (await groupGuard.onCallback(query, guardDeps)) return;
   // Биржа: «Раздать» под новой задачей и «Ещё» в списке «Кому написать».
   if (await taskShare.onCallback(query, taskShareDeps)) return;
+  // «Раздать» под вакансией с сайта, которую бот не раздал сам (см. siteShare.js).
+  if (await siteShare.onCallback(query, siteShareDeps)) return;
   if (await outreach.onCallback(query, subscriptionDeps)) return;
   if (await groupPost.onCallback(query, groupPostDeps)) return;
   if (await findListing.onCallback(query, findDeps)) return;
@@ -3145,7 +3160,7 @@ function startWatchers() {
   // Новая задача на бирже — карточка админам с кнопкой «Раздать».
   taskEvents.onCreated((task) => taskShare.announce(task, taskShareDeps));
   // Новая вакансия с сайта — в группу, Threads и Instagram (см. siteShare.js).
-  vacancyEvents.onCreated((vacancy) => siteShare.share(vacancy, { spread: spreadSiteVacancy }));
+  vacancyEvents.onCreated((vacancy) => siteShare.share(vacancy, siteShareDeps));
   leader.whenLeader('продукты', () =>
     products.start({
       report: (view) => tg.sendMessage(process.env.SOURCE_REPORT_CHAT_ID || adminChat(), view.text, view.extra),
