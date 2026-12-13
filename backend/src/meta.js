@@ -8,6 +8,7 @@ const landings = require('./landings');
 const { BOT_UA_RE } = require('./bots');
 const { VACANCY_DAYS } = require('./staleListings');
 const salaryUnit = require('./salaryUnit');
+const { IMPORT_HOLD_HOURS } = require('./indexNow');
 
 const router = express.Router();
 
@@ -198,9 +199,13 @@ async function neighbours(table, item) {
   return rows.filter((r) => r.id !== item.id).slice(0, NEIGHBOURS);
 }
 
-function missing(res, base) {
+// 404 — такого адреса нет. 410 — объявление было, но его сняла модерация
+// (фильтр мошенников, бот, админка): «удалено навсегда» Google убирает из
+// индекса быстрее, чем 404. Удалённое автором в moderation_log не пишется и
+// остаётся 404 — это тоже честный ответ.
+function missing(res, base, code = 404) {
   res
-    .status(404)
+    .status(code)
     .send(
       page({
         base,
@@ -227,6 +232,9 @@ function article({ title, facts, closed, sections, url }) {
     .join('\n');
 }
 
+// Как таблица называется в moderation_log (см. moderation.js).
+const LOG_TYPE = { orders: 'order', vacancies: 'vacancy' };
+
 // Заказ и вакансия — одна страница: разное только то, что из записи достаём.
 // describe(item) → { description, facts, sections, jsonLd }.
 function listingPage({ path, table, fields, moreHeading, describe }) {
@@ -245,7 +253,14 @@ function listingPage({ path, table, fields, moreHeading, describe }) {
         [id]
       );
       const item = rows[0];
-      if (!item) return missing(res, base);
+      if (!item) {
+        const { rows: log } = await db.query(
+          `SELECT 1 FROM moderation_log
+            WHERE listing_type = $1 AND listing_id = $2 AND action = 'removed' LIMIT 1`,
+          [LOG_TYPE[table], id]
+        );
+        return missing(res, base, log.length ? 410 : 404);
+      }
 
       const url = `${base}/${path}/${item.id}`;
       const closed = item.status !== 'open';
@@ -324,15 +339,26 @@ router.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
 });
 
+// Объявление из чата первые часы может снять часовой фильтр мошенников
+// (spamSweep.js) — насовсем, через DELETE. Если Google успел прочитать его в
+// sitemap, потом он получает 404, и в Search Console растёт «Не найдено (404)»
+// (письмо 10 декабря 2026, после правки фильтра 7 декабря). Поэтому свежее из
+// чатов кладём в карту, только когда оно пережило хотя бы один проход фильтра.
+const FRESH_HOLD = `NOT (is_imported AND created_at > NOW() - INTERVAL '${IMPORT_HOLD_HOURS} hours')`;
+
 router.get(
   '/sitemap.xml',
   asyncHandler(async (req, res) => {
     const base = baseUrl(req);
     const { rows: orders } = await db.query(
-      "SELECT id, created_at FROM orders WHERE status = 'open' ORDER BY created_at DESC LIMIT 5000"
+      `SELECT id, created_at FROM orders
+        WHERE status = 'open' AND NOT is_example AND ${FRESH_HOLD}
+        ORDER BY created_at DESC LIMIT 5000`
     );
     const { rows: vacancies } = await db.query(
-      "SELECT id, created_at FROM vacancies WHERE status = 'open' ORDER BY created_at DESC LIMIT 5000"
+      `SELECT id, created_at FROM vacancies
+        WHERE status = 'open' AND NOT is_example AND ${FRESH_HOLD}
+        ORDER BY created_at DESC LIMIT 5000`
     );
 
     // Посадочные — сразу за разделами: это страницы под поисковые запросы

@@ -45,10 +45,15 @@ const ORDER = {
 };
 
 const rows = { vacancies: [VACANCY], orders: [ORDER] };
+const removed = new Set(['vacancy:777', 'order:778']);
 
 const requireSrc = install({
   [at('db/index.js')]: {
     query: async (sql, params) => {
+      // Журнал модерации: снятое фильтром или админом отвечает 410.
+      if (/FROM moderation_log/.test(sql)) {
+        return { rows: removed.has(`${params[0]}:${params[1]}`) ? [{ '?column?': 1 }] : [] };
+      }
       const table = /FROM (vacancies|orders)/.exec(sql)[1];
       // Соседние объявления для ссылок внизу.
       if (/ORDER BY \(category/.test(sql)) {
@@ -163,6 +168,14 @@ test('нет такого объявления — 404 с noindex, а не пу�
   const res = await get('/vacancies/999');
   assert.equal(res.status, 404);
   assert.match(await res.text(), /<meta name="robots" content="noindex">/);
+});
+
+test('снятое модерацией — 410: Google уберёт его из индекса быстрее, чем 404', async () => {
+  const vacancy = await get('/vacancies/777');
+  assert.equal(vacancy.status, 410);
+  assert.match(await vacancy.text(), /<meta name="robots" content="noindex">/);
+  assert.equal((await get('/orders/778')).status, 410);
+  assert.equal((await get('/orders/777')).status, 404, 'в журнале вакансия 777, а не заказ');
 });
 
 test('человек и чужие адреса идут дальше, на SPA', async () => {
