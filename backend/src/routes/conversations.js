@@ -46,6 +46,7 @@ async function loadParticipantConversation(id, userId) {
             COALESCE(o.title, v.title, t.title, a.title) AS listing_title,
             COALESCE(o.status, v.status, t.status, a.status) AS listing_status,
             ${CHAT_CLOSED} AS chat_closed,
+            ${POSTER_REPLIED} AS poster_replied,
             seeker.name AS seeker_name, seeker.phone AS seeker_phone,
             employer.name AS employer_name, employer.phone AS employer_phone
      FROM conversations c
@@ -71,10 +72,22 @@ async function loadParticipantConversation(id, userId) {
 // скрыты и писать нельзя — номер заказчик открывал только выбранному.
 const CHAT_CLOSED = "(c.listing_type = 'task' AND tof.status IS DISTINCT FROM 'accepted')";
 
+// Номер автора объявления откликнувшемуся — только после ответа автора (12 дек
+// 2026). Раньше его отдавали сразу после первого сообщения: написав «здравствуйте»
+// под сотней объявлений, можно было собрать сотню личных номеров, хотя автор
+// сам их не показывал (WhatsApp на карточке — его выбор, он и так виден). Ответил
+// автор — значит, разговор ему интересен, и номер открывается. Номер
+// откликнувшегося автор видит сразу: тот сам решил написать. У задач биржи своё
+// правило — номер открывает выбор исполнителя (см. CHAT_CLOSED).
+const POSTER_REPLIED =
+  '(EXISTS (SELECT 1 FROM messages pm WHERE pm.conversation_id = c.id AND pm.sender_id = c.employer_id))';
+
 // Собеседник и роль — то, что нужно фронтенду для отображения ветки.
 // my_role: 'poster' — я разместил объявление, 'responder' — я откликнулся.
 function shapeConversation(c, userId) {
   const iAmSeeker = c.seeker_id === userId;
+  const posterPhoneOpen = c.listing_type === 'task' || Boolean(c.poster_replied);
+  const otherPhone = iAmSeeker ? (posterPhoneOpen ? c.employer_phone : null) : c.seeker_phone;
   return {
     id: c.id,
     listing_type: c.listing_type,
@@ -84,7 +97,9 @@ function shapeConversation(c, userId) {
     created_at: c.created_at,
     my_role: iAmSeeker ? 'responder' : 'poster',
     other_name: iAmSeeker ? c.employer_name : c.seeker_name,
-    other_phone: c.chat_closed ? null : iAmSeeker ? c.employer_phone : c.seeker_phone,
+    other_phone: c.chat_closed ? null : otherPhone,
+    // Номер автора откроется, когда он ответит, — фронтенд так и пишет.
+    phone_after_reply: !c.chat_closed && iAmSeeker && !posterPhoneOpen,
     chat_closed: c.chat_closed,
   };
 }
