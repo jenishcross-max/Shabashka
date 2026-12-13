@@ -1,8 +1,29 @@
+const crypto = require('crypto');
 const express = require('express');
 const tg = require('./api');
 const bot = require('./bot');
 
-const SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+// Секрет вебхука. До 12 декабря 2026 без TELEGRAM_WEBHOOK_SECRET проверки не было
+// вовсе: любой, кто знает адрес /api/telegram/webhook, мог прислать «апдейт» от
+// имени админа — нажатие кнопки «Опубликовать» или «Снять». Теперь секрет есть
+// всегда: задан в переменной — берём его, нет — выводим из токена бота. Токен
+// знают только Render и Telegram, а сам секрет бот передаёт Telegram при каждом
+// запуске (setWebhook ниже), так что ничего настраивать не нужно.
+function webhookSecret(env = process.env) {
+  if (env.TELEGRAM_WEBHOOK_SECRET) return env.TELEGRAM_WEBHOOK_SECRET;
+  if (!env.TELEGRAM_BOT_TOKEN) return '';
+  return crypto.createHmac('sha256', env.TELEGRAM_BOT_TOKEN).update('shabashka-telegram-webhook').digest('hex');
+}
+
+const SECRET = webhookSecret();
+
+// Сравнение за одинаковое время: по скорости ответа секрет не подобрать.
+function sameSecret(given) {
+  if (!SECRET || typeof given !== 'string') return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(SECRET);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 const WEBHOOK_URL = process.env.TELEGRAM_WEBHOOK_URL || '';
 
 const router = express.Router();
@@ -39,7 +60,8 @@ function handle(update) {
 // несколько секунд, а Telegram считает молчание дольше пары секунд сбоем и
 // присылает тот же апдейт заново — получили бы дубли карточек.
 router.post('/webhook', (req, res) => {
-  if (SECRET && req.get('X-Telegram-Bot-Api-Secret-Token') !== SECRET) {
+  // Без токена бот выключен — и принимать нечего.
+  if (!sameSecret(req.get('X-Telegram-Bot-Api-Secret-Token'))) {
     return res.sendStatus(403);
   }
   res.sendStatus(200);
@@ -98,4 +120,4 @@ async function start() {
   startPolling(); // намеренно без await — это бесконечный цикл
 }
 
-module.exports = { router, start, firstTime };
+module.exports = { router, start, firstTime, webhookSecret };

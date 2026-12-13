@@ -407,3 +407,82 @@ test('Telegram не отдал список админов — проверка 
   assert.equal(await guard.onMessage(msg('Мефедрон закладки 24/7'), deps), true);
   assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember']);
 });
+
+// 12.12.2026, владелец: «бот должен удалять мошеннические сообщения». 10 декабря
+// под таким постом в группе писали «Бул алдамчы экен» и «Группага кошобуз деп
+// акча сурайт, жумуш жок»: деньги просят с ищущего — за группу, место, форму.
+test('мошенники, что берут деньги с ищущих: удаляет и запрещает писать', async () => {
+  for (const text of [
+    'Работа в Бишкеке 3000 сом в день! Чтобы попасть в рабочую группу, нужно оплатить 500 сом за вступление. Пишите в лс',
+    'Требуются грузчики, оплата каждый день. Вступительный взнос 300 сом',
+    'Подработка есть, скиньте 200 сом за добавление в группу, там все заказы',
+    'Работа курьером, предоплата за форму 1000 сом, потом выходите на смену',
+    'Жумуш бар, группага кошуу учун 300 сом акча толойсуз, анан заказдар келет',
+    'Работа для смелых, от 5000 сом в день, пиши в лс',
+    'Легкие деньги без опыта, от 3000 в день, пиши в личку',
+  ]) {
+    const { calls, deps } = harness();
+    assert.equal(await guard.onMessage(msg(text), deps), true, text);
+    assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember'], text);
+  }
+});
+
+test('честные вакансии со словами «оплата», «обучение», «предоплата» — не трогает', async () => {
+  const { calls, deps } = harness();
+  for (const text of [
+    'Требуется официант, оплата каждый день, обучение бесплатное, Ала-Тоо',
+    'Набор на курсы бариста: оплата за обучение не взимается, после курсов — работа в кофейне',
+    'Продаю спецодежду, доставка по городу, предоплата 50%',
+    'Нужны грузчики, оплата 1500 сом за смену, форму выдаём',
+    'Ищу работу, могу оплатить проезд сам, 0700112233',
+    'Требуется охранник, никаких взносов и вложений, зарплата 30 000 сом',
+    'Мастер по ремонту, работа сложная, для смелых духом и рукастых — шучу, просто нужен электрик, 0555123456',
+  ]) {
+    assert.equal(await guard.onMessage(msg(text), deps), false, text);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('сбой сети при удалении — повторяет и удаляет со второго раза', async () => {
+  const { calls, deps } = harness();
+  const waits = [];
+  deps.sleep = async (ms) => waits.push(ms);
+  let fails = 1;
+  deps.call = async (method, payload) => {
+    calls.push({ method, ...payload });
+    if (fails > 0) {
+      fails -= 1;
+      throw new Error('fetch failed');
+    }
+    return true;
+  };
+  const joined = msg(undefined, { new_chat_members: [{ id: 9, first_name: 'Бек' }] });
+  assert.equal(await guard.onMessage(joined, deps), true);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'deleteMessage']);
+  assert.equal(waits.length, 1);
+});
+
+test('сбой сети держится — после трёх попыток сдаётся и не зовёт про права', async () => {
+  const { calls, reports, deps } = harness();
+  deps.sleep = async () => {};
+  deps.call = async (method, payload) => {
+    calls.push({ method, ...payload });
+    throw new Error('fetch failed');
+  };
+  assert.equal(await guard.onMessage(msg('Мефедрон закладки 24/7'), deps), true);
+  assert.equal(calls.filter((c) => c.method === 'deleteMessage').length, 3);
+  assert.equal(reports.filter((r) => /нет прав/.test(r.text)).length, 0);
+});
+
+test('«Too Many Requests: retry after N» — ждёт, сколько просит Telegram', async () => {
+  const { deps } = harness();
+  const waits = [];
+  deps.sleep = async (ms) => waits.push(ms);
+  let fails = 1;
+  deps.call = async () => {
+    if (fails-- > 0) throw new Error('Telegram deleteMessage: Too Many Requests: retry after 7');
+    return true;
+  };
+  assert.equal(await guard.onMessage(msg('Казино онлайн, слоты'), deps), true);
+  assert.deepEqual(waits, [7000]);
+});

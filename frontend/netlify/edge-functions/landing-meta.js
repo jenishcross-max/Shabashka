@@ -27,7 +27,8 @@ export default async (request, context) => {
   const noindex = isBot && items?.length === 0;
   const html = landingHtml(await response.text(), {
     landing,
-    url: `${url.origin}${url.pathname}`,
+    // «/rabota/oficiant/» — та же страница: canonical без слэша, как в sitemap.
+    url: `${url.origin}${url.pathname.replace(/\/+$/, '')}`,
     items: items || [],
     noindex,
   });

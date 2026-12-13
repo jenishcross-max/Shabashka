@@ -170,6 +170,24 @@ test('посадочные страницы — в sitemap', async () => {
   for (const { slug } of landings) assert.match(xml, new RegExp(`/rabota/${slug}</loc>`), slug);
 });
 
+// Свежее из чатов фильтр мошенников может снять в первый же час (DELETE), а
+// Google, прочитав адрес в sitemap, получил бы 404. Примеров в поиске быть не должно.
+test('sitemap: без свежих объявлений из чатов и без примеров', async () => {
+  const sitemap = async () => (await fetch(`${base.replace(/\/api$/, '')}/sitemap.xml`)).text();
+  const fresh = await vacancy({ title: 'Только что из чата' });
+  const aged = await vacancy({ title: 'Пережило фильтр' });
+  await db.query("UPDATE vacancies SET created_at = NOW() - interval '3 hours' WHERE id = $1", [aged]);
+  const own = await vacancy({ title: 'С сайта', is_imported: false });
+  const example = await vacancy({ title: 'Пример', is_imported: false });
+  await db.query('UPDATE vacancies SET is_example = true WHERE id = $1', [example]);
+
+  const xml = await sitemap();
+  assert.match(xml, new RegExp(`/vacancies/${aged}</loc>`));
+  assert.match(xml, new RegExp(`/vacancies/${own}</loc>`), 'поданное на сайте — сразу');
+  assert.doesNotMatch(xml, new RegExp(`/vacancies/${fresh}</loc>`));
+  assert.doesNotMatch(xml, new RegExp(`/vacancies/${example}</loc>`));
+});
+
 // С фильтром «Для студентов» у категорий стояли общие числа («Ремонт 66»), а в
 // выдаче — ноль. С ?students=1 числа — только по объявлениям для студентов.
 test('category-counts: ?students=1 считает только объявления для студентов', async () => {

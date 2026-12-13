@@ -255,6 +255,31 @@ test('переписка по объявлению: написать автор�
   assert.equal((await call('/conversations', { as: buyer, body: { adId: ad.id, orderId: 1, message: 'Есть?' } })).status, 400);
 });
 
+// 12 декабря 2026: номер автора открывали сразу после первого сообщения — так
+// можно было собрать личные номера, написав под каждым объявлением. Теперь номер
+// автора откликнувшийся видит только после его ответа, а свой автору — сразу.
+test('номер автора открывается откликнувшемуся только после ответа автора', async () => {
+  const owner = await user('Нурлан');
+  const buyer = await user('Эрмек');
+  const ad = await newAd(owner);
+
+  const started = await call('/conversations', { as: buyer, body: { adId: ad.id, message: 'Ещё продаёте?' } });
+  assert.equal(started.status, 201);
+  const id = started.body.conversation.id;
+  assert.equal(started.body.conversation.other_phone, null, 'до ответа номера автора нет');
+  assert.equal(started.body.conversation.phone_after_reply, true);
+  assert.equal((await call(`/conversations/${id}`, { as: buyer })).body.conversation.other_phone, null);
+
+  const forOwner = (await call(`/conversations/${id}`, { as: owner })).body.conversation;
+  assert.equal(forOwner.other_phone, buyer.phone, 'автор видит номер написавшего сразу');
+  assert.equal(forOwner.phone_after_reply, false);
+
+  assert.equal((await call(`/conversations/${id}/messages`, { as: owner, body: { body: 'Да, приходите' } })).status, 201);
+  const after = (await call(`/conversations/${id}`, { as: buyer })).body.conversation;
+  assert.equal(after.other_phone, owner.phone, 'после ответа номер открылся');
+  assert.equal(after.phone_after_reply, false);
+});
+
 test('почту подтверждать не нужно: второе объявление размещается и без этого', async () => {
   const fresh = await user('Новичок', { verified: false });
   await newAd(fresh);

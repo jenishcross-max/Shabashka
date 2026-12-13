@@ -45,10 +45,15 @@ const ORDER = {
 };
 
 const rows = { vacancies: [VACANCY], orders: [ORDER] };
+const removed = new Set(['vacancy:777', 'order:778']);
 
 const requireSrc = install({
   [at('db/index.js')]: {
     query: async (sql, params) => {
+      // Журнал модерации: снятое фильтром или админом отвечает 410.
+      if (/FROM moderation_log/.test(sql)) {
+        return { rows: removed.has(`${params[0]}:${params[1]}`) ? [{ '?column?': 1 }] : [] };
+      }
       const table = /FROM (vacancies|orders)/.exec(sql)[1];
       // Соседние объявления для ссылок внизу.
       if (/ORDER BY \(category/.test(sql)) {
@@ -165,6 +170,14 @@ test('нет такого объявления — 404 с noindex, а не пу�
   assert.match(await res.text(), /<meta name="robots" content="noindex">/);
 });
 
+test('снятое модерацией — 410: Google уберёт его из индекса быстрее, чем 404', async () => {
+  const vacancy = await get('/vacancies/777');
+  assert.equal(vacancy.status, 410);
+  assert.match(await vacancy.text(), /<meta name="robots" content="noindex">/);
+  assert.equal((await get('/orders/778')).status, 410);
+  assert.equal((await get('/orders/777')).status, 404, 'в журнале вакансия 777, а не заказ');
+});
+
 test('человек и чужие адреса идут дальше, на SPA', async () => {
   assert.equal((await get('/vacancies/131', 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0')).status, 418);
   assert.equal((await get('/orders/new')).status, 418);
@@ -203,30 +216,4 @@ test('разметка вакансии: работодатель из чата,
 
   const junk = await ldOf({ ...VACANCY, salary_min: 10 });
   assert.equal(junk.baseSalary, undefined, '«10 сом» — ошибка разбора, а не зарплата');
-});
-
-// Search Console, 10 декабря 2026: «Страница не найдена» на объявлениях, которые
-// фильтр удалил уже после того, как Google взял их из sitemap.
-test('sitemap: свежие объявления из чатов ждут проверки фильтром, примеры не попадают', async () => {
-  const seen = [];
-  const db = require(at('db/index.js'));
-  const query = db.query;
-  db.query = async (sql, params) => {
-    seen.push({ sql, params });
-    return { rows: /FROM orders/.test(sql) ? [{ id: 7, created_at: '2026-12-01T10:00:00Z' }] : [] };
-  };
-  try {
-    const res = await get('/sitemap.xml');
-    assert.equal(res.status, 200);
-    const xml = await res.text();
-    assert.match(xml, /<loc>https:\/\/xn--80aaac0cyed\.com\/orders\/7<\/loc><lastmod>2026-12-01<\/lastmod>/);
-    assert.equal(seen.length, 2, 'заказы и вакансии');
-    for (const { sql, params } of seen) {
-      assert.match(sql, /NOT is_example/);
-      assert.match(sql, /NOT \(is_imported AND created_at > NOW\(\) - make_interval\(hours => \$1\)\)/);
-      assert.deepEqual(params, [meta.IMPORT_HOLD_HOURS]);
-    }
-  } finally {
-    db.query = query;
-  }
 });
