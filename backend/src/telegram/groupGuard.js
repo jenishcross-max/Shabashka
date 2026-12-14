@@ -11,12 +11,15 @@
 //
 // Что делает:
 //  • наркотики, казино и ставки, интим, оформление на чужие документы,
-//    мошенники, что берут деньги с ищущих («за вступление в группу») —
+//    мошенники, что берут деньги с ищущих («за вступление в группу»),
+//    «тёмная работа» («смелые мужчины… есть дельце, пишите @…») —
 //    удаляет сообщение и запрещает автору писать в группе (не банит: он
 //    остаётся в группе и читает её); админу — сообщение с кнопкой
 //    «↩️ Разрешить писать», если фильтр ошибся;
+//  • тот же @контакт, что у запрещённого спамера, — тоже запрет писать;
 //  • займы, сетевой найм, ссылки на чужие группы и каналы, пересылку из чужих
-//    каналов, флуд — только удаляет; это видно в сводке, админа не дёргаем;
+//    каналов, флуд, один текст или один @контакт с разных аккаунтов — только
+//    удаляет; это видно в сводке, админа не дёргаем;
 //  • служебные «вступил» и «вышел» — убирает молча.
 // Админов, ботов, анонимных админов и посты привязанного канала не трогает.
 //
@@ -111,6 +114,26 @@ const SCAM = [
 const NO_FEE =
   /не\s+(берем|берется|взима\S*|требу\S*|нужн\S*|надо|платите)|бесплатн|без\s+(оплат|взнос|вложени)|никаких\s+(оплат|взнос|вложени|предоплат)|акысыз|алынбайт|толобойсуз|толонбойт/u;
 
+// «Тёмная работа» (14.12.2026, владелец: «100% наркотики или мошеннические»).
+// В группе с двух разных аккаунтов за полчаса: «Есть тут смелые мужчины которые
+// не бояться испачкать руки? Есть к вам дельце 🫁💵 пишите мне @…». Ни работы,
+// ни места, ни оплаты — только намёк и зов в личку; так вербуют закладчиков и
+// курьеров. Каждое слово по отдельности бывает и у честных («смелые парни на
+// демонтаж», «не боишься испачкать руки — работа на стройке»), поэтому нужно два
+// признака, а «дельце» — с зовом написать.
+const SHADY_HINTS = [
+  /испачка\S*\s+рук|пачкать\s+рук|грязн\S*\s+дел/u,
+  /(?<!\p{L})дельц[еаоу]?(?!\p{L})/u,
+  /смел\S*\s+(мужчин|мужик|парн|парен|ребят|пацан|джигит|девуш|девчон|люд)|для\s+смелых/u,
+  /без\s+лишних\s+вопрос|особ\S*\s+поручени|(?<!\p{L})(движ|тем[уа])\s+(есть|для)/u,
+];
+const CALL_DM = /(?<!\p{L})(лс|личк\S*|пиши|пишите|напиши|напишите|жазгыла|жазыныз)(?!\p{L})|@[a-z0-9_]{4,}/u;
+function shady(plain, cyr) {
+  const hits = SHADY_HINTS.filter((re) => re.test(cyr)).length;
+  if (hits >= 2) return true;
+  return SHADY_HINTS[1].test(cyr) && CALL_DM.test(plain);
+}
+
 const LABELS = {
   drugs: 'наркотики',
   casino: 'казино и ставки',
@@ -118,11 +141,13 @@ const LABELS = {
   drop: 'чужие документы',
   docs: 'поддельные документы',
   scam: 'мошенничество с работой',
+  shady: '«тёмная работа»',
   loans: 'займы',
   mlm: 'сетевой найм',
   link: 'ссылки на чужие группы',
   forward: 'пересылка из чужих каналов',
   flood: 'флуд',
+  copies: 'один текст или контакт с разных аккаунтов',
 };
 // Запрет писать: все права участника выключены, без срока (до кнопки
 // «Разрешить писать»). use_independent_chat_permissions — чтобы Telegram не
@@ -162,6 +187,7 @@ function judge(text) {
   if (INTIM.test(plain) || INTIM.test(cyr)) return { kind: 'intim', mute: true };
   if (DOCS.test(cyr)) return { kind: 'docs', mute: true };
   if (SCAM.some((re) => re.test(plain) || re.test(cyr)) && !NO_FEE.test(cyr)) return { kind: 'scam', mute: true };
+  if (shady(plain, cyr)) return { kind: 'shady', mute: true };
   const found = spam.check(raw);
   if (found && found.kind === 'drop') return { kind: 'drop', mute: true };
   if (LOANS.test(cyr)) return { kind: 'loans', mute: false };
@@ -209,6 +235,9 @@ function reset() {
   rightsWarned = false;
   chatAdmins = new Map();
   linkedChats = new Map();
+  badContacts = new Map();
+  seen = new Map();
+  gone = new Set();
 }
 
 // Админы группы, назначенные в самом Telegram, — не только TELEGRAM_ADMIN_IDS:
@@ -253,6 +282,93 @@ function flood(authorId, text, now) {
     for (const [k, list] of rates) if (!list.length || now - list[list.length - 1] >= RATE_MS) rates.delete(k);
   }
   return last !== undefined && now - last < REPEAT_MS;
+}
+
+// Один спамер — много аккаунтов (14.12.2026: «Brian Garcia» и «Gary Jackson»
+// за полчаса, текст слегка разный, а контакт один — @…). Поэтому помним:
+//  • контакты (@имя, t.me/имя) из сообщений, за которые запретили писать, —
+//    неделю: похожий текст с тем же контактом — тот же спамер, тот же запрет;
+//    непохожий («осторожно, @… мошенник») — только удаляем, контакт спамера в
+//    группе ни к чему;
+//  • кто какой текст и какой контакт писал — полсуток: тот же текст или тот же
+//    контакт с похожим текстом с другого аккаунта — рассылка, удаляем оба
+//    сообщения (без запрета: честный работодатель с двух телефонов не должен
+//    терять право писать).
+// Всё в памяти, как флуд: перезапуск Render обнулит.
+const BAD_CONTACT_MS = 7 * 24 * 60 * MIN_MS;
+const COPY_MS = 12 * 60 * MIN_MS;
+let badContacts = new Map();
+let seen = new Map();
+// Уже убранные сообщения — второй раз их не удаляем.
+let gone = new Set();
+
+function contactsOf(message, allow) {
+  const own = new Set((allow || []).map((name) => String(name).toLowerCase()));
+  const texts = [String(message.text || message.caption || '')];
+  for (const e of [...(message.entities || []), ...(message.caption_entities || [])]) if (e.url) texts.push(e.url);
+  const found = new Set();
+  for (const text of texts) {
+    for (const m of text.matchAll(/(?:@|(?:t\.me|telegram\.me|telegram\.dog)\/)([a-z][\w]{3,31})/gi)) {
+      const name = m[1].toLowerCase();
+      if (!own.has(name) && name !== 'joinchat') found.add(`@${name}`);
+    }
+  }
+  return [...found];
+}
+
+const normOf = (text) => spam.flat(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+function rememberBad(contacts, kind, text, now) {
+  const words = wordsOf(normOf(text));
+  for (const c of contacts) badContacts.set(c, { kind, words, until: now + BAD_CONTACT_MS });
+}
+
+// { kind, mute } для сообщения с контактом запрещённого спамера, иначе null.
+function badContact(contacts, text, now) {
+  const words = wordsOf(normOf(text));
+  for (const c of contacts) {
+    const entry = badContacts.get(c);
+    if (!entry || now >= entry.until) continue;
+    return alike(words, entry.words) ? { kind: entry.kind, mute: true } : { kind: 'copies', mute: false };
+  }
+  return null;
+}
+
+// Тот же текст (не короче 30 букв) или тот же контакт с похожим текстом (хотя
+// бы половина слов общие) уже был у другого автора за полсуток — вернёт его
+// сообщения { authorId, messageId }, иначе []. Контакт сам по себе не считаем:
+// ищущий отвечает работодателю «@hr_… вы ещё ищете?» — это не рассылка.
+function wordsOf(norm) {
+  return new Set(norm.split(' ').filter((w) => w.length > 1));
+}
+// Хотя бы половина слов общие (и слов не меньше четырёх).
+function alike(a, b) {
+  if (!a.size || !b.size) return false;
+  let common = 0;
+  for (const w of a) if (b.has(w)) common += 1;
+  return common / Math.min(a.size, b.size) >= 0.5 && Math.min(a.size, b.size) >= 4;
+}
+function copiesOf(authorId, text, contacts, messageId, now) {
+  const author = String(authorId);
+  const norm = normOf(text);
+  const words = wordsOf(norm);
+  const keys = [...contacts.map((c) => `c:${c}`), ...(norm.length >= 30 ? [`t:${norm}`] : [])];
+  const earlier = [];
+  for (const key of keys) {
+    const list = (seen.get(key) || []).filter((e) => now - e.at < COPY_MS);
+    for (const e of list) {
+      if (e.authorId === author || gone.has(e.messageId) || earlier.some((x) => x.messageId === e.messageId)) continue;
+      if (key.startsWith('t:') || alike(words, e.words)) earlier.push(e);
+    }
+    list.push({ authorId: author, messageId, at: now, words });
+    seen.set(key, list.slice(-10));
+  }
+  if (seen.size > 2000) {
+    for (const [k, list] of seen) if (!list.length || now - list[list.length - 1].at >= COPY_MS) seen.delete(k);
+    for (const [k, entry] of badContacts) if (now >= entry.until) badContacts.delete(k);
+  }
+  if (gone.size > 2000) gone = new Set();
+  return earlier;
 }
 
 // Свой канал — привязанный к группе: его админ может писать в обсуждении от
@@ -360,6 +476,14 @@ async function onMessage(message, deps, now = Date.now(), { edited = false } = {
     const byName = judge(author.name);
     if (byName && byName.mute) verdict = byName;
   }
+  const contacts = contactsOf(message, deps.allowUsernames);
+  // Зовёт к контакту запрещённого спамера — тот же спамер с нового аккаунта.
+  if (!verdict) verdict = badContact(contacts, text, now);
+  let earlier = [];
+  if (!edited) {
+    earlier = copiesOf(author.id, text, contacts, message.message_id, now);
+    if (!verdict && earlier.length) verdict = { kind: 'copies', mute: false };
+  }
   if (!verdict && foreignLink(message, deps.allowUsernames)) verdict = { kind: 'link', mute: false };
   if (!verdict && fromForeignChannel(message, deps.allowUsernames)) verdict = { kind: 'forward', mute: false };
   if (!verdict && !edited && flood(author.id, text, now)) verdict = { kind: 'flood', mute: false };
@@ -369,8 +493,19 @@ async function onMessage(message, deps, now = Date.now(), { edited = false } = {
   // Строка в логах Render — видно, что модератор работает, без сводки.
   console.log(`[модератор] ${LABELS[verdict.kind]}${channel ? ' (от имени канала)' : ''}: убираю сообщение ${message.message_id}`);
   await remove();
+  gone.add(message.message_id);
   await feedStats.bump(`guard.${verdict.kind}`).catch(() => {});
+  // Та же рассылка раньше с других аккаунтов — убрать и её (кроме админов).
+  for (const e of earlier) {
+    if (await isChatAdmin(chatId, e.authorId, deps, now)) continue;
+    if (deps.isAdmin(e.authorId)) continue;
+    gone.add(e.messageId);
+    if (await apiCall(deps, 'deleteMessage', { chat_id: chatId, message_id: e.messageId })) {
+      await feedStats.bump(`guard.${verdict.kind}`).catch(() => {});
+    }
+  }
   if (verdict.mute) {
+    rememberBad(contacts, verdict.kind, text, now);
     // Человеку — запрет писать (restrict). Каналу запретить писать можно только
     // так: banChatSenderChat — от имени этого канала в группу больше не пишут,
     // а сам человек остаётся участником.

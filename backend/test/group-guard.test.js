@@ -486,3 +486,90 @@ test('«Too Many Requests: retry after N» — ждёт, сколько прос
   assert.equal(await guard.onMessage(msg('Казино онлайн, слоты'), deps), true);
   assert.deepEqual(waits, [7000]);
 });
+
+// 14.12.2026: с двух аккаунтов («Brian Garcia» 18:23, «Gary Jackson» 18:56) —
+// «смелые мужчины… испачкать руки… есть к вам дельце», и один контакт для связи.
+// Владелец: «100% наркотики или мошеннические». Модератор их пропустил.
+const SHADY_1 = 'Есть тут смелые мужчины которые не бояться испачкать руки? Есть к вам дельце🫁 💵💵 пишите мне @miras22812';
+const SHADY_2 = 'Есть тут смелые мужчины которые не бояться испачкать руки? Есть к вам дельце🫁 💵 Для связи ЛС:@miras22812';
+
+test('«тёмная работа» (смелые мужчины, испачкать руки, дельце): удаляет и запрещает писать', async () => {
+  for (const text of [
+    SHADY_1,
+    SHADY_2,
+    'Есть дельце для смелых парней, хорошо платим, пиши в лс',
+    'Ищу ребят, которые не боятся испачкать руки. Без лишних вопросов, оплата сразу, @fast_money_kg',
+    'Есть дельце, 💵💵 пишите @kg_delo',
+  ]) {
+    const { calls, deps } = harness();
+    assert.equal(await guard.onMessage(msg(text), deps), true, text);
+    assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember'], text);
+  }
+});
+
+test('честные вакансии со «смелыми», «испачкать руки» и «делом» — не трогает', async () => {
+  const { calls, deps } = harness();
+  for (const text of [
+    'Смелые и сильные парни нужны на демонтаж, 2000 сом в день, 0700112233',
+    'Работа на стройке, не боитесь испачкать руки — звоните 0555123456, Аламедин',
+    'Есть дело для двух парней: переезд, 3000 сом, 0700112233',
+    'Тема есть: нужен сварщик на объект в Джале, 2500 сом в день, пишите в лс',
+  ]) {
+    assert.equal(await guard.onMessage(msg(text), deps), false, text);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('контакт запрещённого спамера: похожий текст с нового аккаунта — запрет, предупреждение — только удаляет', async () => {
+  const { calls, deps } = harness();
+  const now = Date.UTC(2026, 11, 14, 12, 23);
+  assert.equal(await guard.onMessage(msg(SHADY_1), deps, now), true);
+  calls.length = 0;
+  const variant = 'Есть тут мужчины которые не боятся работы? Есть к вам предложение 💵 пишите мне @miras22812';
+  assert.equal(await guard.onMessage(msg(variant), deps, now + 30 * MIN), true, variant);
+  assert.deepEqual(methods(calls), ['deleteMessage', 'restrictChatMember']);
+  calls.length = 0;
+  const warning = 'Осторожно, @miras22812 мошенник, не ведитесь';
+  assert.equal(await guard.onMessage(msg(warning), deps, now + 40 * MIN), true, warning);
+  assert.deepEqual(methods(calls), ['deleteMessage']);
+  calls.length = 0;
+  // Через неделю контакт забыт.
+  assert.equal(await guard.onMessage(msg(variant.replace('💵', '')), deps, now + 8 * 24 * 60 * MIN), false);
+  assert.deepEqual(calls, []);
+});
+
+test('одна рассылка с разных аккаунтов (тот же контакт и похожий текст или тот же текст) — удаляет обе, без запрета', async () => {
+  {
+    const { calls, deps } = harness();
+    const now = Date.UTC(2026, 11, 14, 12, 0);
+    const first = msg('Срочно нужны парни на ночную работу, 5000 в день, пишите @fastjob_kg');
+    assert.equal(await guard.onMessage(first, deps, now), false);
+    const second = msg('Нужны парни на ночную работу срочно, 5000 сом в день, писать @fastjob_kg');
+    assert.equal(await guard.onMessage(second, deps, now + 20 * MIN), true);
+    assert.deepEqual(
+      calls.map((c) => [c.method, c.message_id]),
+      [
+        ['deleteMessage', second.message_id],
+        ['deleteMessage', first.message_id],
+      ]
+    );
+  }
+  {
+    const { calls, deps } = harness();
+    const now = Date.UTC(2026, 11, 14, 12, 0);
+    const text = 'Работа на дому, от 3000 сом в день, без опыта, звоните 0700998877';
+    const first = msg(text);
+    assert.equal(await guard.onMessage(first, deps, now), false);
+    assert.equal(await guard.onMessage(msg(text), deps, now + MIN), true);
+    assert.deepEqual(methods(calls), ['deleteMessage', 'deleteMessage']);
+  }
+});
+
+test('ищущий отвечает работодателю его же контактом — это не рассылка', async () => {
+  const { calls, deps } = harness();
+  const now = Date.UTC(2026, 11, 14, 12, 0);
+  assert.equal(await guard.onMessage(msg('Требуется кассир в магазин, 30 000 сом, пишите @hr_bishkek'), deps, now), false);
+  assert.equal(await guard.onMessage(msg('@hr_bishkek здравствуйте, вакансия ещё актуальна? мне 20 лет'), deps, now + 5 * MIN), false);
+  assert.equal(await guard.onMessage(msg('@hr_bishkek добрый день, я тоже хочу'), deps, now + 9 * MIN), false);
+  assert.deepEqual(calls, []);
+});
