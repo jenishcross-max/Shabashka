@@ -3,6 +3,7 @@ import { uploadAdPhoto } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { shrinkPhoto } from '../shrinkPhoto';
 import { MAX_PHOTOS } from '../ads';
+import Icon from './Icon';
 
 // Фото объявления: выбрать, ужать в браузере, загрузить прямо в хранилище.
 // value — список { path, url }; первое фото — обложка в ленте, поэтому порядок
@@ -63,7 +64,7 @@ export default function PhotoPicker({ value, onChange, onBusyChange }) {
                 onClick={() => onChange(value.filter((_, j) => j !== i))}
                 aria-label="Убрать фото"
               >
-                ✕
+                <Icon name="close" size={16} />
               </button>
               <button
                 type="button"

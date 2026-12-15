@@ -9,6 +9,8 @@ import { offerWord, viewWord } from '../plural';
 import { TASK_STATUS_LABELS, statusClass, som, trustLine } from '../exchange';
 import { offerWaLink, rememberGuestOffer, sentAsGuest } from '../guestOffer';
 import FormatIcon from '../components/FormatIcon';
+import Icon from '../components/Icon';
+import ProfessionArt from '../components/ProfessionArt';
 import SafetyNote from '../components/SafetyNote';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { copyLink } from '../share';
@@ -505,24 +507,27 @@ export default function TaskDetail() {
       </Link>
       <div className="order-detail">
         <div className="badges-row">
-          <span className="badge">{task.category}</span>
-          <span className={`badge ${statusClass(task.status)}`}>{TASK_STATUS_LABELS[task.status]}</span>
-          <span className="badge badge-format">
-            <FormatIcon name={task.work_format === 'online' ? 'online' : 'offline'} size={14} />
-            {task.work_format === 'online' ? 'Онлайн' : 'Офлайн'}
-          </span>
+          <ProfessionArt category={task.category} />
+          <div className="badges-list">
+            <span className="badge">{task.category}</span>
+            <span className={`badge ${statusClass(task.status)}`}>{TASK_STATUS_LABELS[task.status]}</span>
+            <span className="badge badge-format">
+              <FormatIcon name={task.work_format === 'online' ? 'online' : 'offline'} size={14} />
+              {task.work_format === 'online' ? 'Онлайн' : 'Офлайн'}
+            </span>
+          </div>
         </div>
         <h1>{task.title}</h1>
         <p className="meta">
           <span>
-            📍 {task.city}
+            <Icon name="pin" /> {task.city}
             {task.address ? `, ${task.address}` : ''}
           </span>
-          {task.when_text && <span>⏰ Когда: {task.when_text}</span>}
-          <span>🗓 Опубликована {relativeDate(task.created_at)}</span>
-          <span>👤 Заказчик: {task.owner_name}</span>
+          {task.when_text && <span><Icon name="clock" /> Когда: {task.when_text}</span>}
+          <span><Icon name="calendar" /> Опубликована {relativeDate(task.created_at)}</span>
+          <span><Icon name="user" /> Заказчик: {task.owner_name}</span>
           <span>
-            👁 {task.views} {viewWord(task.views)}
+            <Icon name="eye" /> {task.views} {viewWord(task.views)}
           </span>
         </p>
 
@@ -555,12 +560,12 @@ export default function TaskDetail() {
 
         <div className="secondary-actions">
           <button type="button" onClick={handleShare}>
-            🔗 {shareMsg || 'Поделиться'}
+            <Icon name="link" /> {shareMsg || 'Поделиться'}
           </button>
           {isOwner ? (
             task.status === 'open' ? (
               <Link to={`/tasks/${task.id}/edit`} className="admin-btn-ghost secondary-link">
-                ✏️ Изменить задачу
+                <Icon name="edit" /> Изменить задачу
               </Link>
             ) : (
               <Link to="/my-tasks" className="admin-btn-ghost secondary-link">
@@ -569,7 +574,7 @@ export default function TaskDetail() {
             )
           ) : (
             <button type="button" className="muted" onClick={handleReport}>
-              ⚑ {reportMsg || 'Пожаловаться'}
+              <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
             </button>
           )}
         </div>

@@ -1,5 +1,6 @@
 import Sheet from './Sheet';
 import { SkeletonFilterList } from './Skeleton';
+import Icon from './Icon';
 
 // Фильтры списков «Подработка» и «Вакансии». На компьютере — колонкой слева от
 // списка. На телефоне эта колонка стояла над списком: формат, двадцать шесть
@@ -9,17 +10,8 @@ import { SkeletonFilterList } from './Skeleton';
 
 export function FiltersButton({ active, onClick }) {
   return (
-    <button type="button" className={`filters-button${active ? ' has-active' : ''}`} onClick={onClick}>
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-        <path
-          d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4.5v5M8 14.5v5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-      </svg>
-      Фильтры
+    <button type="button" className={`filters-button${active ? ' has-active' : ''}`} onClick={onClick} aria-label={active > 0 ? `Фильтры, выбрано: ${active}` : 'Фильтры'}>
+      <Icon name="filters" size={22} />
       {active > 0 && <span className="filters-button-count">{active}</span>}
     </button>
   );

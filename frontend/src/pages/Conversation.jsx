@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useUnread } from '../context/UnreadContext';
+import { SocialGlyph } from '../components/SocialLinks';
 import { SkeletonBox, SkeletonMessageBubble } from '../components/Skeleton';
 
 function messageTime(iso) {
@@ -115,7 +116,7 @@ export default function Conversation() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            💬 WhatsApp
+            <SocialGlyph id="whatsapp" size={16} /> WhatsApp
           </a>
         )}
       </div>

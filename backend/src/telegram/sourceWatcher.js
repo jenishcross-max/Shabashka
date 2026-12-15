@@ -33,6 +33,7 @@ const rejected = require('./rejected');
 const groupInbox = require('./groupInbox');
 const adGroups = require('./adGroups');
 const { isSeeker } = require('./groupSeekers');
+const { isHiring } = require('./hiring');
 const spam = require('../spam');
 const { ADMIN_IDS } = require('./notify');
 
@@ -41,10 +42,21 @@ const API_HASH = process.env.TELEGRAM_API_HASH || '';
 const SESSION_STRING = process.env.TELEGRAM_SESSION_STRING || '';
 
 // Один или несколько каналов через запятую: @username или числовой id.
-const SOURCES = String(process.env.SOURCE_CHANNEL || '')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
+const list = (value) =>
+  String(value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+const SOURCES = list(process.env.SOURCE_CHANNEL);
+
+// Дополнительные группы — только на чтение. Отдельным списком по двум причинам:
+// в группы из SOURCE_CHANNEL уходит и платная реклама (см. TARGETS в
+// adGroups.js), а в чужие большие группы ей нельзя; и к модели отсюда идёт не
+// всё, а только посты, где ищут работника (см. hiring.js). Группа из обоих
+// списков остаётся основной. Пусто — выключено.
+const nameOf = (source) => source.replace(/^@/, '').toLowerCase();
+const EXTRA = list(process.env.SOURCE_EXTRA).filter((s) => !SOURCES.some((main) => nameOf(main) === nameOf(s)));
+const sources = () => [...SOURCES, ...EXTRA];
 
 // Что публикуем из источников. По умолчанию всё, кроме явного мусора
 // (listing_type = other), и это важнее, чем кажется: фильтр стоит ПОСЛЕ модели,
@@ -72,7 +84,7 @@ const POLL_MS = Number(process.env.SOURCE_POLL_SECONDS || 60) * 1000;
 const BATCH = 30;
 
 function isConfigured() {
-  return Boolean(API_ID && API_HASH && SESSION_STRING && SOURCES.length && REPORT_CHAT_ID);
+  return Boolean(API_ID && API_HASH && SESSION_STRING && sources().length && REPORT_CHAT_ID);
 }
 
 // Короткие сообщения ("+", "salam") и так отсеет модель через is_listing, но
@@ -236,7 +248,8 @@ async function authorOf(message) {
   }
 }
 
-async function handleMessage(message) {
+// extra — пост из дополнительной группы (см. EXTRA).
+async function handleMessage(message, { extra = false } = {}) {
   const text = String(message.message || '').trim();
   console.log(
     `[источник] сообщение ${message.id}: ${text.length} симв.${message.photo ? ' + фото' : ''} — "${text.slice(0, 60)}"`
@@ -268,6 +281,11 @@ async function handleMessage(message) {
   // см. handleParsed в bot.js), так что разбирать его незачем.
   if (!extract.hasPhone(text)) {
     console.log('[источник] нет телефона — публиковать было бы нечего, пропускаю без разбора');
+    return;
+  }
+
+  if (extra && !isHiring(text)) {
+    console.log('[источник] дополнительная группа, а работника не ищут — не разбираю');
     return;
   }
 
@@ -317,6 +335,8 @@ async function handleMessage(message) {
 
   // Тот же пост уже выходил на неделе — публикуем по прежнему разбору, без модели.
   if (await reuseEarlier(text, message)) return;
+
+  if (extra) feedStats.bump('grp.extra');
 
   // В базу — чтобы пост пережил перезапуск, пока ждёт (см. groupInbox.js). Не
   // записалось — разбираем и так.
@@ -522,7 +542,7 @@ async function pollSource(client, source) {
   console.log(`[источник] ${source}: новых сообщений ${messages.length}`);
   for (const message of messages) {
     lastSeen.set(source, Math.max(lastSeen.get(source) || 0, message.id));
-    await handleMessage(message);
+    await handleMessage(message, { extra: EXTRA.includes(source) });
   }
   await feedStats
     .setSetting(cursorKey(source), lastSeen.get(source))
@@ -550,7 +570,7 @@ async function start() {
   });
   await client.connect();
 
-  for (const source of SOURCES) {
+  for (const source of sources()) {
     await startPoint(client, source).catch((err) =>
       console.error(`[источник] не смог открыть "${source}": ${err.message}`)
     );
@@ -566,7 +586,7 @@ async function start() {
   // Опрос по кругу, а не setInterval: пока идёт разбор, следующий заход не
   // стартует и запросы не накладываются друг на друга.
   const loop = async () => {
-    for (const source of SOURCES) {
+    for (const source of sources()) {
       try {
         await pollSource(client, source);
       } catch (err) {
@@ -578,8 +598,8 @@ async function start() {
   setTimeout(loop, POLL_MS);
 
   console.log(
-    `Автоимпорт из канала включён: ${SOURCES.join(', ')} → ${FORCE_ALL ? 'все объявления' : `только ${FORCE_TYPES.join(', ')}`}, опрос раз в ${POLL_MS / 1000} с, объявления не старше ${MAX_AGE_MS / 3600000} ч`
+    `Автоимпорт из канала включён: ${SOURCES.join(', ')}${EXTRA.length ? ` + дополнительно ${EXTRA.join(', ')}` : ''} → ${FORCE_ALL ? 'все объявления' : `только ${FORCE_TYPES.join(', ')}`}, опрос раз в ${POLL_MS / 1000} с, объявления не старше ${MAX_AGE_MS / 3600000} ч`
   );
 }
 
-module.exports = { start, isConfigured, handleMessage, pollSource, restore, repeated };
+module.exports = { start, isConfigured, sources, handleMessage, pollSource, restore, repeated };

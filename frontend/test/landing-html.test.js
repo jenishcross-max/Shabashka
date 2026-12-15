@@ -90,11 +90,15 @@ test('страницы по городам и стране', () => {
   }
 });
 
-test('«без опыта» и «онлайн» — фильтры API, а «смотреть все» — не на общий список', () => {
+test('«без опыта» ведёт на тот же фильтр в списке, «онлайн» — не на общий список', () => {
   assert.deepEqual(landingBySlug('bez-opyta').params, { experience: 'no_experience', city: 'Бишкек' });
   assert.deepEqual(landingBySlug('onlayn').params, { workFormat: 'online' });
-  // Список вакансий на сайте этих фильтров не знает — ссылка показала бы всё подряд.
-  assert.equal(listPath(landingBySlug('bez-opyta')), null);
+  // Фильтр «без опыта» в списке появился 15 декабря 2026. «Онлайн» у вакансий список не
+  // знает — ссылка показала бы всё подряд.
+  assert.equal(
+    listPath(landingBySlug('bez-opyta')),
+    '/vacancies?experience=no_experience&city=%D0%91%D0%B8%D1%88%D0%BA%D0%B5%D0%BA'
+  );
   assert.equal(listPath(landingBySlug('onlayn')), null);
   assert.equal(listPath(landingBySlug('karakol')), '/vacancies?city=%D0%9A%D0%B0%D1%80%D0%B0%D0%BA%D0%BE%D0%BB');
   assert.equal(listPath(landingBySlug('podrabotka')), '/orders?city=%D0%91%D0%B8%D1%88%D0%BA%D0%B5%D0%BA');

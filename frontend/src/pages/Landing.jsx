@@ -4,6 +4,8 @@ import { api } from '../api';
 import VacancyCard from '../components/VacancyCard';
 import OrderCard from '../components/OrderCard';
 import LandingLinks from '../components/LandingLinks';
+import ProfessionArt from '../components/ProfessionArt';
+import { SocialGlyph } from '../components/SocialLinks';
 import { SkeletonOrderCard } from '../components/Skeleton';
 import { useMeta } from '../useMeta';
 import { landingBySlug, listPath } from '../landings';
@@ -92,7 +94,10 @@ export default function Landing() {
   return (
     <div className="landing" lang={landing.lang}>
       <header className="landing-head">
-        <h1>{landing.h1}</h1>
+        <div className="landing-title">
+          {landing.params.category && <ProfessionArt category={landing.params.category} />}
+          <h1>{landing.h1}</h1>
+        </div>
         <p className="landing-intro">{landing.intro}</p>
         {total !== null && (
           <p className="landing-count">
@@ -104,11 +109,12 @@ export default function Landing() {
             Бот присылает только вакансии — у заказов кнопки нет. */}
         {landing.kind === 'vacancies' && (
           <a className="landing-subscribe" href={api.subscribeUrl(landing.slug)} target="_blank" rel="noopener noreferrer">
+            <SocialGlyph id="telegram" />
             {ky
-              ? `🔔 Жаңы вакансиялар — Telegram'да`
+              ? `Жаңы вакансиялар — Telegram'да`
               : landing.group === 'profession'
-                ? `🔔 Новые вакансии «${landing.short}» в Telegram`
-                : '🔔 Новые вакансии в Telegram'}
+                ? `Новые вакансии «${landing.short}» в Telegram`
+                : 'Новые вакансии в Telegram'}
           </a>
         )}
       </header>

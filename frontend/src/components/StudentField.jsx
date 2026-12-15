@@ -4,8 +4,14 @@
 // фильтр, на карточке значок, а в Instagram объявление выходит синим
 // выпуском «Вакансии для студентов».
 
+import Icon from './Icon';
+
 export function StudentBadge() {
-  return <span className="badge badge-students">🎓 Студентам</span>;
+  return (
+    <span className="badge badge-students">
+      <Icon name="cap" size={14} /> Студентам
+    </span>
+  );
 }
 
 // Фильтр над списком: отдельной плашкой, а не строкой среди категорий, —
@@ -14,9 +20,7 @@ export function StudentFilter({ checked, count, onChange }) {
   return (
     <label className={`student-filter${checked ? ' active' : ''}`}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span className="student-filter-icon" aria-hidden="true">
-        🎓
-      </span>
+      <Icon name="cap" size={24} />
       <span className="student-filter-text">
         <strong>Для студентов</strong>
         <small>можно совмещать с учёбой</small>
@@ -32,7 +36,7 @@ export function StudentCheckbox({ checked, onChange, kind = 'vacancy' }) {
     <div className="field">
       <label className="filter-checkbox student-check">
         <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-        🎓 Подходит студентам — можно совмещать с учёбой
+        Подходит студентам — можно совмещать с учёбой
       </label>
       <p className="format-hint">
         {kind === 'order' ? 'Заказ' : 'Вакансия'} попадёт в раздел «Для студентов» на сайте и выйдет в

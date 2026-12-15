@@ -57,6 +57,9 @@ services:
       # Группы через запятую (@username или числовой id).
       - key: SOURCE_CHANNEL
         sync: false
+      # Дополнительные группы только на чтение, через запятую. Пусто — выключено.
+      - key: SOURCE_EXTRA
+        sync: false
       # Какие типы публикуем: vacancy,order,board или all. По умолчанию all.
       - key: SOURCE_LISTING_TYPE
         sync: false

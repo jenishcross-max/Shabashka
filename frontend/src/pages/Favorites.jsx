@@ -48,7 +48,7 @@ export default function Favorites() {
       )}
       {!loading && isEmpty && (
         <p className="status-msg">
-          Пока ничего не сохранено. Нажмите ☆ на карточке, чтобы добавить сюда.{' '}
+          Пока ничего не сохранено. Нажмите звёздочку на карточке, чтобы добавить сюда.{' '}
           <Link to="/orders">Смотреть заказы</Link> · <Link to="/vacancies">Смотреть вакансии</Link> ·{' '}
           <Link to="/ads">Смотреть объявления</Link>
         </p>

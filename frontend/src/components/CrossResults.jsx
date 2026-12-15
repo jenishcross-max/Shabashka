@@ -71,7 +71,7 @@ export default function CrossResults({ kind, q = '', city = '', students = false
   if (city) params.set('city', city);
   if (students) params.set('students', '1');
   const title = [
-    students ? `🎓 ${other.name} для студентов` : other.name,
+    students ? `${other.name} для студентов` : other.name,
     query && `по запросу «${query}»`,
   ]
     .filter(Boolean)

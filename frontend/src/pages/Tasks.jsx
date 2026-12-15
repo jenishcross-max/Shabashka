@@ -8,6 +8,7 @@ import { useMeta } from '../useMeta';
 import { pageList } from '../pagination';
 import { taskWord } from '../plural';
 import TaskCard from '../components/TaskCard';
+import { SocialGlyph } from '../components/SocialLinks';
 import WorkSwitcher from '../components/WorkSwitcher';
 import CityAutocomplete from '../components/CityAutocomplete';
 import { SkeletonBox, SkeletonOrderCard } from '../components/Skeleton';
@@ -118,7 +119,7 @@ export default function Tasks() {
           {/* Исполнителю — повод вернуться: бот пришлёт новую задачу сразу
               (см. backend/src/telegram/subscriptions.js, подписка birzha). */}
           <a className="landing-subscribe" href={api.subscribeUrl('birzha')} target="_blank" rel="noopener noreferrer">
-            🔔 Задачи в Telegram
+            <SocialGlyph id="telegram" /> Задачи в Telegram
           </a>
           <Link to="/tasks/new" className="cta">
             + Разместить задачу
@@ -184,7 +185,7 @@ export default function Tasks() {
               + Разместить задачу
             </Link>
             <a className="landing-subscribe" href={api.subscribeUrl('birzha')} target="_blank" rel="noopener noreferrer">
-              🔔 Я исполнитель — присылать задачи в Telegram
+              <SocialGlyph id="telegram" /> Я исполнитель — присылать задачи в Telegram
             </a>
           </div>
         </section>

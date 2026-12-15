@@ -7,7 +7,10 @@ import { employmentLabel } from '../employmentTypes';
 import { experienceLabel } from '../experienceLevels';
 import VacancyCard, { formatSalary } from '../components/VacancyCard';
 import FavoriteButton from '../components/FavoriteButton';
-import FormatIcon from '../components/FormatIcon';
+import Icon from '../components/Icon';
+import ProfessionArt from '../components/ProfessionArt';
+import { TopBadge } from '../components/ListingCard';
+import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
 import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
@@ -206,34 +209,35 @@ export default function VacancyDetail() {
       </Link>
       <div className="order-detail">
         <div className="badges-row">
-          <span className="badge">{vacancy.category}</span>
-          <span className={`badge status-${vacancy.status}`}>
-            {vacancy.status === 'open' ? 'Открыта' : 'Закрыта'}
-          </span>
-          {!!vacancy.for_students && <StudentBadge />}
-          {!!vacancy.pinned && <span className="badge pinned">🔥 Топ</span>}
-          {!!vacancy.is_example && <span className="badge badge-example">Пример</span>}
+          <ProfessionArt category={vacancy.category} />
+          <div className="badges-list">
+            <span className="badge">{vacancy.category}</span>
+            {vacancy.status !== 'open' && <span className="badge status-closed">Закрыта</span>}
+            {!!vacancy.for_students && <StudentBadge />}
+            {!!vacancy.pinned && <TopBadge />}
+            {!!vacancy.is_example && <span className="badge badge-example">Пример</span>}
+          </div>
           <FavoriteButton type="vacancy" id={vacancy.id} className="order-detail-fav" />
         </div>
         <h1>{vacancy.title}</h1>
         <p className="meta">
-          <span>💼 {employmentLabel(vacancy.employment_type)}</span>
-          <span><FormatIcon name={vacancy.work_format === 'online' ? 'online' : 'offline'} size={15} /> {vacancy.work_format === 'online' ? 'Онлайн' : 'Офлайн'}</span>
-          <span>🎯 Опыт: {experienceLabel(vacancy.experience)}</span>
+          <span><Icon name="briefcase" /> {employmentLabel(vacancy.employment_type)}</span>
+          {vacancy.work_format === 'online' && <span><Icon name="globe" /> Онлайн</span>}
+          <span><Icon name="chart" /> Опыт: {experienceLabel(vacancy.experience)}</span>
           <span>
-            📍 {vacancy.city}
+            <Icon name="pin" /> {vacancy.city}
             {vacancy.address ? `, ${vacancy.address}` : ''}
           </span>
-          {vacancy.schedule && <span>🗓 {vacancy.schedule}</span>}
+          {vacancy.schedule && <span><Icon name="clock" /> {vacancy.schedule}</span>}
           {/* У вакансии из чата «работодателем» было имя админа, от чьего имени её
               публикует бот. Честнее — откуда она и что с ней сделали. */}
           {vacancy.is_imported ? (
-            <span>🛡 Из чата · прошла фильтр Шабашки</span>
+            <span><Icon name="shield" /> Из чата, прошла фильтр Шабашки</span>
           ) : (
-            <span>👤 Работодатель: {vacancy.owner_name}</span>
+            <span><Icon name="user" /> Работодатель: {vacancy.owner_name}</span>
           )}
           <span>
-            👁 {views} {viewWord(views)}
+            <Icon name="eye" /> {views} {viewWord(views)}
           </span>
         </p>
 
@@ -274,7 +278,7 @@ export default function VacancyDetail() {
             // 12 ноября 2026, см. docs/research).
             <div className="contact-bar">
               <a className="contact-call" href={telLink(vacancy.whatsapp_phone)} onClick={() => trackContact('vacancy', vacancy.id, 'tel')}>
-                📞 Позвонить
+                <Icon name="phone" size={20} /> Позвонить
               </a>
               <a
                 className="whatsapp-btn"
@@ -283,7 +287,7 @@ export default function VacancyDetail() {
                 rel="noopener noreferrer"
                 onClick={() => trackContact('vacancy', vacancy.id, 'wa')}
               >
-                💬 WhatsApp
+                <SocialGlyph id="whatsapp" size={20} /> WhatsApp
               </a>
             </div>
           )
@@ -339,16 +343,16 @@ export default function VacancyDetail() {
             нет ни кнопки правки, ни жалобы. */}
         <div className={`secondary-actions${!isOwner && vacancy.is_example ? ' single' : ''}`}>
           <button type="button" onClick={handleShare}>
-            🔗 {shareMsg || 'Поделиться'}
+            <Icon name="link" /> {shareMsg || 'Поделиться'}
           </button>
           {isOwner ? (
             <Link to={`/vacancies/${vacancy.id}/edit`} className="admin-btn-ghost secondary-link">
-              ✏️ Изменить вакансию
+              <Icon name="edit" /> Изменить вакансию
             </Link>
           ) : (
             !vacancy.is_example && (
               <button type="button" className="muted" onClick={handleReport}>
-                ⚑ {reportMsg || 'Пожаловаться'}
+                <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
               </button>
             )
           )}

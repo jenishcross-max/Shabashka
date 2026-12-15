@@ -17,11 +17,11 @@ export function profileItems(user, newOffers = 0) {
     return [
       { to: '/login', label: 'Войти' },
       { to: '/register', label: 'Регистрация' },
-      { to: '/favorites', label: '★ Избранное' },
+      { to: '/favorites', label: 'Избранное' },
     ];
   }
   return [
-    { to: '/favorites', label: '★ Избранное' },
+    { to: '/favorites', label: 'Избранное' },
     { to: '/my-orders', label: 'Мои публикации', badge: newOffers },
     ...(user.role === 'admin' ? [{ to: '/admin', label: 'Админ-панель' }] : []),
   ];

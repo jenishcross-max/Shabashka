@@ -353,13 +353,13 @@ export const landingForCategory = (category) =>
 
 // Какие фильтры понимает страница списка (Vacancies.jsx, AllOrders.jsx).
 const LIST_FILTERS = {
-  vacancies: ['category', 'city', 'q', 'employmentType', 'students'],
+  vacancies: ['category', 'city', 'q', 'employmentType', 'experience', 'students'],
   orders: ['category', 'city', 'q', 'students', 'workFormat', 'fresh'],
 };
 
 // Ссылка «Смотреть все» — тот же фильтр на странице списка. У «сегодня» своего
 // фильтра на странице заказов нет: там и так свежие сверху. Фильтра, которого
-// список не знает («без опыта», «онлайн» у вакансий), — null: ссылка показала бы
+// список не знает («онлайн» у вакансий), — null: ссылка показала бы
 // всё подряд, такая страница листает сама.
 export function listPath(landing, kind = landing.kind) {
   const query = new URLSearchParams();

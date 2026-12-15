@@ -24,10 +24,9 @@ const INSTAGRAM_TTL = 24 * 60 * 60 * 1000;
 router.get(
   '/',
   asyncHandler(async (_req, res) => {
-    // Ни счётчиков по категориям, ни общей статистики: главная больше их не
-    // показывает, а это были два полных прохода по orders и users на каждое
-    // истечение кэша.
-    const [cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts] = await Promise.all([
+    // Общей статистики здесь нет: главная её не показывает, а это был полный
+    // проход по users на каждое истечение кэша.
+    const [cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts] = await Promise.all([
       cached('home:city-counts', REFERENCE_TTL, async () => {
         const { rows } = await db.query(
           "SELECT city, COUNT(*)::int AS count FROM orders WHERE status = 'open' GROUP BY city ORDER BY count DESC LIMIT 8"
@@ -95,9 +94,17 @@ router.get(
         );
         return rows[0];
       }),
+
+      // Число вакансий у профессий на главной (frontend/src/professions.js).
+      cached('home:category-counts', REFERENCE_TTL, async () => {
+        const { rows } = await db.query(
+          "SELECT category, COUNT(*)::int AS count FROM vacancies WHERE status = 'open' GROUP BY category"
+        );
+        return Object.fromEntries(rows.map((r) => [r.category, r.count]));
+      }),
     ]);
 
-    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts });
+    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts });
   })
 );
 

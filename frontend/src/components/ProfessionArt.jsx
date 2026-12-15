@@ -1,0 +1,24 @@
+import { AD_ART, artFor } from '../professions';
+
+// Файлы легче 4 КБ, и Vite кладёт их прямо в код: карточки в списке не ждут
+// восемь отдельных запросов на мобильной сети.
+const FILES = import.meta.glob('../art/*.svg', { eager: true, query: '?url', import: 'default' });
+
+// Обложка объявления без фото — рисунок рубрики, обрезанный по месту (см. .ad-card-cover).
+export function AdArt({ category }) {
+  return <img src={FILES[`../art/${AD_ART[category] || AD_ART.other}.svg`]} alt="" />;
+}
+
+// Рисунок профессии. alt пустой: рядом всегда есть название, а «картинка: Общепит» перед
+// каждой карточкой только мешала бы слушать список.
+export default function ProfessionArt({ category, className = '' }) {
+  return (
+    <img
+      className={`profession-art${className ? ` ${className}` : ''}`}
+      src={FILES[`../art/${artFor(category)}.svg`]}
+      alt=""
+      width="72"
+      height="72"
+    />
+  );
+}

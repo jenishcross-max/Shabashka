@@ -20,6 +20,7 @@ const { displayPhone } = require('../phone');
 const { groupLink, parseStart: splitStart } = require('./groupLink');
 const feedStats = require('./feedStats');
 const { isRide } = require('./groupSeekers');
+const { isSeekerListing } = require('../seekers');
 
 const PROFESSIONS = landings.filter((l) => l.category);
 // Задачи биржи — не профессия, а отдельная подписка для исполнителей: заказчик
@@ -251,7 +252,7 @@ async function onMessage(message, deps, { admin = false } = {}) {
 async function sample(chatId, profession, deps) {
   if (profession === TASKS) return;
   if (profession === ORDERS) {
-    const orders = (await freshOrders({ limit: SAMPLE * 3 })).filter((o) => !isRide({ parsed: o })).slice(0, SAMPLE);
+    const orders = (await freshOrders({ limit: SAMPLE * 3 })).filter(isJob).slice(0, SAMPLE);
     if (!orders.length) return;
     await deps.send(
       chatId,
@@ -449,6 +450,10 @@ function ordersText(orders, deps) {
   ].join('\n\n');
 }
 
+// Попутка и «Ищу работу» (человек подал на сайте «заказ» на самого себя) — не
+// заказы: тем, кто сам ищет шабашку, такое слать незачем.
+const isJob = (o) => !isRide({ parsed: o }) && !isSeekerListing(o);
+
 const freshOrdersSql = `SELECT id, title, description, category, city, budget, whatsapp_phone FROM orders
   WHERE status = 'open' AND NOT is_example`;
 
@@ -458,8 +463,8 @@ async function freshOrders({ limit }) {
 }
 
 // Один проход рассылки заказов: как digest, только раз в 15 минут и одно и то
-// же сообщение всем подписанным. Попутки и «посылка алам» — не работа (см.
-// isRide в groupSeekers.js). null — не время (ночь); иначе { sent, removed }.
+// же сообщение всем подписанным. Попутки и соискатели — не работа (см. isJob).
+// null — не время (ночь); иначе { sent, removed }.
 async function ordersDigest({ now = new Date(), pause = (ms) => new Promise((r) => setTimeout(r, ms)), ...deps }) {
   const hour = bishkekHour(now);
   if (hour < HOUR_FROM || hour > HOUR_TO) return null;
@@ -478,7 +483,7 @@ async function ordersDigest({ now = new Date(), pause = (ms) => new Promise((r) 
   let orders = [];
   if (subscribers.length && maxId > cursor) {
     const { rows } = await db.query(`${freshOrdersSql} AND id > $1 AND id <= $2 ORDER BY id DESC`, [cursor, maxId]);
-    orders = rows.filter((o) => !isRide({ parsed: o }));
+    orders = rows.filter(isJob);
   }
 
   let sent = 0;

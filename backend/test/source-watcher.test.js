@@ -12,6 +12,11 @@ test.mock.method(console, 'log', () => {});
 
 const { install, statsStub, at, chat, wait, adGroupsStub } = require('./helpers/stub');
 
+// Дополнительные группы (см. EXTRA в sourceWatcher.js): @Glavnaya записана и там,
+// и там — она остаётся основной.
+process.env.SOURCE_CHANNEL = '@glavnaya';
+process.env.SOURCE_EXTRA = '@dop_jumush, Glavnaya';
+
 const tg = chat();
 const stats = statsStub();
 const parsed = [];
@@ -386,4 +391,40 @@ test('пост уже выходил на неделе — публикуем п
   assert.deepEqual(ingested.at(-1), old);
   assert.equal(ingestOpts.at(-1).rawText, 'Требуется повар в кафе, Джал. 0700 232 323');
   assert.equal(stats.counters['grp.reused'], 1);
+});
+
+// Из больших чужих групп к модели идёт только «ищем работника»: две трети постов
+// там — такси, услуги и квартиры, и они съели бы суточную норму (см. hiring.js).
+test('дополнительная группа: вакансия идёт к модели, услуги — нет; в основной разбирается всё', async () => {
+  let id = 500;
+  const history = [{ id, message: 'ок', date: Math.floor(Date.now() / 1000) }];
+  const client = {
+    getMessages: async (source, { limit, minId }) =>
+      minId === undefined ? [history.at(-1)] : history.filter((m) => m.id > minId).slice(0, limit),
+  };
+  const say = (message) => history.push({ id: (id += 1), message, date: Math.floor(Date.now() / 1000) });
+  answer = () => [];
+  await watcher.pollSource(client, '@dop_jumush');
+  const before = parsed.length;
+  const service = 'Портер такси, мусор алып кетебиз, үй көчүрөбүз 0700 313 131';
+  const job = 'Кафеге посуда жуучу кыз керек, күнүнө 1500 сом 0700 323 232';
+  say(service);
+  say(job);
+  await watcher.pollSource(client, '@dop_jumush');
+  await tick();
+  assert.deepEqual(parsed.slice(before), [job]);
+  assert.equal(stats.counters['grp.extra'], 1);
+
+  // Основная группа: то же объявление об услуге разбирается, как раньше.
+  settings.set('src:last:@glavnaya', String(id));
+  await watcher.pollSource(client, '@glavnaya');
+  say(service);
+  await watcher.pollSource(client, '@glavnaya');
+  await tick();
+  assert.deepEqual(parsed.slice(before), [job, service]);
+  assert.equal(stats.counters['grp.extra'], 1);
+});
+
+test('группа из обоих списков читается один раз — как основная', () => {
+  assert.deepEqual(watcher.sources(), ['@glavnaya', '@dop_jumush']);
 });

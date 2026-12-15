@@ -5,7 +5,10 @@ import { relativeDate } from '../formatDate';
 import { useAuth } from '../context/AuthContext';
 import FavoriteButton from '../components/FavoriteButton';
 import OrderCard from '../components/OrderCard';
-import FormatIcon from '../components/FormatIcon';
+import Icon from '../components/Icon';
+import ProfessionArt from '../components/ProfessionArt';
+import { TopBadge } from '../components/ListingCard';
+import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { useMeta } from '../useMeta';
@@ -126,27 +129,28 @@ export default function OrderDetail() {
       </Link>
       <div className="order-detail">
         <div className="badges-row">
-          <span className="badge">{order.category}</span>
-          <span className={`badge status-${order.status}`}>
-            {order.status === 'open' ? 'Открыт' : 'Закрыт'}
-          </span>
-          {!!order.for_students && <StudentBadge />}
-          {!!order.pinned && <span className="badge pinned">🔥 Топ</span>}
-          {!!order.is_example && <span className="badge badge-example">Пример</span>}
+          <ProfessionArt category={order.category} />
+          <div className="badges-list">
+            <span className="badge">{order.category}</span>
+            {order.status !== 'open' && <span className="badge status-closed">Закрыт</span>}
+            {!!order.for_students && <StudentBadge />}
+            {!!order.pinned && <TopBadge />}
+            {!!order.is_example && <span className="badge badge-example">Пример</span>}
+          </div>
           <FavoriteButton type="order" id={order.id} className="order-detail-fav" />
         </div>
         <h1>{order.title}</h1>
         <p className="meta">
-          <span>📍 {order.city}{order.address ? `, ${order.address}` : ''}</span>
-          <span><FormatIcon name={order.work_format === 'online' ? 'online' : 'offline'} size={15} /> {order.work_format === 'online' ? 'Онлайн' : 'Офлайн'}</span>
-          <span>🗓 Опубликован {relativeDate(order.created_at)}</span>
+          <span><Icon name="pin" /> {order.city}{order.address ? `, ${order.address}` : ''}</span>
+          {order.work_format === 'online' && <span><Icon name="globe" /> Онлайн</span>}
+          <span><Icon name="calendar" /> Опубликован {relativeDate(order.created_at)}</span>
           {order.is_imported ? (
-            <span>🛡 Из чата · прошёл фильтр Шабашки</span>
+            <span><Icon name="shield" /> Из чата, прошёл фильтр Шабашки</span>
           ) : (
-            <span>👤 Заказчик: {order.owner_name}</span>
+            <span><Icon name="user" /> Заказчик: {order.owner_name}</span>
           )}
           <span>
-            👁 {views} {viewWord(views)}
+            <Icon name="eye" /> {views} {viewWord(views)}
           </span>
         </p>
 
@@ -175,7 +179,7 @@ export default function OrderDetail() {
                   href={telLink(order.whatsapp_phone)}
                   onClick={() => trackContact('order', order.id, 'tel')}
                 >
-                  📞 Позвонить
+                  <Icon name="phone" size={20} /> Позвонить
                 </a>
                 <a
                   className="whatsapp-btn"
@@ -184,7 +188,7 @@ export default function OrderDetail() {
                   rel="noopener noreferrer"
                   onClick={() => trackContact('order', order.id, 'wa')}
                 >
-                  💬 WhatsApp
+                  <SocialGlyph id="whatsapp" size={20} /> WhatsApp
                 </a>
               </div>
             )}
@@ -225,16 +229,16 @@ export default function OrderDetail() {
 
         <div className="secondary-actions">
           <button type="button" onClick={handleShare}>
-            🔗 {shareMsg || 'Поделиться'}
+            <Icon name="link" /> {shareMsg || 'Поделиться'}
           </button>
           {isOwner ? (
             <Link to={`/orders/${order.id}/edit`} className="admin-btn-ghost secondary-link">
-              ✏️ Изменить заказ
+              <Icon name="edit" /> Изменить заказ
             </Link>
           ) : (
             !order.is_example && (
               <button type="button" className="muted" onClick={handleReport}>
-                ⚑ {reportMsg || 'Пожаловаться'}
+                <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
               </button>
             )
           )}

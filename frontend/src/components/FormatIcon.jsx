@@ -1,15 +1,7 @@
-const EMOJI = {
-  all: '☰',
-  offline: '📍',
-  online: '🌐',
-};
+import Icon from './Icon';
+
+const ICONS = { all: 'list', offline: 'pin', online: 'globe' };
 
 export default function FormatIcon({ name, size = 18 }) {
-  const emoji = EMOJI[name];
-  if (!emoji) return null;
-  return (
-    <span className="format-svg" style={{ fontSize: size, lineHeight: 1 }}>
-      {emoji}
-    </span>
-  );
+  return ICONS[name] ? <Icon name={ICONS[name]} size={size} className="format-svg" /> : null;
 }

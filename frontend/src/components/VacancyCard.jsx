@@ -2,7 +2,7 @@ import { relativeDate } from '../formatDate';
 import { employmentLabel } from '../employmentTypes';
 import { experienceLabel } from '../experienceLevels';
 import ListingCard from './ListingCard';
-import { formatSalary } from '../salary';
+import { formatSalary, JUNK_BELOW } from '../salary';
 
 // Формат зарплаты живёт в salary.js (там же «в день» и отсев мусорных сумм);
 // отсюда его по-прежнему берут карточки, админка и «Мои вакансии».
@@ -20,21 +20,20 @@ export default function VacancyCard({ vacancy }) {
   return (
     <ListingCard
       to={`/vacancies/${vacancy.id}`}
-      badge={vacancy.category}
+      category={vacancy.category}
       city={vacancy.city}
       date={relativeDate(vacancy.created_at)}
       favorite={{ type: 'vacancy', id: vacancy.id }}
       title={vacancy.title}
       detail={terms(vacancy)}
-      description={vacancy.description}
       price={formatSalary(vacancy.salary_min, vacancy.salary_max)}
-      priceMuted={!vacancy.salary_min && !vacancy.salary_max}
+      priceMuted={!(vacancy.salary_min >= JUNK_BELOW || vacancy.salary_max >= JUNK_BELOW)}
+      imported={!!vacancy.is_imported}
       flags={{
         online: vacancy.work_format === 'online',
         students: !!vacancy.for_students,
         pinned: !!vacancy.pinned,
         example: !!vacancy.is_example,
-        imported: !!vacancy.is_imported,
       }}
     />
   );

@@ -13,6 +13,7 @@ import { StudentFilter } from '../components/StudentField';
 import CrossResults from '../components/CrossResults';
 import { CategoryFilter, FiltersButton, FiltersPanel } from '../components/ListFilters';
 import WorkSwitcher from '../components/WorkSwitcher';
+import QuickFilters, { cityChip } from '../components/QuickFilters';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
 
 const SORTS = [
@@ -124,31 +125,47 @@ export default function AllOrders() {
     />
   );
 
+  // На телефоне город — в панели «Фильтры», а над списком — быстрая кнопка с ним.
+  const cityField = (
+    <CityAutocomplete placeholder="Город" cities={cities} value={city} onChange={(v) => change({ city: v })} />
+  );
+
   return (
     <div>
       <WorkSwitcher />
       <section className="orders-search-strip">
         <input
           type="search"
-          placeholder="Поиск по заказам…"
+          aria-label="Поиск по заказам…"
+          placeholder={phone ? 'Что умеете делать?' : 'Поиск по заказам…'}
           value={q}
           onChange={(e) => change({ q: e.target.value })}
-        />
-        <CityAutocomplete
-          placeholder="Город"
-          cities={cities}
-          value={city}
-          onChange={(v) => change({ city: v })}
         />
         {phone ? (
           <FiltersButton active={activeFilters} onClick={() => setFiltersOpen(true)} />
         ) : (
-          <button type="button" onClick={() => change({})}>
-            Найти
-          </button>
+          <>
+            {cityField}
+            <button type="button" onClick={() => change({})}>
+              Найти
+            </button>
+          </>
         )}
       </section>
-      {phone && studentFilter}
+      {phone && (
+        <QuickFilters
+          items={[
+            cityChip(city, change),
+            { label: 'Студентам', count: studentCount + studentVacancies, active: students, onClick: () => change({ students: !students }) },
+            { label: 'С суммой', active: hasBudget, onClick: () => change({ hasBudget: !hasBudget }) },
+            {
+              label: 'Онлайн',
+              active: workFormat === 'online',
+              onClick: () => setWorkFormat(workFormat === 'online' ? '' : 'online'),
+            },
+          ]}
+        />
+      )}
 
       <div className="orders-layout">
         <FiltersPanel
@@ -160,7 +177,14 @@ export default function AllOrders() {
           total={meta.total}
           word={orderWord}
         >
-          {!phone && studentFilter}
+          {phone ? (
+            <div className="admin-card">
+              <h3 className="filter-heading">Город</h3>
+              {cityField}
+            </div>
+          ) : (
+            studentFilter
+          )}
           <div className="admin-card">
             <h3 className="filter-heading">Формат работы</h3>
             <div className="format-toggle">

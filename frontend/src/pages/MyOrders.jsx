@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { relativeDate } from '../formatDate';
 import { bumpHint } from '../bump';
+import { viewWord } from '../plural';
 import MyListingsTabs from '../components/MyListingsTabs';
 import { SkeletonMyOrderRow } from '../components/Skeleton';
 
@@ -90,7 +91,7 @@ export default function MyOrders() {
               <div className="my-order-meta">
                 {order.category} · {order.city} ·{' '}
                 {order.budget ? `${order.budget.toLocaleString('ru-RU')} сом` : 'по договорённости'} ·{' '}
-                {relativeDate(order.created_at)} · 👁 {order.views}
+                {relativeDate(order.created_at)} · {order.views} {viewWord(order.views)}
               </div>
             </div>
             <div className="my-order-actions">

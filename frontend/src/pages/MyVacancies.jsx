@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { relativeDate } from '../formatDate';
 import { bumpHint } from '../bump';
+import { viewWord } from '../plural';
 import { formatSalary } from '../components/VacancyCard';
 import MyListingsTabs from '../components/MyListingsTabs';
 import { SkeletonMyOrderRow } from '../components/Skeleton';
@@ -90,7 +91,7 @@ export default function MyVacancies() {
               </div>
               <div className="my-order-meta">
                 {vacancy.category} · {vacancy.city} · {formatSalary(vacancy.salary_min, vacancy.salary_max)} ·{' '}
-                {relativeDate(vacancy.created_at)} · 👁 {vacancy.views}
+                {relativeDate(vacancy.created_at)} · {vacancy.views} {viewWord(vacancy.views)}
               </div>
             </div>
             <div className="my-order-actions">

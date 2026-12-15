@@ -448,6 +448,8 @@ test('«Шабашка на сегодня»: заказы каждые 15 ми�
   const fresh = await order('Разгрузить фуру', { budget: 3000, phone: '+996700123456' });
   await order('Закрытый заказ', { status: 'closed' });
   await order('Попутка в Ош');
+  // Соискатель, подавший «заказ» на самого себя: 16.12.2026 таких было 10 из 67.
+  await order('Ищу работу швеёй');
   sent.length = 0;
   assert.equal(await subs.ordersDigest({ ...deps, now: AT_23 }), null, 'ночью не шлём');
   assert.deepEqual(await subs.ordersDigest({ ...deps, now: AT_10 }), { sent: 1, removed: 0 });
@@ -455,9 +457,14 @@ test('«Шабашка на сегодня»: заказы каждые 15 ми�
   assert.match(sent[0].text, /🧰 <b>Шабашка на сегодня<\/b>/);
   assert.match(sent[0].text, /• Разгрузить фуру — Бишкек, 3 000 сом/);
   assert.ok(sent[0].text.includes(`${deps.siteUrl}/co/${fresh}/digest`), 'WhatsApp — через счётчик отклика');
-  assert.doesNotMatch(sent[0].text, /Закрытый|Попутка|Старый/);
+  assert.doesNotMatch(sent[0].text, /Закрытый|Попутка|Старый|Ищу работу/);
 
   sent.length = 0;
   assert.deepEqual(await subs.ordersDigest({ ...deps, now: AT_10 }), { sent: 0, removed: 0 }, 'второй раз то же не шлём');
   assert.equal(sent.length, 0);
+
+  // Последние заказы сразу после подписки — тоже без соискателей.
+  await subs.onMessage(message('/start sub_shabashka', 952), deps);
+  assert.match(sent.at(-1).text, /Разгрузить фуру/);
+  assert.doesNotMatch(sent.at(-1).text, /Ищу работу/);
 });

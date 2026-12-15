@@ -31,7 +31,7 @@ export default function VerifyEmail() {
   }, [token]);
 
   return (
-    <div className="auth-card">
+    <div className="form-card">
       <div className="card-header">
         <Logo size="sm" />
       </div>

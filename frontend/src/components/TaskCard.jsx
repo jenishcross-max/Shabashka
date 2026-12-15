@@ -9,12 +9,11 @@ export default function TaskCard({ task }) {
   return (
     <ListingCard
       to={`/tasks/${task.id}`}
-      badge={task.category}
+      category={task.category}
       city={task.city}
       date={relativeDate(task.created_at)}
       title={task.title}
       detail={task.offers_count > 0 ? `${task.offers_count} ${offerWord(task.offers_count)}` : 'Пока без откликов'}
-      description={task.description}
       price={taskBudget(task)}
       priceMuted={!task.budget}
       flags={{ online: task.work_format === 'online' }}

@@ -9,16 +9,15 @@ import LandingLinks from '../components/LandingLinks';
 import TaskCard from '../components/TaskCard';
 import AdCard from '../components/AdCard';
 import CityAutocomplete from '../components/CityAutocomplete';
+import Icon from '../components/Icon';
+import ProfessionArt from '../components/ProfessionArt';
+import heroArt from '../art/hero.svg';
 import { useFavorites } from '../context/FavoritesContext';
-import { adWord, followerWord, orderWord, taskWord, vacancyWord } from '../plural';
+import { followerWord, orderWord, vacancyWord } from '../plural';
+import { HOME_PROFESSIONS } from '../professions';
+import { PHONE, useMediaQuery } from '../useMediaQuery';
 import { SkeletonOrderCard, SkeletonCityPills } from '../components/Skeleton';
-import { SOCIALS, SocialIcon } from '../components/SocialLinks';
-
-// «Часто ищут» под поиском — профессии, по которым на сайте точно есть работа
-// (живой сайт 2026-10-23: повар 248 вакансий, официант 228, продавец 154,
-// грузчик 102, швея 75, курьер 73). Поиск ищет подстроку, поэтому «Грузчик»
-// найдёт и «грузчики».
-const POPULAR = ['Официант', 'Продавец', 'Повар', 'Грузчик', 'Курьер', 'Швея'];
+import { SOCIALS, SocialGlyph, SocialIcon } from '../components/SocialLinks';
 
 // Поиск с главной — в вакансии, а разовая подработка по тому же слову выходит
 // под ними (см. CrossResults). Раньше он вёл только в заказы, а их вдевятеро
@@ -30,38 +29,31 @@ const searchPath = (q, city = '') => {
   return `/vacancies${params.toString() ? `?${params}` : ''}`;
 };
 
-// Живая строка над заголовком: «+19 заказов и +73 вакансии за сутки». Нулевые
-// части пропускаем, а если за сутки не добавилось ничего — строки нет вовсе:
-// «+0 заказов» говорит о заброшенном сайте, а не о живом.
+// «За сутки +14 вакансий и +8 заказов» под заголовком. Нулевые части пропускаем, а если
+// за сутки не добавилось ничего — строки нет вовсе: «+0 заказов» говорит о заброшенном
+// сайте, а не о живом.
 function freshLine(counts) {
-  if (!counts) return null;
+  if (!counts) return '';
   const parts = [];
-  if (counts.today_orders > 0) parts.push(`+${counts.today_orders} ${orderWord(counts.today_orders)}`);
   if (counts.today_vacancies > 0) parts.push(`+${counts.today_vacancies} ${vacancyWord(counts.today_vacancies)}`);
-  return parts.length ? `${parts.join(' и ')} за сутки` : null;
+  if (counts.today_orders > 0) parts.push(`+${counts.today_orders} ${orderWord(counts.today_orders)}`);
+  return parts.length ? ` За сутки ${parts.join(' и ')}.` : '';
 }
 
-// «Что ищете?» — четыре раздела сайта сразу под поиском. Раньше с первого
-// экрана вела только строка «Смотреть подработку: Всю / Офлайн / Онлайн», а
-// вакансии, биржа и объявления оттуда не были видны вовсе.
-// Вакансии — первыми: их на сайте в десять раз больше, чем заказов.
-const TILES = [
-  { to: '/vacancies', icon: '💼', label: 'Вакансии', count: 'vacancies', word: vacancyWord, hint: 'работа в штат' },
-  { to: '/orders', icon: '🧰', label: 'Подработка', count: 'orders', word: orderWord, hint: 'разовая работа' },
-  { to: '/tasks', icon: '⚡', label: 'Биржа', count: 'tasks', word: taskWord, hint: 'исполнители предложат цену' },
-  { to: '/ads', icon: '🏷', label: 'Объявления', count: 'ads', word: adWord, hint: 'сдам, продам, услуги' },
+// Остальные разделы — строкой ссылок под профессиями. Вакансий в ней нет: они и есть
+// профессии над ней. Число — только когда есть чем похвалиться: «1 задача» выглядит
+// заброшенным разделом, а не живым.
+const SECTION_MIN = 10;
+const SECTIONS = [
+  { to: '/orders', label: 'Подработка', count: 'orders' },
+  { to: '/vacancies?students=1', label: 'Студентам' },
+  { to: '/tasks', label: 'Биржа услуг', count: 'tasks' },
+  { to: '/ads', label: 'Объявления', count: 'ads' },
 ];
-
-// Пока счётчики не пришли или в разделе мало — подсказка вместо числа: «1
-// объявление» и «0 задач» выглядят заброшенным разделом, а не живым.
-const TILE_MIN = 10;
-function tileNote(tile, counts) {
-  const n = counts && counts[tile.count];
-  return Number.isInteger(n) && n >= TILE_MIN ? `${n.toLocaleString('ru-RU')} ${tile.word(n)}` : tile.hint;
-}
 
 export default function Home() {
   const navigate = useNavigate();
+  const phone = useMediaQuery(PHONE);
   const { keys: favoriteKeys } = useFavorites();
   const [cities, setCities] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -69,6 +61,7 @@ export default function Home() {
   const [tasks, setTasks] = useState([]);
   const [ads, setAds] = useState([]);
   const [counts, setCounts] = useState(null);
+  const [categoryCounts, setCategoryCounts] = useState({});
   const [cityCounts, setCityCounts] = useState([]);
   const [instagramFollowers, setInstagramFollowers] = useState(null);
   const [qInput, setQInput] = useState('');
@@ -89,6 +82,7 @@ export default function Home() {
         setTasks(data.tasks || []);
         setAds(data.ads || []);
         setCounts(data.counts || null);
+        setCategoryCounts(data.categoryCounts || {});
         setCities(data.cities);
       })
       .catch((e) => setError(e.message))
@@ -100,44 +94,30 @@ export default function Home() {
     navigate(searchPath(qInput.trim(), cityInput));
   }
 
-  const fresh = freshLine(counts);
-
   return (
     <div>
-      <section className="hero">
-        {/* Пока главная грузится, плашка стоит невидимой — иначе заголовок
-            съезжал бы вниз, когда придут числа. */}
-        {(loading || fresh) && (
-          <div className={`hero-live${fresh ? '' : ' is-pending'}`}>
-            <span className="hero-live-dot" aria-hidden="true" />
-            {fresh || 'Загружаем свежие заказы'}
-          </div>
-        )}
-        {/* «Работа» и «Бишкек» в H1 — под запросы «работа бишкек», «работа в
-            Кыргызстане» (поиск 24 ноября 2026). */}
-        <h1>
-          <span className="hero-brand">Работа</span> в Бишкеке и Кыргызстане
-        </h1>
-        <p>Подработка, вакансии, мастера и объявления рядом с вами — без посредников и комиссии.</p>
-        {/* Чем сайт лучше самих чатов: фильтр. Без этой строки «из чатов» на
-            карточках читалось как «то же самое, что у вас в группе». */}
-        <p className="hero-trust">
-          🛡 Объявления из чатов проходят фильтр: без сетевого маркетинга, вербовки за границу и схем с чужими
-          документами
-        </p>
-        <form className="search-bar" onSubmit={submitSearch}>
+      <section className="home-hero">
+        <img className="home-hero-art" src={heroArt} alt="" />
+        <div className="home-hero-text">
+          {/* «Работа» и «Бишкек» в H1 — под запросы «работа бишкек», «работа в
+              Кыргызстане» (поиск 24 ноября 2026). */}
+          <h1>Работа в Бишкеке и Кыргызстане</h1>
+          {/* Место под вторую строку есть сразу (см. CSS): когда придут числа, поиск не
+              съедет из-под пальца. */}
+          <p>Без посредников и комиссии.{freshLine(counts)}</p>
+        </div>
+        <form className="home-search" onSubmit={submitSearch}>
           <input
-            className="search-q"
+            className="home-search-q"
             type="search"
             aria-label="Профессия или ключевое слово"
-            placeholder="Профессия: официант, повар…"
+            placeholder="Кем хотите работать?"
             value={qInput}
             onChange={(e) => setQInput(e.target.value)}
           />
-          <div className="search-divider" />
           <CityAutocomplete
-            className="search-city"
-            placeholder="Город"
+            className="home-search-city"
+            placeholder="Весь Кыргызстан"
             ariaLabel="Город"
             cities={cities}
             value={cityInput}
@@ -145,39 +125,35 @@ export default function Home() {
           />
           <button type="submit">Найти</button>
         </form>
-        <div className="hero-popular">
-          <span className="hero-popular-label">Часто ищут:</span>
-          {POPULAR.map((word) => (
-            <Link key={word} to={searchPath(word.toLowerCase())} className="hero-popular-link">
-              {word}
-            </Link>
-          ))}
+      </section>
+
+      <section className="section home-professions">
+        <div className="section-head">
+          <h2>Профессии</h2>
+          <Link to="/vacancies">{counts ? `Все ${counts.vacancies} ${vacancyWord(counts.vacancies)}` : 'Все вакансии'}</Link>
         </div>
-        <nav className="home-tiles" aria-label="Разделы сайта">
-          {TILES.map((tile) => (
-            <Link key={tile.to} to={tile.to} className="home-tile">
-              <span className="home-tile-icon" aria-hidden="true">
-                {tile.icon}
-              </span>
-              <span className="home-tile-text">
-                <span className="home-tile-label">{tile.label}</span>
-                <span className="home-tile-note">{tileNote(tile, counts)}</span>
-              </span>
+        <nav className="profession-grid" aria-label="Вакансии по профессиям">
+          {HOME_PROFESSIONS.map(({ category, label }) => (
+            <Link key={category} to={`/vacancies?category=${encodeURIComponent(category)}`} className="profession-tile">
+              <ProfessionArt category={category} />
+              <span>{label}</span>
+              <small>{categoryCounts[category] || '\u00a0'}</small>
             </Link>
           ))}
         </nav>
-        {/* Студенты ищут не категорию, а работу, которую потянут вместе с учёбой, —
-            поэтому отдельной синей плашкой, как их выпуски в Instagram. */}
-        <div className="hero-extra">
-          <Link to="/vacancies?students=1" className="hero-students-link">
-            🎓 Работа для студентов
-          </Link>
+        <nav className="quick-filters home-sections" aria-label="Другие разделы">
+          {SECTIONS.map(({ to, label, count }) => (
+            <Link key={to} to={to}>
+              {label}
+              {counts?.[count] >= SECTION_MIN && <span>{counts[count]}</span>}
+            </Link>
+          ))}
           {favoriteKeys.length > 0 && (
-            <Link to="/favorites" className="hero-fav-link">
-              ★ Избранное ({favoriteKeys.length})
+            <Link to="/favorites">
+              Избранное<span>{favoriteKeys.length}</span>
             </Link>
           )}
-        </div>
+        </nav>
       </section>
 
       {/* Вакансий на сайте в десять раз больше, чем заказов, а начинались они на
@@ -203,11 +179,20 @@ export default function Home() {
             <h2>Свежие вакансии</h2>
             <Link to="/vacancies">Все вакансии</Link>
           </div>
+          {/* Чем сайт лучше самих чатов: фильтр. Без этой строки «из чатов» на карточках
+              читалось как «то же самое, что у вас в группе». */}
+          <p className="home-trust">
+            <Icon name="shield" size={20} />
+            <span>
+              Объявления из чатов проходят фильтр: без сетевого маркетинга, вербовки за границу и схем с чужими
+              документами.
+            </span>
+          </p>
           {/* Подписка — во втором экране, а не после всей ленты: кто пролистал
               вакансии, уже ушёл (как над списком на странице вакансий). */}
           <div className="list-subscribe">
-            <SubscribeButton />
-            <ChannelButton />
+            <SubscribeButton short={phone} />
+            <ChannelButton short={phone} />
           </div>
           <div className="order-grid">
             {vacancies.map((v) => (
@@ -227,10 +212,10 @@ export default function Home() {
         </p>
         <div className="cta-banner-actions">
           <a href={api.subscribeUrl()} target="_blank" rel="noopener noreferrer">
-            🔔 Подписаться в Telegram
+            <SocialGlyph id="telegram" size={20} /> Подписаться в Telegram
           </a>
           <a href={api.channelUrl('site')} target="_blank" rel="noopener noreferrer">
-            💬 Канал в WhatsApp
+            <SocialGlyph id="whatsapp" size={20} /> Канал в WhatsApp
           </a>
           <Link to="/vacancies" className="cta-banner-ghost">
             Смотреть все вакансии
@@ -286,7 +271,9 @@ export default function Home() {
         <section className="section">
           <div className="section-head">
             <h2>Свежие объявления</h2>
-            <Link to="/ads">Все объявления</Link>
+            <Link to="/ads" aria-label="Все объявления">
+              {counts?.ads ? `Все ${counts.ads}` : 'Все объявления'}
+            </Link>
           </div>
           <div className="ad-grid">
             {ads.map((ad) => (

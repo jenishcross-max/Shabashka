@@ -398,3 +398,10 @@ test('подписчики WhatsApp-канала — в общей строке,
     settings.delete(`followers:${day}`);
   }
 });
+
+test('сколько постов пришло из дополнительных групп', async () => {
+  stats.counters['grp.extra'] = 41;
+  assert.match((await summary.build()).text, /Из дополнительных групп — в разбор: 41/);
+  delete stats.counters['grp.extra'];
+  assert.doesNotMatch((await summary.build()).text, /дополнительных групп/);
+});

@@ -51,7 +51,7 @@ export default function Footer() {
           <h4>Контакты</h4>
           <ul>
             <li>
-              <a href="mailto:ittirek@gmail.com">✉️ ittirek@gmail.com</a>
+              <a href="mailto:ittirek@gmail.com">ittirek@gmail.com</a>
             </li>
           </ul>
         </div>

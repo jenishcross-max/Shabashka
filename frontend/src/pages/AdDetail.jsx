@@ -9,6 +9,8 @@ import { shownViews } from '../views';
 import { bumpHint } from '../bump';
 import { CATEGORY_LABELS, KIND_LABELS, STATUS_LABELS, priceLabel, waLink } from '../ads';
 import FavoriteButton from '../components/FavoriteButton';
+import Icon from '../components/Icon';
+import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { copyLink } from '../share';
@@ -111,12 +113,12 @@ function OwnerPanel({ ad, onChange }) {
       <p className="ad-owner-title">Это ваше объявление</p>
       <div className="ad-owner-actions">
         <Link to={`/ads/${ad.id}/edit`} className="admin-btn-ghost">
-          ✏️ Изменить
+          <Icon name="edit" /> Изменить
         </Link>
         {ad.status === 'open' ? (
           <>
             <button type="button" className="admin-btn-ghost" disabled={busy || !!hint} title={hint} onClick={() => step('bump')}>
-              ⬆ Поднять
+              Поднять
             </button>
             <button type="button" className="admin-btn-ghost" disabled={busy} onClick={() => step('close')}>
               Закрыть (продано, сдано)
@@ -239,13 +241,13 @@ export default function AdDetail() {
         </div>
         <p className="meta">
           <span>
-            📍 {ad.city}
+            <Icon name="pin" /> {ad.city}
             {ad.address ? `, ${ad.address}` : ''}
           </span>
-          <span>🗓 {relativeDate(ad.bumped_at || ad.created_at)}</span>
-          <span>👤 {imported ? 'Из открытых чатов' : ad.owner_name}</span>
+          <span><Icon name="calendar" /> {relativeDate(ad.bumped_at || ad.created_at)}</span>
+          <span><Icon name="user" /> {imported ? 'Из открытых чатов' : ad.owner_name}</span>
           <span>
-            👁 {views} {viewWord(views)}
+            <Icon name="eye" /> {views} {viewWord(views)}
           </span>
         </p>
 
@@ -260,7 +262,7 @@ export default function AdDetail() {
           <>
             {ad.whatsapp_phone && (
               <a className="whatsapp-btn" href={waLink(ad.whatsapp_phone, ad.title)} target="_blank" rel="noopener noreferrer">
-                💬 Написать в WhatsApp
+                <SocialGlyph id="whatsapp" size={20} /> Написать в WhatsApp
               </a>
             )}
             {imported ? (
@@ -302,11 +304,11 @@ export default function AdDetail() {
 
         <div className="secondary-actions">
           <button type="button" onClick={handleShare}>
-            🔗 {shareMsg || 'Поделиться'}
+            <Icon name="link" /> {shareMsg || 'Поделиться'}
           </button>
           {!isOwner && (
             <button type="button" className="muted" onClick={handleReport}>
-              ⚑ {reportMsg || 'Пожаловаться'}
+              <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
             </button>
           )}
         </div>

@@ -92,6 +92,10 @@ export default function Navbar() {
           Объявления
         </NavLink>
       </nav>
+      {/* На телефоне «+» внизу не подписан: работодателю — вакансия в одно касание. */}
+      <Link to="/vacancies/new" className="nav-phone-post">
+        Разместить вакансию
+      </Link>
       <div className="nav-actions">
         {user && (
           <NavLink

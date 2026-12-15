@@ -348,3 +348,24 @@ test('главная считает заказы и вакансии за сут
   assert.equal(after.today_orders - before.today_orders, 2);
   assert.equal(after.today_vacancies - before.today_vacancies, 1);
 });
+
+// Профессии на главной (редизайн 15 декабря 2026): число у каждой — сколько открыто
+// вакансий. Едет в том же /home, без второго запроса; закрытые не считаем.
+test('/home отдаёт число открытых вакансий по категориям', async () => {
+  const { invalidate } = requireSrc('cache.js');
+  const boss = await user('Цех');
+  const add = (category, status = 'open') =>
+    db.query(
+      `INSERT INTO vacancies (user_id, title, description, category, employment_type, city, work_format, experience, status)
+       VALUES ($1, 'Вакансия', 'Описание', $2, 'full_time', 'Бишкек', 'offline', 'no_experience', $3)`,
+      [boss.id, category, status]
+    );
+  await add('Швейный цех');
+  await add('Швейный цех');
+  await add('Швейный цех', 'closed');
+  await add('Охрана');
+  invalidate('home:');
+  const { categoryCounts } = (await call('/home')).body;
+  assert.equal(categoryCounts['Швейный цех'], 2);
+  assert.equal(categoryCounts['Охрана'], 1);
+});

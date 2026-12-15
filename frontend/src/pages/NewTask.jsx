@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCities } from '../useCities';
 import Logo from '../components/Logo';
 import FormatIcon from '../components/FormatIcon';
+import Icon from '../components/Icon';
 import CityAutocomplete from '../components/CityAutocomplete';
 import { SkeletonForm } from '../components/Skeleton';
 
@@ -119,9 +120,9 @@ export default function NewTask() {
             после проверки (см. backend/src/telegram/taskShare.js). */}
         {!editing && (
           <ul className="task-reach">
-            <li>📣 После проверки покажем задачу в Threads и Telegram-канале Шабашки — там тысячи подписчиков.</li>
-            <li>⚡ Исполнители, подписанные на биржу, получат её в Telegram сразу.</li>
-            <li>💸 Бесплатно и без комиссии: о цене договариваетесь напрямую.</li>
+            <li><Icon name="megaphone" /> После проверки покажем задачу в Threads и Telegram-канале Шабашки — там тысячи подписчиков.</li>
+            <li><Icon name="bolt" /> Исполнители, подписанные на биржу, получат её в Telegram сразу.</li>
+            <li><Icon name="wallet" /> Бесплатно и без комиссии: о цене договариваетесь напрямую.</li>
           </ul>
         )}
 

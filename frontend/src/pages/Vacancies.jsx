@@ -14,6 +14,7 @@ import { CategoryFilter, FiltersButton, FiltersPanel } from '../components/ListF
 import WorkSwitcher from '../components/WorkSwitcher';
 import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
+import QuickFilters, { cityChip } from '../components/QuickFilters';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
 
 const SORTS = [
@@ -24,7 +25,7 @@ const SORTS = [
 
 // Фильтры списка — в адресе (см. listState.js): ссылки с главной и из шапки
 // ведут на готовый список, а «назад» с карточки его не сбрасывает.
-const FILTERS = { q: '', city: '', category: [], employmentType: '', students: false, sort: 'new', page: 1 };
+const FILTERS = { q: '', city: '', category: [], employmentType: '', experience: '', students: false, sort: 'new', page: 1 };
 
 const load = ({ students, ...filters }) =>
   api
@@ -40,7 +41,7 @@ export default function Vacancies() {
   const cities = useCities();
   const phone = useMediaQuery(PHONE);
   const { filters, change, items: vacancies, meta, loading, error } = useListPage(FILTERS, load);
-  const { q, city, category: selectedCategories, employmentType, students, sort, page } = filters;
+  const { q, city, category: selectedCategories, employmentType, experience, students, sort, page } = filters;
   const [categories, setCategories] = useState([]);
   const [counts, setCounts] = useState(null);
   const [employmentTypes, setEmploymentTypes] = useState([]);
@@ -93,8 +94,8 @@ export default function Vacancies() {
     change({ page: p });
   }
 
-  const activeFilters = selectedCategories.length + (employmentType ? 1 : 0);
-  const resetFilters = () => change({ category: [], employmentType: '' });
+  const activeFilters = selectedCategories.length + (employmentType ? 1 : 0) + (experience ? 1 : 0);
+  const resetFilters = () => change({ category: [], employmentType: '', experience: '' });
 
   const query = q.trim();
   function emptyText() {
@@ -113,31 +114,51 @@ export default function Vacancies() {
     />
   );
 
+  // На телефоне город — в панели «Фильтры», а над списком — быстрая кнопка с ним.
+  const cityField = (
+    <CityAutocomplete placeholder="Город" cities={cities} value={city} onChange={(v) => change({ city: v })} />
+  );
+
   return (
     <div>
       <WorkSwitcher />
       <section className="orders-search-strip">
         <input
           type="search"
-          placeholder="Поиск по вакансиям…"
+          aria-label="Поиск по вакансиям…"
+          placeholder={phone ? 'Профессия или слово' : 'Поиск по вакансиям…'}
           value={q}
           onChange={(e) => change({ q: e.target.value })}
-        />
-        <CityAutocomplete
-          placeholder="Город"
-          cities={cities}
-          value={city}
-          onChange={(v) => change({ city: v })}
         />
         {phone ? (
           <FiltersButton active={activeFilters} onClick={() => setFiltersOpen(true)} />
         ) : (
-          <button type="button" onClick={() => change({})}>
-            Найти
-          </button>
+          <>
+            {cityField}
+            <button type="button" onClick={() => change({})}>
+              Найти
+            </button>
+          </>
         )}
       </section>
-      {phone && studentFilter}
+      {phone && (
+        <QuickFilters
+          items={[
+            cityChip(city, change),
+            { label: 'Студентам', count: studentCount + studentOrders, active: students, onClick: () => change({ students: !students }) },
+            {
+              label: 'Без опыта',
+              active: experience === 'no_experience',
+              onClick: () => change({ experience: experience === 'no_experience' ? '' : 'no_experience' }),
+            },
+            {
+              label: 'Сменный график',
+              active: employmentType === 'shift',
+              onClick: () => change({ employmentType: employmentType === 'shift' ? '' : 'shift' }),
+            },
+          ]}
+        />
+      )}
 
       <div className="orders-layout">
         <FiltersPanel
@@ -149,7 +170,14 @@ export default function Vacancies() {
           total={meta.total}
           word={vacancyWord}
         >
-          {!phone && studentFilter}
+          {phone ? (
+            <div className="admin-card">
+              <h3 className="filter-heading">Город</h3>
+              {cityField}
+            </div>
+          ) : (
+            studentFilter
+          )}
           <CategoryFilter
             categories={categories}
             counts={counts}
@@ -181,6 +209,17 @@ export default function Vacancies() {
               ))}
             </div>
           </div>
+          <div className="admin-card">
+            <h3 className="filter-heading">Опыт</h3>
+            <label className="filter-checkbox">
+              <input
+                type="checkbox"
+                checked={experience === 'no_experience'}
+                onChange={(e) => change({ experience: e.target.checked ? 'no_experience' : '' })}
+              />
+              Можно без опыта
+            </label>
+          </div>
         </FiltersPanel>
 
         <div>
@@ -210,8 +249,8 @@ export default function Vacancies() {
           {/* Сюда ведёт «Все N вакансий за сутки» из постов Threads — пусть
               новые приходят сами. Выбрана одна профессия — подписка на неё. */}
           <div className="list-subscribe">
-            <SubscribeButton category={selectedCategories.length === 1 ? selectedCategories[0] : null} />
-            <ChannelButton />
+            <SubscribeButton category={selectedCategories.length === 1 ? selectedCategories[0] : null} short={phone} />
+            <ChannelButton short={phone} />
           </div>
 
           {error && <p className="status-msg error">{error}</p>}
