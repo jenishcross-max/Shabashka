@@ -428,3 +428,13 @@ test('дополнительная группа: вакансия идёт к м
 test('группа из обоих списков читается один раз — как основная', () => {
   assert.deepEqual(watcher.sources(), ['@glavnaya', '@dop_jumush']);
 });
+
+test('дополнительные группы включены сами: пусто — список из кода, off — ни одной', () => {
+  const on = watcher.extraSources('', ['@Rabota_Bishkeke']);
+  assert.ok(on.includes('bishkek_jumush'));
+  assert.equal(on.length, 7);
+  assert.deepEqual(watcher.extraSources('off', ['@glavnaya']), []);
+  assert.deepEqual(watcher.extraSources('своя, @Glavnaya', ['@glavnaya']), ['своя']);
+  // Основных групп нет — автоимпорт выключен, и дополнительные его не включают.
+  assert.deepEqual(watcher.extraSources('', []), []);
+});

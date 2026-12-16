@@ -53,9 +53,28 @@ const SOURCES = list(process.env.SOURCE_CHANNEL);
 // в группы из SOURCE_CHANNEL уходит и платная реклама (см. TARGETS в
 // adGroups.js), а в чужие большие группы ей нельзя; и к модели отсюда идёт не
 // всё, а только посты, где ищут работника (см. hiring.js). Группа из обоих
-// списков остаётся основной. Пусто — выключено.
+// списков остаётся основной.
+//
+// Включены по решению владельца 16.12.2026: обе основные группы стали удалять
+// посты людей без доступа, и поток упал вдвое. Список — от самой полезной
+// (замер 15.12.2026, README, «Дополнительные группы»). off — выключить.
+const DEFAULT_EXTRA = [
+  'bishkek_jumush',
+  'bishkekfoodwork',
+  'shveyiabishkek',
+  'shveya_bishkekkg',
+  'Jumush_BishkekKg',
+  'bishkekcareer',
+  'bishkeksew',
+];
 const nameOf = (source) => source.replace(/^@/, '').toLowerCase();
-const EXTRA = list(process.env.SOURCE_EXTRA).filter((s) => !SOURCES.some((main) => nameOf(main) === nameOf(s)));
+function extraSources(value, main) {
+  const raw = String(value || '').trim();
+  if (!main.length || /^(off|no|нет|-)$/i.test(raw)) return [];
+  const groups = raw ? list(raw) : DEFAULT_EXTRA;
+  return groups.filter((s) => !main.some((m) => nameOf(m) === nameOf(s)));
+}
+const EXTRA = extraSources(process.env.SOURCE_EXTRA, SOURCES);
 const sources = () => [...SOURCES, ...EXTRA];
 
 // Что публикуем из источников. По умолчанию всё, кроме явного мусора
@@ -602,4 +621,4 @@ async function start() {
   );
 }
 
-module.exports = { start, isConfigured, sources, handleMessage, pollSource, restore, repeated };
+module.exports = { start, isConfigured, sources, extraSources, handleMessage, pollSource, restore, repeated };
