@@ -148,9 +148,13 @@ const GUARD_ALLOW = String(process.env.GROUP_GUARD_ALLOW || '')
 async function guardGroup(message, opts) {
   const chat = message && message.chat;
   if (!guardDeps.enabled || !CHANNEL_ID || !chat || !['group', 'supergroup'].includes(chat.type)) return false;
+  const allowUsernames = [chat.username, ...(await ownUsernames())].filter(Boolean);
+  return groupGuard.onMessage(message, { ...guardDeps, allowUsernames }, Date.now(), opts);
+}
+// Чьи ссылки t.me — свои: бот, наша группа и разрешённые в GROUP_GUARD_ALLOW.
+async function ownUsernames() {
   const bot = await botName().catch(() => null);
-  const allowUsernames = [bot, chat.username, CHANNEL_ID.startsWith('@') ? CHANNEL_ID.slice(1) : '', ...GUARD_ALLOW];
-  return groupGuard.onMessage(message, { ...guardDeps, allowUsernames: allowUsernames.filter(Boolean) }, Date.now(), opts);
+  return [bot, CHANNEL_ID.startsWith('@') ? CHANNEL_ID.slice(1) : '', ...GUARD_ALLOW].filter(Boolean);
 }
 
 // Биржа (см. taskShare.js): карточка новой задачи админам и раздача по кнопке —
@@ -1716,14 +1720,11 @@ async function sendHelp(chatId) {
       '',
       'В соцсети объявление уходит не мгновенно, и это нарочно: в Threads —',
       `по одному, но не чаще раза в ${social.THREADS_INTERVAL_MIN} минут (иначе он ловит антиспам),`,
-      `в Instagram — роликом раз в ${social.RELEASE_INTERVAL_MIN} минут, по ${social.BATCH_SIZE} объявления в каждом,`,
-      'с названием по типу: «Вакансии дня», «Заказы дня», «Объявления дня».',
+      `в Instagram — роликом раз в ${social.RELEASE_INTERVAL_MIN} минут. Первыми и по одному на ролик едут`,
+      'заказы, оплата за день, склад, стройка и уборка: их смотрят больше всего.',
+      `Остальные — до ${social.BATCH_SIZE} объявления в каждом, с названием по профессии или типу.`,
       '',
-      'Почему не сразу и не по одному: полсотни почти одинаковых роликов в сутки',
-      'Instagram читает как рассылку и перестаёт показывать их тем, кто на нас',
-      'не подписан. По расписанию выходит 8–10 постов в день — столько же, сколько',
-      'у аккаунта, который ведут руками, — а объявлений в них едет втрое больше.',
-      'Компанию объявление при этом не ждёт: подошло время — ролик уезжает хоть',
+      'Компанию объявление не ждёт: подошло время — ролик уезжает хоть',
       'с одной карточкой. Про каждый напишу отдельно, когда дойдёт очередь.',
       'Не дожидаться расписания — /now.',
     ],
@@ -1892,7 +1893,8 @@ async function sendHelp(chatId) {
       'и из Threads; на ролик в Instagram дам ссылку — удалить его через API нельзя.',
       '',
       '/whatsapp — WhatsApp-канал: подборки свежих вакансий 5 раз в день со второго',
-      'номера. /whatsapp link — код, чтобы привязать номер; /whatsapp now — подборка сейчас.',
+      'номера. /whatsapp link — код, чтобы привязать номер; /whatsapp now — подборка сейчас;',
+      '/whatsapp group — создать группу для общения: мусор в ней бот убирает сам.',
       '',
       'В группе под каждой вакансией — кнопка «🔔 Получать вакансии»: одно нажатие, и',
       'человек подписан в боте. На /subs в группе бот отвечает, куда нажать, а раз в день',
@@ -2085,9 +2087,10 @@ async function onMessage(message) {
   }
 
   // WhatsApp-канал (см. whatsapp/index.js): состояние, привязка, подборка сейчас.
-  const wa = text.match(/^\/whatsapp(?:\s+(\w+))?$/);
+  // Второй кусок — только у группы: off или ссылка на готовую (см. whatsapp/group.js).
+  const wa = text.match(/^\/whatsapp(?:\s+(\w+))?(?:\s+(\S+))?$/);
   if (wa) {
-    await tg.sendMessage(chatId, await whatsapp.command(wa[1] || ''));
+    await tg.sendMessage(chatId, await whatsapp.command(wa[1] || '', wa[2] || ''));
     return;
   }
 
@@ -2218,6 +2221,8 @@ async function onCallback(query) {
   }
   // «↩️ Разрешить писать» под отчётом модератора группы (см. groupGuard.js).
   if (await groupGuard.onCallback(query, guardDeps)) return;
+  // То же для WhatsApp-группы (см. whatsapp/group.js).
+  if (await whatsapp.onCallback(query, guardDeps)) return;
   // Биржа: «Раздать» под новой задачей и «Ещё» в списке «Кому написать».
   if (await taskShare.onCallback(query, taskShareDeps)) return;
   // «Раздать» под вакансией с сайта, которую бот не раздал сам (см. siteShare.js).
@@ -3192,6 +3197,8 @@ function startWatchers() {
     whatsapp.start({
       siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
       pretty: prettyLink,
+      botUrl: SITE_URL ? `${SITE_URL}/s/menu/whatsapp` : '',
+      allowed: ownUsernames,
     })
   );
   // Раз в день — пост в группу: как получать вакансии в боте и где WhatsApp-канал.

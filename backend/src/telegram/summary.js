@@ -188,6 +188,8 @@ const CLICKS = [
   ['site', 'с сайта'],
   // Кнопка под вакансией в Telegram-группе (см. groupButton в subscriptions.js).
   ['telegram', 'из группы'],
+  // Строка про бота в подборке WhatsApp-канала (см. whatsapp/digest.js).
+  ['whatsapp', 'из WhatsApp'],
   // Старые ссылки без источника — например, из закэшированной страницы сайта.
   ['other', 'без метки'],
 ];
@@ -402,6 +404,8 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
           }`,
         ]
       : []),
+    // Группа для общения в WhatsApp (см. whatsapp/group.js).
+    ...(await whatsapp.groupLines(n)),
     ...(await followerLines(now, bot)),
     ...botLines(bot, n)
   );

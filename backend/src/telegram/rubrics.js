@@ -14,7 +14,7 @@ const { money } = require('../money');
 const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { clamp, plural } = require('./format');
-const { morningHead, dayLabel } = require('../morning');
+const { morningHead, eveningHead, dayLabel } = require('../morning');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -106,6 +106,16 @@ const RUBRICS = [
         items,
         collection: () => 'Подработка на сегодня',
         cta: 'все заказы на сайте',
+        // Кадр-список первым в ролике, как у «Утра» (см. LOOKS в morning.js).
+        morning: (n) => ({
+          look: 'orders',
+          day: dayLabel(deps.now),
+          head: `${n} ${plural(n, ['свежий заказ', 'свежих заказа', 'свежих заказов'])}`,
+          rows: items
+            .slice(0, n)
+            .map(({ parsed }) => ({ pay: payText('order', parsed.budget) || 'По договорённости', title: parsed.title })),
+          note: '',
+        }),
       };
     },
   },
@@ -181,6 +191,8 @@ const RUBRICS = [
       const items = await repo.dailyPay({ hours: 24 });
       if (items.length < MIN_ITEMS) return null;
       return {
+        // Вечерний выпуск — со своей шапкой, как «Утро» (см. LOOKS в morning.js).
+        lead: eveningHead(deps.now),
         head: () => '💵 Оплата за день — свежие вакансии',
         lines: numbered(items, dailyText),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
@@ -188,6 +200,15 @@ const RUBRICS = [
         items,
         collection: () => 'Оплата за день',
         cta: 'все вакансии на сайте',
+        morning: (n) => ({
+          look: 'evening',
+          day: dayLabel(deps.now),
+          head: `${n} ${plural(n, ['вакансия', 'вакансии', 'вакансий'])} с оплатой за день`,
+          rows: items
+            .slice(0, n)
+            .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
+          note: '',
+        }),
       };
     },
   },

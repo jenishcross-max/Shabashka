@@ -15,10 +15,36 @@ const fake = {
   posted: [],
   options: null,
   followers: async () => 58,
+  groupLink: '',
+};
+fake.group = {
+  started: 0,
+  calls: [],
+  start: () => {
+    fake.group.started += 1;
+  },
+  link: async () => fake.groupLink,
+  onMessages: async (...args) => fake.group.calls.push(['messages', ...args]),
+  create: async () => {
+    if (fake.groupError) throw new Error(fake.groupError);
+    const created = !fake.groupLink;
+    fake.groupLink = 'https://chat.whatsapp.com/ABC';
+    return { link: fake.groupLink, created };
+  },
+  attach: async (url) => {
+    fake.group.calls.push(['attach', url]);
+    return { link: url, name: 'Своя <группа>' };
+  },
+  off: async () => {
+    fake.groupLink = '';
+  },
+  allowAgain: async (id) => id === '666@lid',
+  summaryLines: async () => ['💬 WhatsApp-группа: 3 участника'],
 };
 const published = [];
 const requireSrc = install({
   [at('whatsapp/channel.js')]: {
+    channelLink: (url) => url,
     createChannel: (options) => {
       fake.options = options;
       return {
@@ -28,6 +54,7 @@ const requireSrc = install({
         post: async (text) => fake.posted.push(text),
         info: () => fake.info,
         followers: () => fake.followers(),
+        use: async (fn) => fn({}),
       };
     },
   },
@@ -39,6 +66,13 @@ const requireSrc = install({
       published.push(deps);
       await deps.post('подборка');
       return published.length === 1 ? 'ok' : 'skip';
+    },
+  },
+  // Группа для общения — у неё свой тест (whatsapp-group).
+  [at('whatsapp/group.js')]: {
+    createGroup: (options) => {
+      fake.groupOptions = options;
+      return fake.group;
     },
   },
   [at('telegram/notify.js')]: { notifyAdmins: async () => {} },
@@ -106,4 +140,57 @@ test('подписчики канала для сводки — без долг�
     throw new Error('rate-overlimit');
   };
   assert.equal(await whatsapp.followers(), null, 'ошибка — тоже просто без числа');
+});
+
+// Группа для общения (владелец, 16.12.2026). Создаётся только по команде владельца.
+test('/whatsapp group — создаёт группу, повторно отдаёт ту же ссылку', async () => {
+  fake.info = { ...fake.info, status: 'open', lastError: '' };
+  assert.match(await whatsapp.command(''), /Группа: нет[^\n]*\/whatsapp group/);
+  const made = await whatsapp.command('group');
+  assert.match(made, /✅ Группа создана/);
+  assert.match(made, /https:\/\/chat\.whatsapp\.com\/ABC/);
+  assert.match(made, /сделайте .*админом/, 'номер заблокируют — группа должна остаться у владельца');
+  assert.match(await whatsapp.command('group'), /Группа уже есть/);
+  assert.match(await whatsapp.command(''), /Группа: https:\/\/chat\.whatsapp\.com\/ABC/);
+  assert.match(await whatsapp.command('group', 'off'), /отключ/);
+  assert.equal(fake.groupLink, '');
+
+  assert.match(await whatsapp.command('group', 'https://chat.whatsapp.com/XYZ'), /✅ Группа подключена: Своя &lt;группа>/);
+  assert.deepEqual(fake.group.calls.at(-1), ['attach', 'https://chat.whatsapp.com/XYZ']);
+
+  fake.groupError = 'not-authorized <1>';
+  assert.match(await whatsapp.command('group'), /Группа не создалась: not-authorized &lt;1>[\s\S]*\/whatsapp group https/);
+  fake.groupError = '';
+});
+
+test('группа работает на подключении канала, ссылка на неё — в подборках', async () => {
+  assert.equal(fake.group.started, 1, 'тема дня — вместе с подборками');
+  assert.equal(typeof fake.groupOptions.use, 'function');
+  await fake.options.onMessages('сокет', { messages: [] });
+  assert.deepEqual(fake.group.calls.at(-1), ['messages', 'сокет', { messages: [] }]);
+  fake.groupLink = 'https://chat.whatsapp.com/ABC';
+  assert.equal(await published[0].groupUrl(), 'https://chat.whatsapp.com/ABC');
+  fake.group.link = async () => {
+    throw new Error('база не ответила');
+  };
+  assert.equal(await published[0].groupUrl(), '', 'база не ответила — подборка выходит без строки про группу');
+});
+
+test('кнопка «Разрешить писать» под отчётом модератора', async () => {
+  const answers = [];
+  const edits = [];
+  const deps = { answer: async (id, text) => answers.push(text), edit: async (...args) => edits.push(args) };
+  const query = (data) => ({ id: 'q', data, message: { chat: { id: 1 }, message_id: 5 } });
+  assert.equal(await whatsapp.onCallback(query('gr:12'), deps), false, 'чужая кнопка');
+  assert.equal(await whatsapp.onCallback(query('wg:666@lid'), deps), true);
+  assert.match(answers[0], /снова может писать/);
+  assert.equal(edits.length, 1, 'кнопка убрана');
+  assert.equal(await whatsapp.onCallback(query('wg:1@lid'), deps), true);
+  assert.match(answers[1], /уже/);
+});
+
+test('строка группы в сводке — и без неё, если WhatsApp молчит', async () => {
+  assert.deepEqual(await whatsapp.groupLines(() => 0), ['💬 WhatsApp-группа: 3 участника']);
+  fake.group.summaryLines = () => new Promise(() => {});
+  assert.deepEqual(await whatsapp.groupLines(() => 0, { waitMs: 20 }), []);
 });

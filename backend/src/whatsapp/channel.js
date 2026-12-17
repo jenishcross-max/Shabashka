@@ -57,6 +57,8 @@ function createChannel({
   authState = (lib) => require('./auth').useDbAuthState(lib),
   clearAuth = () => require('./auth').clear(),
   later = (fn, ms) => setTimeout(fn, ms).unref(),
+  // Входящие — модератору группы (см. group.js): подключение у номера одно.
+  onMessages = async () => {},
 } = {}) {
   const code = inviteCode(invite);
   const number = String(phone || '').replace(/\D/g, '');
@@ -141,6 +143,10 @@ function createChannel({
       asked = true;
       return true;
     };
+    s.ev.on('messages.upsert', (batch) => {
+      if (s !== sock) return;
+      onMessages(s, batch).catch((err) => console.error('[whatsapp] сообщения группы:', err.message));
+    });
     s.ev.on('connection.update', (update) => {
       if (s !== sock) return; // старый сокет после переподключения
       onUpdate(lib, s, update, pair, askOnce).catch(fail);
@@ -272,6 +278,9 @@ function createChannel({
     }
   }
 
+  // Действие с подключённым сокетом — для группы (см. group.js).
+  const use = async (fn) => fn(await ready());
+
   // Подписчики канала — для сводки (см. telegram/summary.js). WhatsApp отдаёт их
   // строкой в thread_metadata.subscribers_count; нет числа или канал выключен —
   // null, и сводка просто не называет WhatsApp.
@@ -319,9 +328,9 @@ function createChannel({
     if (code) connect().catch(fail);
   }
 
-  const info = () => ({ status, name, lastError, phone: number });
+  const info = () => ({ status, name, jid, lastError, phone: number });
 
-  return { enabled: Boolean(code), start, link, post, info, followers };
+  return { enabled: Boolean(code), start, link, post, use, info, followers };
 }
 
 module.exports = { createChannel, inviteCode, channelLink };

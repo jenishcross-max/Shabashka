@@ -135,6 +135,17 @@ test('/whatsapp — админу, постороннему — нет', async ()
   assert.deepEqual(exchangeCalls, [{ whatsapp: '' }, { whatsapp: 'link' }]);
   assert.ok(tg.has(/💬 WhatsApp-канал/));
 
+  // Группа для общения: создать, отпустить, подключить готовую по ссылке.
+  exchangeCalls.length = 0;
+  await say('/whatsapp group');
+  await say('/whatsapp group off');
+  await say('/whatsapp group https://chat.whatsapp.com/ABCDEFGHIJKLMNOPQRSTUV?mode=ac_t');
+  assert.deepEqual(exchangeCalls, [
+    { whatsapp: 'group' },
+    { whatsapp: 'group', value: 'off' },
+    { whatsapp: 'group', value: 'https://chat.whatsapp.com/ABCDEFGHIJKLMNOPQRSTUV?mode=ac_t' },
+  ]);
+
   exchangeCalls.length = 0;
   await bot.handleUpdate({
     message: { chat: { id: 99, type: 'private' }, from: { id: 779 }, message_id: 7, text: '/whatsapp link' },

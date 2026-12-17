@@ -577,4 +577,4 @@ function summaryLines(n) {
   return parts.length ? [`🛡 Группа: ${parts.join(' · ')}`] : [];
 }
 
-module.exports = { onMessage, onCallback, summaryLines, judge, reset, LABELS };
+module.exports = { onMessage, onCallback, summaryLines, judge, foreignLink, flood, reset, LABELS };

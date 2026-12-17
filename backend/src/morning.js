@@ -23,10 +23,19 @@ function dayLabel(now = Date.now()) {
   return `${local.getUTCDate()} ${MONTHS[local.getUTCMonth()]}`;
 }
 
-// Название выпуска без эмодзи и даты — для кадра ролика в Instagram (см.
-// drawMorning в social/card.js): эмодзи на канвасе Render не рисуются.
-const MORNING_TITLE = 'Утро на Шабашке';
+// Выпуски со своей шапкой и своим первым кадром в Instagram (см. drawMorning в
+// social/card.js). «Утро» с 12 декабря 2026 открывается списком сумм, с 16-го так
+// же — вечер и подработка (docs/plans/2026-12-16-instagram-whatsapp.md). title —
+// отдельно от эмодзи: на канвасе Render эмодзи не рисуются.
+const LOOKS = {
+  morning: { title: 'Утро на Шабашке', emoji: '☕', tag: '#утронашабашке' },
+  evening: { title: 'Вечер на Шабашке', emoji: '🌙', tag: '#вечернашабашке' },
+  orders: { title: 'Подработка на сегодня', emoji: '🧰', tag: '#подработканасегодня' },
+};
+const lookOf = (look) => LOOKS[look] || LOOKS.morning;
 
-const morningHead = (now = Date.now()) => `☕ ${MORNING_TITLE} · ${dayLabel(now)}`;
+const headOf = (look, day) => `${lookOf(look).emoji} ${lookOf(look).title} · ${day}`;
+const morningHead = (now = Date.now()) => headOf('morning', dayLabel(now));
+const eveningHead = (now = Date.now()) => headOf('evening', dayLabel(now));
 
-module.exports = { morningHead, dayLabel, MORNING_TITLE };
+module.exports = { morningHead, eveningHead, headOf, lookOf, dayLabel };

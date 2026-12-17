@@ -58,6 +58,8 @@ test('переход считается по источнику, а роботы
   assert.equal(await go('prodazhi/kuda-to'), 'https://t.me/shabashka_test_bot?start=sub_prodazhi');
   // Кнопка под вакансией в Telegram-группе (см. groupButton в subscriptions.js).
   assert.equal(await go('obshchepit/telegram'), 'https://t.me/shabashka_test_bot?start=sub_obshchepit');
+  // Строка про бота в подборке WhatsApp-канала (см. whatsapp/digest.js).
+  assert.equal(await go('menu/whatsapp'), 'https://t.me/shabashka_test_bot?start');
   await go('obshchepit');
   // Threads, Telegram и WhatsApp сами открывают ссылку, чтобы нарисовать превью.
   await go('obshchepit/threads', { 'user-agent': 'facebookexternalhit/1.1' });
@@ -66,6 +68,7 @@ test('переход считается по источнику, а роботы
     'sub.click.site',
     'sub.click.other',
     'sub.click.telegram',
+    'sub.click.whatsapp',
     'sub.click.other',
   ]);
 });

@@ -357,10 +357,12 @@ function exchangeStubs() {
     // в тестах хватает того, что команда до него доходит.
     [at('whatsapp/index.js')]: {
       start: () => {},
-      command: async (arg) => {
-        calls.push({ whatsapp: arg });
+      command: async (arg, value) => {
+        calls.push({ whatsapp: arg, ...(value ? { value } : {}) });
         return '💬 WhatsApp-канал';
       },
+      onCallback: async () => false,
+      groupLines: async () => [],
     },
   };
 }

@@ -120,3 +120,29 @@ test('в строке списка — должность без «Требуе�
 test('на обложке подсвечена первая строка', () => {
   assert.ok(card.MORNING_COVER_AT < card.MORNING_SECONDS / 5, 'подсветка ещё на первой строке');
 });
+
+// 16 декабря 2026: тот же кадр-список — у «🌙 Вечера» (оплата за день) и у
+// «🧰 Подработки на сегодня». Цвет у каждого свой, чтобы выпуски различались в сетке.
+const evening = { ...morning, look: 'evening', head: 'Топ-5 с оплатой за день', note: '' };
+const dayOrders = { ...morning, look: 'orders', head: '5 свежих заказов', note: '' };
+
+test('вечер и подработка — тот же список, но свой цвет', () => {
+  const bg = (m) => {
+    const frame = card.createRenderer(items, { ...opts, morning: m }).frame(0);
+    assert.ok(amberIn(frame, 380, 1000) > 500, `${m.look}: суммы на нулевом кадре`);
+    return pixel(frame, 20, 20);
+  };
+  const night = bg(evening);
+  const green = bg(dayOrders);
+  assert.ok(night.b > night.r && night.b > night.g, `вечер — синий, а вышел ${JSON.stringify(night)}`);
+  assert.ok(green.g > green.r && green.g > green.b, `подработка — зелёная, а вышла ${JSON.stringify(green)}`);
+});
+
+test('подпись вечера и подработки — своя шапка и свой тег', () => {
+  const night = video.caption(items, null, { ...opts, morning: evening });
+  assert.match(night, /^🌙 Вечер на Шабашке · 10 декабря\n💰 Топ-5 с оплатой за день\n\n1\. /);
+  assert.equal(night.split('\n').pop().split(' ')[0], '#вечернашабашке');
+  const day = video.caption(items, null, { ...opts, morning: dayOrders });
+  assert.match(day, /^🧰 Подработка на сегодня · 10 декабря\n💰 5 свежих заказов\n/);
+  assert.equal(day.split('\n').pop().split(' ')[0], '#подработканасегодня');
+});

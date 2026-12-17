@@ -62,9 +62,10 @@ const requireSrc = install({
   // Подписка в боте ходит в базу — сводке хватает её чисел.
   [at('telegram/subscriptions.js')]: { stats: async () => botStats() },
   // WhatsApp-канал: по умолчанию не подключён — в строке подписчиков его нет.
-  [at('whatsapp/index.js')]: { followers: async () => waFollowers },
+  [at('whatsapp/index.js')]: { followers: async () => waFollowers, groupLines: async () => waGroup },
 });
 let waFollowers = null;
+let waGroup = [];
 
 let botStats = () => ({
   chats: 45,
@@ -181,6 +182,11 @@ test('бот: профессии подписчиков и переходы за
     stats.counters['sub.click.other'] = 1;
     assert.match((await summary.build()).text, /из Threads 7 · с сайта 3 · без метки 1\n/);
 
+    // Строка про бота в подборке WhatsApp-канала (см. tailFor в whatsapp/digest.js).
+    stats.counters['sub.click.whatsapp'] = 5;
+    assert.match((await summary.build()).text, /с сайта 3 · из WhatsApp 5 · без метки 1\n/);
+    delete stats.counters['sub.click.whatsapp'];
+
     // Кнопка под вакансией в Telegram-группе (см. groupButton в subscriptions.js).
     stats.counters['sub.click.telegram'] = 4;
     assert.match((await summary.build()).text, /из Threads 7 · с сайта 3 · из группы 4 · без метки 1\n/);
@@ -243,6 +249,12 @@ test('WhatsApp-канал — сколько подборок вышло и по
   assert.match(text, /💬 WhatsApp: 4 · мало данных 1 · не вышло 1\n/);
   for (const key of ['wa.ok', 'wa.skip', 'wa.fail']) delete stats.counters[key];
   assert.doesNotMatch((await summary.build()).text, /WhatsApp:/, 'канал выключен — строки нет');
+
+  // Группа для общения (см. src/whatsapp/group.js).
+  assert.doesNotMatch((await summary.build()).text, /WhatsApp-группа/);
+  waGroup = ['💬 WhatsApp-группа: 34 участника · удалил 3'];
+  assert.match((await summary.build()).text, /\n💬 WhatsApp-группа: 34 участника · удалил 3\n/);
+  waGroup = [];
 });
 
 test('часы сводки: off выключает, мусор отбрасывается', () => {

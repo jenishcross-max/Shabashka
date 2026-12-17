@@ -1,25 +1,47 @@
-// WhatsApp-канал Шабашки: подключение второго номера (channel.js) и подборки по
-// расписанию (digest.js). Здесь — сборка из переменных Render и текст команды
+// WhatsApp-канал Шабашки: подключение второго номера (channel.js), подборки по
+// расписанию (digest.js) и группа для общения (group.js). Здесь — сборка из переменных Render и текст команды
 // /whatsapp для бота. Пустой WA_CHANNEL — всё выключено, Baileys не грузится.
 const tg = require('../telegram/api');
 const { notifyAdmins } = require('../telegram/notify');
-const { createChannel } = require('./channel');
+const { createChannel, channelLink } = require('./channel');
+const { createGroup } = require('./group');
 const digest = require('./digest');
 
 const channel = createChannel({
   invite: process.env.WA_CHANNEL,
   phone: process.env.WA_PHONE,
   notify: (text) => notifyAdmins(text),
+  onMessages: (...args) => group.onMessages(...args),
 });
 
 let deps = null;
+let allow = async () => [];
 
-// siteUrl(type) — адрес списка на сайте, pretty(url) — как его показать.
-function start({ siteUrl, pretty }) {
+const group = createGroup({
+  use: (fn) => channel.use(fn),
+  isOpen: () => channel.info().status === 'open',
+  ownChannel: () => channel.info().jid,
+  channelUrl: channelLink(process.env.WA_CHANNEL),
+  report: (text, extra) => notifyAdmins(text, extra),
+  allow: () => allow(),
+});
+
+// siteUrl(type) — адрес списка на сайте, pretty(url) — как его показать, botUrl —
+// ссылка на бота для подборок, allowed() — чьи ссылки t.me можно в группе.
+function start({ siteUrl, pretty, botUrl = '', allowed }) {
   if (!channel.enabled) return;
-  deps = { siteUrl, pretty, post: (text) => channel.post(text) };
+  if (allowed) allow = allowed;
+  deps = {
+    siteUrl,
+    pretty,
+    botUrl,
+    post: (text) => channel.post(text),
+    // Не ответила база — подборка выходит без строки про группу.
+    groupUrl: () => group.link().catch(() => ''),
+  };
   channel.start();
   digest.start(deps);
+  group.start();
 }
 
 const STATUS = {
@@ -60,8 +82,45 @@ async function nowText() {
   return `⚠️ Подборка не вышла: ${tg.esc(channel.info().lastError || 'причина — в логах Render')}`;
 }
 
-function statusText() {
+// Создать группу, взять готовую по ссылке или отпустить.
+async function groupText(value) {
+  if (value === 'off') {
+    await group.off();
+    return '✅ Группу отключил: бот в ней больше не пишет и ничего не удаляет. Сама группа осталась в WhatsApp.';
+  }
+  if (value) {
+    try {
+      const { link, name } = await group.attach(value);
+      return `✅ Группа подключена: ${tg.esc(name || link)}. Бот убирает мусор и раз в день задаёт тему.`;
+    } catch (err) {
+      return `⚠️ Группу не подключил: ${tg.esc(err.message)}`;
+    }
+  }
+  try {
+    const { link, created } = await group.create();
+    if (!created) return `💬 Группа уже есть: ${tg.esc(link)}`;
+    return [
+      `✅ Группа создана: ${tg.esc(link)}`,
+      '',
+      'Что сделать один раз:',
+      '1. Откройте ссылку со своего телефона и вступите.',
+      '2. На втором телефоне сделайте свой основной номер админом: если второй номер заблокируют, группа останется у вас.',
+      '',
+      'Дальше всё само: ссылка на группу пойдёт в посты канала, бот убирает мусор и раз в день задаёт тему.',
+    ].join('\n');
+  } catch (err) {
+    return [
+      `⚠️ Группа не создалась: ${tg.esc(err.message)}`,
+      '',
+      'Можно создать её руками на втором телефоне и прислать мне ссылку-приглашение:',
+      '/whatsapp group https://chat.whatsapp.com/…',
+    ].join('\n');
+  }
+}
+
+async function statusText() {
   const info = channel.info();
+  const groupLink = await group.link().catch(() => '');
   const hours = digest.HOURS.length
     ? `${digest.HOURS.map((h) => `${h}:00`).join(', ')} (в ${digest.ORDERS_HOUR}:00 — подработка)`
     : 'выключены (WA_HOURS=off)';
@@ -71,40 +130,66 @@ function statusText() {
     ...(info.name ? [`Канал: ${tg.esc(info.name)}`] : []),
     `Номер: ${info.phone ? `+${info.phone}` : 'не задан (WA_PHONE)'}`,
     `Подборки: ${hours}`,
+    `Группа: ${groupLink ? tg.esc(groupLink) : 'нет, создать — /whatsapp group'}`,
     ...(info.lastError ? [`Последняя ошибка: ${tg.esc(info.lastError)}`] : []),
     '',
     '/whatsapp link — привязать второй номер',
     '/whatsapp now — выложить подборку сейчас',
+    ...(groupLink ? ['/whatsapp group off — отпустить группу'] : []),
   ].join('\n');
 }
 
-// /whatsapp, /whatsapp link, /whatsapp now — ответ боту готовым HTML.
-async function command(arg = '') {
+// /whatsapp, /whatsapp link, now, group [off | ссылка] — ответ боту готовым HTML.
+async function command(arg = '', value = '') {
   if (!channel.enabled) {
     return '💬 WhatsApp-канал выключен: в Render не задан WA_CHANNEL (см. README, «WhatsApp-канал»).';
   }
   if (arg === 'link') return linkText();
   if (arg === 'now') return nowText();
+  if (arg === 'group') return groupText(value);
   return statusText();
 }
 
-// Подписчики канала для сводки. Сводку WhatsApp не задерживает: не подключён —
-// сразу null (будить его ради числа незачем), не ответил за waitMs или ошибся —
-// тоже null, и в строке «👥 Подписчики» просто нет WhatsApp.
-async function followers({ waitMs = 10 * 1000 } = {}) {
-  if (!channel.enabled || channel.info().status !== 'open') return null;
+// «↩️ Разрешить писать» под отчётом модератора группы. Только для админов — это
+// проверяет bot.js до вызова; deps — те же, что у groupGuard.onCallback.
+async function onCallback(query, { answer, edit }) {
+  const m = /^wg:(.+)$/.exec(String(query.data || ''));
+  if (!m) return false;
+  const done = await group.allowAgain(m[1]);
+  await answer(query.id, done ? 'Разрешил — он снова может писать в группу' : 'Запрет уже снят');
+  if (query.message) {
+    await edit(query.message.chat.id, query.message.message_id, { reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  }
+  return true;
+}
+
+// Сводку WhatsApp не задерживает: не ответил за waitMs или ошибся — fallback.
+async function within(waitMs, what, fallback, ask) {
   let timer;
   const late = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(null), waitMs);
+    timer = setTimeout(() => resolve(fallback), waitMs);
   });
   try {
-    return await Promise.race([channel.followers(), late]);
+    return await Promise.race([ask(), late]);
   } catch (err) {
-    console.error('[whatsapp] подписчики канала:', err.message);
-    return null;
+    console.error(`[whatsapp] ${what}:`, err.message);
+    return fallback;
   } finally {
     clearTimeout(timer);
   }
 }
 
-module.exports = { start, command, followers };
+// Подписчики канала для сводки. Не подключён — сразу null (будить его ради числа
+// незачем), и в строке «👥 Подписчики» просто нет WhatsApp.
+async function followers({ waitMs = 10 * 1000 } = {}) {
+  if (!channel.enabled || channel.info().status !== 'open') return null;
+  return within(waitMs, 'подписчики канала', null, () => channel.followers());
+}
+
+// Строка сводки про группу; n(key) — счётчик дня.
+async function groupLines(n, { waitMs = 10 * 1000 } = {}) {
+  if (!channel.enabled) return [];
+  return within(waitMs, 'группа в сводке', [], () => group.summaryLines(n));
+}
+
+module.exports = { start, command, onCallback, followers, groupLines };

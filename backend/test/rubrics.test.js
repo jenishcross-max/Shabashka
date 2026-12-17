@@ -148,7 +148,18 @@ test('подработка — с 13:00, студенты — по понеде�
   shared.length = 0;
   await rubrics.tick(deps, bishkek(6, 13, 5));
   assert.match(shared[0].text, /^🧰 Подработка на сегодня/);
-  assert.equal(shared[0].morning, undefined, 'кадр «Утро на Шабашке» — только у утреннего топа');
+  // Кадр-список, как у «Утра», — свой у подработки (16.12.2026): суммы видны сразу.
+  assert.deepEqual(shared[0].morning, {
+    look: 'orders',
+    day: '6 октября',
+    head: '3 свежих заказа',
+    rows: [
+      { pay: '3 000 сом', title: 'Покрасить забор' },
+      { pay: 'По договорённости', title: 'Грузчик на 2 часа' },
+      { pay: '1 500 сом', title: 'Собрать шкаф' },
+    ],
+    note: '',
+  });
   assert.match(shared[0].text, /1\. Покрасить забор — 3 000 сом, Бишкек\n2\. Грузчик на 2 часа — Бишкек/);
   assert.match(shared[0].text, /Все заказы — шабашка\.com\/orders/);
   assert.equal(await rubrics.tick(deps, bishkek(6, 17, 5)), null, 'вторник — студентов нет');
@@ -287,7 +298,14 @@ test('вечером — склад, стройка и офис (18:00) и оп�
   assert.equal(shared[0].collection, 'Склад, стройка, офис');
 
   assert.equal(await rubrics.tick(deps, bishkek(6, 20, 5)), 'ok');
-  assert.match(shared[1].text, /^💵 Оплата за день — свежие вакансии\n\n1\. Грузчик на день — 2 000 сом в день, Бишкек\n/);
+  // Вечерний выпуск — со своей шапкой, как «Утро» (16.12.2026).
+  assert.match(
+    shared[1].text,
+    /^🌙 Вечер на Шабашке · \d+ октября\n💵 Оплата за день — свежие вакансии\n\n1\. Грузчик на день — 2 000 сом в день, Бишкек\n/
+  );
+  assert.equal(shared[1].morning.look, 'evening');
+  assert.equal(shared[1].morning.head, '3 вакансии с оплатой за день');
+  assert.deepEqual(shared[1].morning.rows[0], { pay: 'от 2 000 сом в день', title: 'Грузчик на день' });
   assert.match(shared[1].text, /🔔 Подпишись — работа с оплатой за день каждый вечер$/);
   assert.equal(shared[1].collection, 'Оплата за день');
 });

@@ -5,6 +5,7 @@ const instagram = require('./instagram');
 const threads = require('./threads');
 const net = require('./net');
 const quota = require('./quota');
+const { clean, unitText } = require('../salaryUnit');
 const tokens = require('./tokens');
 const adTracker = require('./adTracker');
 const leads = require('./leads');
@@ -552,18 +553,36 @@ async function runBatch(entries, opts = {}) {
   });
 }
 
-// Пачка из очереди. Вакансии — по профессии головы очереди: у всех сорока роликов
+// Шабашка: разовый заказ, оплата за день, склад, стройка, уборка. Такие ролики
+// смотрят лучше всего, и лучше — по одному на ролик: за 25.11–16.12.2026 медиана
+// 492 просмотра у одиночного заказа против 283 у подборки из двух-трёх вакансий,
+// и 8 из 9 роликов с объявлениями, набравших от 700 просмотров, — они
+// (docs/plans/2026-12-16-instagram-whatsapp.md).
+// У студенческих свой синий выпуск, их не трогаем.
+const HOT_CATEGORIES = new Set(['Склад и грузчики', 'Стройка и разнорабочие', 'Уборка']);
+function isHot({ listingType, parsed }) {
+  if (!parsed || parsed.for_students) return false;
+  if (listingType === 'order') return true;
+  if (listingType !== 'vacancy') return false;
+  return HOT_CATEGORIES.has(parsed.category) || Boolean(clean(parsed.budget) && unitText(parsed.budget) === 'DAY');
+}
+// Сколько шабашек успеет выйти по одной, пока не вышел их срок: выпуск через один
+// — их. Больше — едут пачкой: лучше в подборке, чем выброшенными.
+const HOT_SOLO_MAX = Math.max(1, Math.floor(QUEUE_TTL_MS / RELEASE_INTERVAL_MS / 2));
+
+// Пачка из очереди (hot — только шабашки или только остальные, size — сколько
+// брать). Вакансии — по профессии головы очереди: у всех сорока роликов
 // в день была одна шапка «Вакансии дня», а лучше всех смотрят тематические
 // (аудит 12 ноября 2026, см. docs/research). Своих на пачку не набралось —
 // добираем следующими по очереди: ролик не ждёт, пока наберётся профессия,
 // иначе очередь не успевала бы за потоком.
-function takeBatch(q) {
-  const head = q[0];
+function takeBatch(q, { hot, size = BATCH_SIZE } = {}) {
+  const pool = hot === undefined ? q : q.filter((entry) => isHot(entry) === hot);
+  const head = pool[0];
   const category = head && head.listingType === 'vacancy' && head.parsed && head.parsed.category;
-  if (!category) return q.splice(0, BATCH_SIZE);
-  const picked = q.filter((entry) => entry.parsed && entry.parsed.category === category).slice(0, BATCH_SIZE);
-  for (const entry of q) {
-    if (picked.length >= BATCH_SIZE) break;
+  const picked = (category ? pool.filter((entry) => entry.parsed && entry.parsed.category === category) : pool).slice(0, size);
+  for (const entry of pool) {
+    if (picked.length >= size) break;
     if (!picked.includes(entry)) picked.push(entry);
   }
   for (const entry of picked) q.splice(q.indexOf(entry), 1);
@@ -587,16 +606,28 @@ function batchTitle(entries) {
 // день вакансии. Неполная пачка уезжает так же, как полная, — в этом и смысл
 // расписания: ничто не ждёт компанию дольше своего срока.
 //
+// Шабашки идут первыми и по одной (см. isHot), через выпуск — остальные: иначе
+// они не дождались бы очереди вовсе. Платного здесь не бывает: оно уезжает сразу,
+// мимо расписания (см. shareListing).
+//
 // Намеренно без await: сборка и обработка на стороне Meta занимают минуты, а
 // таймер должен вернуться сразу.
+let lastWasHot = false;
 function release() {
   dropStale();
-  const queues = [...waiting.values()].filter((q) => q.length);
-  if (!queues.length) return 0;
-  // Платное объявление ставится в голову своей очереди (см. shareListing), так
-  // что по первому элементу видно и срочность, и возраст.
-  queues.sort((a, b) => (b[0].priority ? 1 : 0) - (a[0].priority ? 1 : 0) || a[0].at - b[0].at);
-  const entries = takeBatch(queues[0]);
+  // Чья пачка ждёт дольше всех — среди шабашек или среди остальных.
+  const oldest = (hot) =>
+    [...waiting.values()]
+      .map((q) => ({ q, own: q.filter((entry) => isHot(entry) === hot) }))
+      .filter(({ own }) => own.length)
+      .sort((a, b) => a.own[0].at - b.own[0].at)[0];
+  const hotQueue = oldest(true);
+  const restQueue = oldest(false);
+  if (!hotQueue && !restQueue) return 0;
+  const hot = Boolean(hotQueue) && !(lastWasHot && restQueue);
+  lastWasHot = hot;
+  const { q, own } = hot ? hotQueue : restQueue;
+  const entries = takeBatch(q, { hot, size: hot && own.length <= HOT_SOLO_MAX ? 1 : BATCH_SIZE });
   runBatch(entries, { collection: batchTitle(entries) }).catch((err) => console.error('Автопостинг (ролик):', err));
   return entries.length;
 }
@@ -1015,7 +1046,7 @@ async function shareListing(parsed, listingType, siteLink, ctx, { priority = fal
     // Название с оглядкой на размер пачки: ролик из одного объявления называется
     // «Вакансия дня», и обещать в ответе «Вакансии дня» нельзя — в Instagram
     // уедет не то, что написано в чате.
-    result.collection = card.collectionTitle(queueKey(listingType, parsed), BATCH_SIZE);
+    result.collection = card.collectionTitle(queueKey(listingType, parsed), isHot(entry) ? 1 : BATCH_SIZE);
   } else {
     skipped.push('instagram');
     console.log('[instagram] не настроен — пропускаю');

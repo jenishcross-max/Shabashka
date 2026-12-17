@@ -18,8 +18,8 @@ const { BOT_UA_RE } = require('../bots');
 const router = express.Router();
 
 // telegram — кнопка под вакансией в Telegram-группе (см. groupButton в
-// telegram/subscriptions.js).
-const SOURCES = ['threads', 'site', 'telegram'];
+// telegram/subscriptions.js), whatsapp — строка в подборке WhatsApp-канала.
+const SOURCES = ['threads', 'site', 'telegram', 'whatsapp'];
 
 // Имя бота не меняется, пока не сменят токен, — а токен меняется с перезапуском.
 let username = null;

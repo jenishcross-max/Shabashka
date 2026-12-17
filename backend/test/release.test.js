@@ -91,24 +91,62 @@ test('объявление больше не уезжает в ту же сек�
 });
 
 test('выпуск берёт не больше пачки и только у одного типа', async () => {
-  for (const n of [2, 3, 4]) await share(`Заказ ${n}`, 'order');
+  assert.equal(social.release(), 1, '«Заказ 1» из прошлого теста');
+  for (const n of [1, 2, 3, 4]) await share(`Объявление ${n}`, 'board');
   await share('Вакансия 1', 'vacancy');
-  assert.deepEqual(byType(), { order: 4, vacancy: 1 });
+  assert.deepEqual(byType(), { board: 4, vacancy: 1 });
 
   const sent = social.release();
   assert.equal(sent, 3, 'в ролик едут три объявления, а не все четыре');
-  assert.deepEqual(byType(), { order: 1, vacancy: 1 });
-  assert.deepEqual(await lastReel(), ['Заказ 1', 'Заказ 2', 'Заказ 3'], 'в порядке поступления');
+  assert.deepEqual(byType(), { board: 1, vacancy: 1 });
+  assert.deepEqual(await lastReel(), ['Объявление 1', 'Объявление 2', 'Объявление 3'], 'в порядке поступления');
 });
 
 test('неполная пачка выезжает так же — иначе редкий тип не доедет никогда', async () => {
-  // В очереди по одному заказу и одной вакансии. Заказ ждёт дольше — он и едет,
-  // хотя до тройки ему далеко.
+  // В очереди по одному объявлению и одной вакансии. Объявление ждёт дольше — оно
+  // и едет, хотя до тройки ему далеко.
   assert.equal(social.release(), 1);
-  assert.deepEqual(await lastReel(), ['Заказ 4']);
+  assert.deepEqual(await lastReel(), ['Объявление 4']);
   assert.equal(social.release(), 1, 'следующим выпуском уезжает вакансия');
   assert.deepEqual(await lastReel(), ['Вакансия 1']);
   assert.equal(social.release(), 0, 'пустая очередь — выпускать нечего');
+});
+
+// 219 роликов профиля за 25.11–16.12.2026 (docs/plans/2026-12-16-instagram-whatsapp.md):
+// разовый заказ один на ролик — медиана 492 просмотра, две-три вакансии — 283.
+test('шабашка едет первой и одна в ролике, остальные — пачкой, по очереди', async () => {
+  const job = (title, extra) =>
+    social.shareListing({ ...listing(title), ...extra }, 'vacancy', 'шабашка.com/x', { chatId: 1 });
+  await job('Кассир', { category: 'Продажи', budget: 35000 });
+  await job('Менеджер', { category: 'Продажи', budget: 40000 });
+  const order = await share('Выгрузить машину', 'order');
+  assert.equal(order.collection, 'Заказ дня', 'едет один — в ответе так и сказано');
+  await job('Посудомойка на день', { category: 'Общепит', budget: 1500 });
+  await job('Разнорабочий', { category: 'Стройка и разнорабочие', budget: 45000 });
+  await job('Консультант', { category: 'Продажи', budget: 10 });
+
+  const reels = [];
+  for (let i = 0; i < 4; i += 1) {
+    social.release();
+    reels.push(await lastReel());
+  }
+  assert.deepEqual(reels, [
+    ['Выгрузить машину'],
+    ['Кассир', 'Менеджер', 'Консультант'],
+    ['Посудомойка на день'],
+    ['Разнорабочий'],
+  ]);
+  assert.equal(social.release(), 0);
+});
+
+// Одиночных мест на шесть часов ожидания — около шести. Набралось больше —
+// собираем по три: лучше в подборке, чем выброшенным по сроку.
+test('шабашек больше, чем успеет выйти по одной, — едут по три', async () => {
+  for (let n = 1; n <= 9; n += 1) await share(`Шабашка ${n}`, 'order');
+  assert.equal(social.release(), 3);
+  assert.deepEqual(await lastReel(), ['Шабашка 1', 'Шабашка 2', 'Шабашка 3']);
+  assert.equal(social.release(), 1, 'осталось шесть — снова по одной');
+  while (social.release()) await settle();
 });
 
 test('платная реклама не ждёт расписания и едет своим роликом, без попутчиков', async () => {
@@ -167,9 +205,9 @@ test('вакансии одной профессии едут одним рол�
   const job = (title, category) =>
     social.shareListing({ ...listing(title), category }, 'vacancy', 'шабашка.com/x', { chatId: 1 });
   await job('Повар', 'Общепит');
-  await job('Грузчик 1', 'Склад и грузчики');
+  await job('Продавец 1', 'Продажи');
   await job('Официант', 'Общепит');
-  await job('Грузчик 2', 'Склад и грузчики');
+  await job('Продавец 2', 'Продажи');
   await job('Бариста', 'Общепит');
   await job('Мойщик', 'Автомойка, СТО и АЗС');
 
@@ -180,7 +218,7 @@ test('вакансии одной профессии едут одним рол�
   // Своих на тройку не набралось — добираем следующими по очереди: ролик не
   // должен ждать, пока наберётся профессия, иначе очередь не успеет за потоком.
   assert.equal(social.release(), 3);
-  assert.deepEqual(await lastReel(), ['Грузчик 1', 'Грузчик 2', 'Мойщик']);
+  assert.deepEqual(await lastReel(), ['Продавец 1', 'Продавец 2', 'Мойщик']);
   assert.equal(collections.at(-1), 'Вакансии дня', 'смешанный ролик — общая шапка');
 
   await job('Охранник', 'Охрана');

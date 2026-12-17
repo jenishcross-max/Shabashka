@@ -9,7 +9,7 @@ const card = require('./card');
 const music = require('./music');
 const { payText } = require('../salaryUnit');
 const students = require('../students');
-const { MORNING_TITLE } = require('../morning');
+const { headOf, lookOf } = require('../morning');
 
 // Бинарник ffmpeg приходит npm-пакетом под текущую платформу — на Render его
 // нет в системе, а ставить через apt в бесплатном плане некуда.
@@ -254,9 +254,8 @@ function adLine() {
 
 // Подпись под постом. items — [{ parsed, listingType, siteLink }, ...], те же
 // объявления и в том же порядке, что и карточки в ролике.
-// Утренний топ (см. drawMorning в card.js) — свой тег: по нему выпуски
-// собираются в одну ленту, как рубрика.
-const MORNING_TAG = '#утронашабашке';
+// У выпуска с кадром-списком (см. drawMorning в card.js) — свой тег: по нему
+// выпуски собираются в одну ленту, как рубрика.
 
 function caption(items, credit, opts = {}) {
   // Шапка та же, что и на кадре: «Заказы дня · 31 июля». В ленте подпись видна
@@ -265,7 +264,7 @@ function caption(items, credit, opts = {}) {
   // Шабашке · 10 декабря» и «💰 Топ-5 вакансий дня по зарплате».
   const morning = opts.morning && opts.morning.day ? opts.morning : null;
   const lines = morning
-    ? [`☕ ${MORNING_TITLE} · ${morning.day}`, `💰 ${morning.head}`, '']
+    ? [headOf(morning.look, morning.day), `💰 ${morning.head}`, '']
     : [
         `📋 ${
           opts.collection ||
@@ -291,7 +290,7 @@ function caption(items, credit, opts = {}) {
   // Автора трека называем обязательно: музыка в фонотеке под Creative Commons,
   // и указание автора — условие, на котором её вообще можно использовать.
   if (credit) lines.push('', credit);
-  lines.push('', hashtagsFor(items, morning ? MORNING_TAG : ''));
+  lines.push('', hashtagsFor(items, morning ? lookOf(morning.look).tag : ''));
 
   return lines.join('\n');
 }

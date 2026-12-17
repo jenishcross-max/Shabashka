@@ -60,7 +60,7 @@ function fakeLib() {
   };
 }
 
-function setup({ registered = false, invite = INVITE } = {}) {
+function setup({ registered = false, invite = INVITE, onMessages } = {}) {
   const lib = fakeLib();
   const creds = { registered };
   const notes = [];
@@ -68,6 +68,7 @@ function setup({ registered = false, invite = INVITE } = {}) {
   let cleared = 0;
   const channel = createChannel({
     invite,
+    onMessages,
     phone: '+996 700 123 456',
     notify: async (text) => notes.push(text),
     load: async () => lib,
@@ -252,4 +253,23 @@ test('ссылка на канал — через сайт со счётчико
   assert.equal(channelLink(INVITE, 'https://xn--80aaac0cyed.com/', 'telegram'), 'https://xn--80aaac0cyed.com/w/telegram');
   assert.equal(channelLink(INVITE, '', 'telegram'), 'https://whatsapp.com/channel/0029VbDkFgd90x2sGL6f6m0p');
   assert.equal(channelLink('', 'https://xn--80aaac0cyed.com', 'telegram'), '', 'канала нет — и ссылки нет');
+});
+
+// Группа для общения (см. src/whatsapp/group.js) живёт на том же подключении: второй
+// вход с того же номера выбил бы первый.
+test('группа: сообщения — модератору, действия — через тот же сокет, канал знает свой id', async () => {
+  const got = [];
+  const { lib, channel } = setup({ registered: true, onMessages: async (sock, batch) => got.push([sock, batch]) });
+  channel.start();
+  await flush();
+  const [s] = lib.sockets;
+  s.emit({ connection: 'open' });
+  s.ev.emit('messages.upsert', { type: 'notify', messages: [1] });
+  await flush();
+  assert.deepEqual(got, [[s, { type: 'notify', messages: [1] }]]);
+  assert.equal(await channel.use(async (sock) => sock === s), true);
+  assert.equal(channel.info().jid, '');
+  await channel.post('текст');
+  assert.equal(channel.info().jid, '120363@newsletter');
+  await assert.rejects(setup({ invite: '' }).channel.use(async () => {}), /выключен/);
 });

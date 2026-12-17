@@ -1,6 +1,8 @@
 // Подборки в WhatsApp-канал по расписанию (см. src/whatsapp/digest.js): пять раз
-// в день, в 15:00 — подработка, в остальные — вакансии новее прошлой подборки.
-// Номеров в посте нет, у каждой строки — ссылка на сайт с меткой WhatsApp.
+// в день, и у каждого выпуска своё лицо (16 декабря 2026): 9:00 — топ по
+// зарплате, 12:00 и 18:00 — свежие вакансии, 15:00 — подработка, 21:00 — оплата
+// за день, в воскресенье в 12:00 — сколько платят. Номеров в посте нет, у каждой
+// строки — ссылка на сайт с меткой WhatsApp.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -40,7 +42,23 @@ const data = {
   ],
   orders: [order(7, 'Покрасить забор', 3000), order(6, 'Собрать шкаф', null), order(5, 'Перевезти диван', 1500)],
   ordersTwoDays: [],
+  top: [
+    vacancy(14, '*Водитель* на _грузовик_', 60000),
+    vacancy(9, 'Повар в кафе', 40000, 50000),
+    vacancy(8, 'Кассир, звоните 0700 123 456', 35000),
+  ],
+  topTwoDays: [],
+  daily: [vacancy(21, 'Грузчик на день', 2500), vacancy(22, 'Уборка офиса', 1500), vacancy(23, 'Посудомойщица', 1200)],
+  stats: [
+    { category: 'Общепит', n: 48, median: 30000 },
+    { category: 'Стройка', n: 31, median: 45000 },
+    { category: 'Торговля', n: 22, median: 28000 },
+  ],
   failRepo: false,
+};
+const query = (rows) => {
+  if (data.failRepo) throw new Error('база не ответила');
+  return rows;
 };
 const asked = [];
 const requireSrc = install({
@@ -51,6 +69,9 @@ const requireSrc = install({
       return data.vacancies;
     },
     freshOrders: async ({ hours = 24 } = {}) => (hours > 24 ? data.ordersTwoDays : data.orders),
+    topSalary: async ({ days }) => query(days > 1 ? data.topTwoDays : data.top),
+    dailyPay: async () => query(data.daily),
+    salaryStats: async () => query(data.stats),
   },
   [at('telegram/feedStats.js')]: stats.feedStats,
 });
@@ -79,43 +100,51 @@ test('подборка в 9:00 — один раз; проспали больш�
   assert.equal(stats.counters['wa.ok'], 1);
 });
 
-// Первая подборка дня — «Утро на Шабашке» с датой, как утренний топ в Threads и
-// группе (см. src/morning.js, аудит 12 ноября 2026).
-test('текст: свежие вакансии со ссылками на сайт, без номеров и без разметки WhatsApp', () => {
+// Первая подборка дня — «Утро на Шабашке» с датой, тот же топ по зарплате, что в
+// Threads и группе (см. src/morning.js). Сумма — первой и жирным: за ней и идут.
+test('9:00 — топ по зарплате: суммы жирным, ссылки на сайт, без номеров и чужой разметки', () => {
   const [text] = posted;
   assert.equal(
-    text,
+    text.split('\n').slice(0, -1).join('\n'),
     [
-      '☕ Утро на Шабашке · 10 ноября',
+      '*☕ Утро на Шабашке · 10 ноября*',
+      '💰 Топ-3 вакансии дня по зарплате',
       '',
-      '1. Водитель на грузовик — от 60 000 сом, Бишкек',
+      '1. *от 60 000 сом* — Водитель на грузовик, Бишкек',
       '👉 шабашка.com/vacancies/14?s=w',
       '',
-      '2. Повар в кафе — 40 000–50 000 сом, Бишкек',
-      '👉 шабашка.com/vacancies/13?s=w',
+      '2. *40 000–50 000 сом* — Повар в кафе, Бишкек',
+      '👉 шабашка.com/vacancies/9?s=w',
       '',
-      '3. Грузчик, звоните — Бишкек',
-      '👉 шабашка.com/vacancies/11?s=w',
+      '3. *от 35 000 сом* — Кассир, звоните, Бишкек',
+      '👉 шабашка.com/vacancies/8?s=w',
       '',
       'Все вакансии: шабашка.com/vacancies?s=w',
-      'Перешлите тому, кто ищет работу 🙌',
     ].join('\n')
   );
   assert.doesNotMatch(text, /0700|996/, 'номеров нет: звонок — с карточки на сайте');
+  assert.equal(settings.get('wa:last_vacancy_id'), undefined, 'топ курсор свежих вакансий не двигает');
 });
 
-test('курсор: следующая подборка — только новее вышедшей', async () => {
-  assert.equal(settings.get('wa:last_vacancy_id'), '14');
+test('12:00 — свежие вакансии, без тех, что уже были в утреннем топе', async () => {
+  settings.set('wa:last_vacancy_id', '7');
+  const saved = data.vacancies;
+  data.vacancies = [...saved, vacancy(10, 'Бариста', 30000)];
   assert.equal(await digest.tick(deps, bishkek(10, 12, 5)), 'ok');
-  assert.equal(asked.at(-1).afterId, 14);
-  assert.match(posted.at(-1), /^💼 Свежие вакансии\n/, 'днём — обычная шапка');
+  data.vacancies = saved;
+  assert.equal(asked.at(-1).afterId, 7);
+  const text = posted.at(-1);
+  assert.match(text, /^\*💼 Свежие вакансии\*\n\n1\. \*40 000–50 000 сом\* — Повар в кафе, Бишкек\n/);
+  assert.match(text, /\n2\. Грузчик, звоните, Бишкек\n/, 'без суммы — просто название');
+  assert.doesNotMatch(text, /vacancies\/14\?/, 'водитель был в 9:00');
+  assert.equal(settings.get('wa:last_vacancy_id'), '13', 'курсор — по вышедшим');
 });
 
 test('в 15:00 — подработка на сегодня', async () => {
   posted.length = 0;
   assert.equal(await digest.tick(deps, bishkek(10, 15, 5)), 'ok');
-  assert.match(posted[0], /^🧰 Подработка на сегодня\n\n1\. Покрасить забор — 3 000 сом, Ош\n👉 шабашка\.com\/orders\/7\?s=w\n/);
-  assert.match(posted[0], /\n2\. Собрать шкаф — Ош\n/, 'без бюджета — только город');
+  assert.match(posted[0], /^\*🧰 Подработка на сегодня\*\n\n1\. \*3 000 сом\* — Покрасить забор, Ош\n👉 шабашка\.com\/orders\/7\?s=w\n/);
+  assert.match(posted[0], /\n2\. Собрать шкаф, Ош\n/, 'без бюджета — только город');
   assert.match(posted[0], /\nВсе заказы: шабашка\.com\/orders\?s=w\n/);
 });
 
@@ -125,13 +154,72 @@ test('заказов за сутки мало — подработка за дв
   data.orders = saved.slice(0, 1);
   data.ordersTwoDays = saved;
   assert.equal(await digest.tick(deps, bishkek(11, 15, 5)), 'ok');
-  assert.ok(posted[0].includes('3. Перевезти диван'));
+  assert.ok(posted[0].includes('3. *1 500 сом* — Перевезти диван'));
   data.orders = saved;
   data.ordersTwoDays = [];
 });
 
+test('21:00 — «Вечер на Шабашке»: оплата за день', async () => {
+  posted.length = 0;
+  assert.equal(await digest.tick(deps, bishkek(11, 21, 5)), 'ok');
+  assert.match(
+    posted[0],
+    /^\*🌙 Вечер на Шабашке · 11 ноября\*\n💵 Оплата за день\n\n1\. \*от 2 500 сом в день\* — Грузчик на день, Бишкек\n/
+  );
+});
+
+test('воскресенье, 12:00 — сколько платят в Бишкеке', async () => {
+  posted.length = 0;
+  assert.equal(await digest.tick(deps, bishkek(15, 12, 5)), 'ok');
+  assert.match(
+    posted[0],
+    /^\*📊 Сколько предлагают в Бишкеке\*\n\n\*45 000 сом\* — Стройка\n\*30 000 сом\* — Общепит\n\*28 000 сом\* — Торговля\n\nЗарплата «от» — середина по 101 вакансии за месяц/
+  );
+  assert.match(posted[0], /\nВсе вакансии: шабашка\.com\/vacancies\?s=w\n/);
+});
+
+// Постов в день меньше стать не должно: не набралось на свой выпуск — выходят
+// обычные свежие вакансии, но под той же шапкой утра и вечера.
+test('данных на особый выпуск нет — вместо него свежие вакансии', async () => {
+  const saved = { top: data.top, daily: data.daily, stats: data.stats };
+  Object.assign(data, { top: [], daily: data.daily.slice(0, 1), stats: [] });
+  settings.set('wa:shown', '');
+  posted.length = 0;
+  assert.equal(await digest.tick(deps, bishkek(22, 9, 5)), 'ok');
+  assert.equal(await digest.tick(deps, bishkek(22, 12, 5)), 'ok');
+  assert.equal(await digest.tick(deps, bishkek(22, 21, 5)), 'ok');
+  Object.assign(data, saved);
+  assert.match(posted[0], /^\*☕ Утро на Шабашке · 22 ноября\*\n💼 Свежие вакансии\n\n1\. /);
+  assert.match(posted[1], /^\*💼 Свежие вакансии\*\n/);
+  assert.match(posted[2], /^\*🌙 Вечер на Шабашке · 22 ноября\*\n💼 Свежие вакансии\n/);
+});
+
+// Одна и та же последняя строка пять раз в день перестаёт читаться. Группа — только
+// когда она есть, бот — когда известен адрес сайта.
+test('последняя строка — по кругу: переслать, группа, бот, реакция', async () => {
+  posted.length = 0;
+  const full = { ...deps, groupUrl: () => 'https://chat.whatsapp.com/ABC', botUrl: 'https://xn--80aaac0cyed.com/s/menu/whatsapp' };
+  for (const hour of [9, 12, 15, 18]) {
+    settings.set('wa:shown', '');
+    await digest.tick(full, bishkek(24, hour, 5));
+  }
+  const tails = posted.map((text) => text.split('\n').pop());
+  assert.equal(new Set(tails).size, 4, tails.join(' | '));
+  assert.ok(tails.some((t) => /группе: https:\/\/chat\.whatsapp\.com\/ABC$/.test(t)));
+  assert.ok(tails.some((t) => /шабашка\.com\/s\/menu\/whatsapp$/.test(t)));
+
+  posted.length = 0;
+  for (const hour of [9, 12, 15, 18]) {
+    settings.set('wa:shown', '');
+    await digest.tick(deps, bishkek(25, hour, 5));
+  }
+  assert.ok(posted.every((text) => !/chat\.whatsapp|s\/menu|undefined/.test(text)), 'группы и адреса нет — и строки нет');
+});
+
 test('меньше трёх — пропуск, курсор на месте', async () => {
   posted.length = 0;
+  settings.set('wa:last_vacancy_id', '14');
+  settings.set('wa:shown', '');
   const saved = data.vacancies;
   data.vacancies = saved.slice(0, 2);
   assert.equal(await digest.tick(deps, bishkek(10, 18, 5)), 'skip');
@@ -145,6 +233,7 @@ test('меньше трёх — пропуск, курсор на месте', a
 test('WhatsApp не принял пост — «не вышло», курсор на месте, второй раз в слот не лезем', async () => {
   posted.length = 0;
   settings.set('wa:last_vacancy_id', '10');
+  settings.set('wa:shown', '');
   deps.fail = 'WhatsApp не подключился за минуту';
   try {
     assert.equal(await digest.tick(deps, bishkek(10, 21, 5)), 'fail');
@@ -169,7 +258,7 @@ test('вне расписания (/whatsapp now) — вакансии сраз�
   posted.length = 0;
   settings.set('wa:last_vacancy_id', '0');
   assert.equal(await digest.publish(deps), 'ok');
-  assert.match(posted[0], /^💼 Свежие вакансии/);
+  assert.match(posted[0], /^\*💼 Свежие вакансии\*/);
 });
 
 test('часы из WA_HOURS', () => {

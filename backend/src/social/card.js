@@ -1,7 +1,7 @@
 const { createCanvas, GlobalFonts, Path2D } = require('@napi-rs/canvas');
 const path = require('path');
 const crypto = require('crypto');
-const { MORNING_TITLE } = require('../morning');
+const { lookOf } = require('../morning');
 
 // Кадры для Instagram рисуем на канвасе, а не через ffmpeg drawtext: там пришлось
 // бы экранировать чужой текст объявления (двоеточия, кавычки, проценты) и вручную
@@ -853,6 +853,13 @@ const COFFEE = {
   cream: '#f6ead8',
   amber: '#f5b744',
 };
+// С 16 декабря 2026 таким же списком открываются вечер (оплата за день) и
+// дневная подработка. Цвет у каждого свой, чтобы выпуски различались в сетке.
+const LOOK_COLORS = {
+  morning: COFFEE,
+  evening: { bg: '#141a36', glow: '#5b6fd6', cream: '#eef0ff', amber: '#ffcf5c' },
+  orders: { bg: '#10302a', glow: '#2fa37c', cream: '#eafaf3', amber: '#ffcf5c' },
+};
 // Чашка рисуется кодом, как логотип и шапочка студентов: эмодзи на канвасе
 // Render без цветного шрифта стал бы пустым квадратом.
 function coffeeCup(ctx, x, y, size, t) {
@@ -881,6 +888,49 @@ function coffeeCup(ctx, x, y, size, t) {
   }
   ctx.restore();
 }
+
+// Вечер — месяц со звёздами, они тихо мерцают.
+function moon(ctx, x, y, size, t, colors) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 100, size / 100);
+  ctx.fillStyle = colors.amber;
+  ctx.beginPath();
+  ctx.arc(46, 54, 38, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = colors.bg;
+  ctx.beginPath();
+  ctx.arc(62, 42, 33, 0, Math.PI * 2);
+  ctx.fill();
+  [[70, 30, 5], [88, 56, 4], [60, 60, 3]].forEach(([sx, sy, r], i) => {
+    ctx.fillStyle = rgba(colors.cream, 0.65 + Math.sin(t * 2.4 + i * 2) * 0.3);
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+// Подработка — ящик с инструментом, ручка чуть покачивается.
+function toolbox(ctx, x, y, size, t, colors) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 100, size / 100);
+  ctx.strokeStyle = colors.amber;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(46, 38 + Math.sin(t * 2.4) * 2, 18, Math.PI, 0);
+  ctx.stroke();
+  ctx.fillStyle = colors.amber;
+  roundRect(ctx, 4, 40, 84, 52, 10);
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(4, 60, 84, 6);
+  roundRect(ctx, 38, 54, 16, 18, 4);
+  ctx.restore();
+}
+
+const LOOK_ICONS = { morning: coffeeCup, evening: moon, orders: toolbox };
 
 // «Требуется Медсестра в стоматологию» → «Медсестра в стоматологию»: в списке
 // «сумма — должность» слово «требуется» в каждой строке — шум, и из-за него
@@ -949,29 +999,31 @@ function morningLayout(ctx, m, h) {
 }
 
 function drawMorning(ctx, t, m, h, L) {
-  ctx.fillStyle = COFFEE.bg;
+  const look = LOOK_COLORS[m.look] ? m.look : 'morning';
+  const colors = LOOK_COLORS[look];
+  ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, DW, h);
   // Тёплый свет из-за списка — от него кадр не выглядит плоской заливкой.
-  glow(ctx, DW * 0.82 + Math.cos(t * 0.5) * 40, L.top + 320, 700, COFFEE.glow, 0.16);
-  glow(ctx, 120 + Math.sin(t * 0.4) * 40, h * 0.86, 560, COFFEE.glow, 0.1);
+  glow(ctx, DW * 0.82 + Math.cos(t * 0.5) * 40, L.top + 320, 700, colors.glow, 0.16);
+  glow(ctx, 120 + Math.sin(t * 0.4) * 40, h * 0.86, 560, colors.glow, 0.1);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 
   // «УТРО НА ШАБАШКЕ» с чашкой и дата под ней — как в шапке поста в Threads.
-  coffeeCup(ctx, PAD - 6, L.top, 104, t);
+  LOOK_ICONS[look](ctx, PAD - 6, L.top, 104, t, colors);
   ctx.font = `46px ${SEMI}`;
-  ctx.fillStyle = COFFEE.amber;
-  tracked(ctx, MORNING_TITLE.toUpperCase(), PAD + 120, L.top + 52, 4);
+  ctx.fillStyle = colors.amber;
+  tracked(ctx, lookOf(look).title.toUpperCase(), PAD + 120, L.top + 52, 4);
   ctx.font = `40px ${SEMI}`;
-  ctx.fillStyle = rgba(COFFEE.cream, 0.8);
+  ctx.fillStyle = rgba(colors.cream, 0.8);
   ctx.fillText(m.day, PAD + 120, L.top + 104);
 
   ctx.font = `${L.headSize}px ${BOLD}`;
-  ctx.fillStyle = COFFEE.cream;
+  ctx.fillStyle = colors.cream;
   L.head.forEach((line, i) => ctx.fillText(line, PAD, L.headTop + L.headSize + i * L.headLeading));
 
-  ctx.fillStyle = COFFEE.amber;
+  ctx.fillStyle = colors.amber;
   ctx.fillRect(PAD, L.ruleY, MAXW, 8);
 
   // Подсветка идёт по строкам сверху вниз — взгляд идёт за ней. На картинке
@@ -979,7 +1031,7 @@ function drawMorning(ctx, t, m, h, L) {
   const step = MORNING_SECONDS / Math.max(L.rows.length, 1);
   const active = Math.min(L.rows.length - 1, Math.floor(t / step));
   const ap = at(t - active * step, 0, 0.35);
-  ctx.fillStyle = rgba(COFFEE.amber, 0.12 * easeOut(ap) + 0.04);
+  ctx.fillStyle = rgba(colors.amber, 0.12 * easeOut(ap) + 0.04);
   // Рамка — от верха суммы до низа должности с полями по 14 точек.
   const hl = L.rows[active];
   roundRect(ctx, PAD - 28, hl.y + 4, MAXW + 56, hl.paySize + 56 + 24 - 4, 22);
@@ -987,21 +1039,21 @@ function drawMorning(ctx, t, m, h, L) {
   L.rows.forEach((row, i) => {
     const baseline = row.y + row.paySize;
     ctx.font = `40px ${SEMI}`;
-    ctx.fillStyle = rgba(COFFEE.cream, 0.5);
+    ctx.fillStyle = rgba(colors.cream, 0.5);
     ctx.fillText(String(i + 1), PAD, baseline);
     ctx.font = `${row.paySize}px ${BOLD}`;
-    ctx.fillStyle = COFFEE.amber;
+    ctx.fillStyle = colors.amber;
     ctx.fillText(row.pay, PAD + L.NUM_W, baseline);
     ctx.font = `42px ${REGULAR}`;
-    ctx.fillStyle = COFFEE.cream;
+    ctx.fillStyle = colors.cream;
     ctx.fillText(row.title, PAD + L.NUM_W, baseline + 56);
   });
 
   if (m.note) {
-    ctx.fillStyle = rgba(COFFEE.cream, 0.25);
+    ctx.fillStyle = rgba(colors.cream, 0.25);
     ctx.fillRect(PAD, L.noteY - 66, MAXW, 2);
     ctx.font = `42px ${SEMI}`;
-    ctx.fillStyle = rgba(COFFEE.cream, 0.9);
+    ctx.fillStyle = rgba(colors.cream, 0.9);
     ctx.fillText(m.note, PAD, L.noteY);
   }
 }
