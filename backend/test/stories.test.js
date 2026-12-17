@@ -1,6 +1,6 @@
 // Истории по расписанию (см. src/telegram/stories.js). Владелец, 17.12.2026: «хочу, чтобы
 // бот самостоятельно публиковал сторисы в Инстаграме, в Threads и в WhatsApp».
-// Instagram — четыре в день, WhatsApp-группа — три из них. Каждая — один раз в день, и
+// Instagram — четыре в день, WhatsApp-канал и группа — три из них. Каждая — один раз в день, и
 // сбой одной площадки другую не останавливает.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -31,8 +31,15 @@ const data = {
 };
 const drawn = [];
 const toInstagram = [];
-const toWhatsapp = [];
-const answer = { instagram: { posted: true, id: 's' }, whatsapp: true, group: 'https://chat.whatsapp.com/ABC' };
+const toChannel = [];
+const toGroup = [];
+const fresh = () => ({ instagram: { posted: true, id: 's' }, channel: true, group: true, groupUrl: 'https://chat.whatsapp.com/ABC' });
+const answer = fresh();
+const whatsappStub = (key, list) => async (story) => {
+  if (answer[key] instanceof Error) throw answer[key];
+  list.push(story);
+  return answer[key];
+};
 const picture = { image: Buffer.from('jpeg'), thumbnail: Buffer.from('mini'), width: 1080, height: 1920 };
 
 const requireSrc = install({
@@ -65,12 +72,9 @@ const requireSrc = install({
     },
   },
   [at('whatsapp/index.js')]: {
-    groupUrl: async () => answer.group,
-    story: async (story) => {
-      if (answer.whatsapp instanceof Error) throw answer.whatsapp;
-      toWhatsapp.push(story);
-      return answer.whatsapp;
-    },
+    groupUrl: async () => answer.groupUrl,
+    channelStory: whatsappStub('channel', toChannel),
+    groupStory: whatsappStub('group', toGroup),
   },
 });
 const stories = requireSrc('telegram/stories.js');
@@ -84,9 +88,9 @@ const bishkek = (day, hh, mm) => Date.UTC(2026, 11, day, hh - 6, mm);
 
 test.beforeEach(() => {
   settings.clear();
-  for (const list of [drawn, toInstagram, toWhatsapp]) list.length = 0;
+  for (const list of [drawn, toInstagram, toChannel, toGroup]) list.length = 0;
   for (const key of Object.keys(stats.counters)) delete stats.counters[key];
-  Object.assign(answer, { instagram: { posted: true, id: 's' }, whatsapp: true, group: 'https://chat.whatsapp.com/ABC' });
+  Object.assign(answer, fresh());
 });
 
 test('четыре истории в день, каждая — один раз', async () => {
@@ -96,8 +100,8 @@ test('четыре истории в день, каждая — один раз'
     assert.equal(await stories.tick(deps, bishkek(18, hour, 15)), null, 'второй раз за день — нет');
   }
   assert.equal(toInstagram.length, 4);
-  assert.equal(toWhatsapp.length, 3, 'в группу — утро, каналы и вечер');
-  assert.deepEqual([stats.counters['story.ig'], stats.counters['story.wa']], [4, 3]);
+  assert.deepEqual([toChannel.length, toGroup.length], [3, 3], 'в WhatsApp — утро, каналы и вечер');
+  assert.deepEqual(['ig', 'wa', 'wag'].map((key) => stats.counters[`story.${key}`]), [4, 3, 3]);
 });
 
 test('на картинке — те же суммы, что в утреннем выпуске', async () => {
@@ -112,18 +116,21 @@ test('на картинке — те же суммы, что в утреннем
     ],
     note: '+104 новые вакансии за сутки',
   });
-  const [story] = toWhatsapp;
+  const [story] = toChannel;
   assert.equal(story.image, picture.image);
   assert.equal(story.thumbnail, picture.thumbnail);
   assert.match(story.caption, /шабашка\.com\/vacancies\?s=w$/, 'в WhatsApp ссылка нажимается');
+  assert.deepEqual(toGroup, toChannel);
 });
 
-test('история про каналы: в WhatsApp — со ссылкой на Telegram-группу, заголовок меняется', async () => {
+// Подписчиков у канала 803, а в группе двое (17.12.2026): из канала зовём и в неё.
+test('история про каналы: из канала зовём в обе группы, из группы — в Telegram, заголовок меняется', async () => {
   await stories.tick(deps, bishkek(18, 17, 5));
   await stories.tick(deps, bishkek(19, 17, 5));
   assert.equal(drawn[0].group, true);
   assert.notEqual(drawn[0].turn, drawn[1].turn);
-  assert.match(toWhatsapp[0].caption, /Telegram-групп.*шабашка\.com\/g\/whatsapp/);
+  assert.match(toChannel[0].caption, /WhatsApp.*https:\/\/chat\.whatsapp\.com\/ABC\n.*Telegram-групп.*шабашка\.com\/g\/whatsapp$/);
+  assert.match(toGroup[0].caption, /^.*Telegram-групп.*шабашка\.com\/g\/whatsapp$/);
 });
 
 test('проспали час — история выходит позже, но не через полдня', async () => {
@@ -148,36 +155,38 @@ test('база не ответила — следующий обход проб�
 });
 
 test('одна площадка не приняла — вторая выходит, и обе видны в счётчиках', async () => {
-  answer.whatsapp = new Error('WhatsApp не подключился за минуту');
+  answer.channel = new Error('WhatsApp не принял: ошибка 479');
   assert.equal(await stories.tick(deps, bishkek(18, 10, 5)), 'ok');
-  assert.deepEqual([stats.counters['story.ig'], stats.counters['story.wa.no']], [1, 1]);
+  assert.deepEqual(['ig', 'wa.no', 'wag'].map((key) => stats.counters[`story.${key}`]), [1, 1, 1]);
 
   settings.clear();
-  answer.whatsapp = true;
+  answer.channel = true;
   answer.instagram = { posted: false, reason: 'нет прав' };
   assert.equal(await stories.tick(deps, bishkek(18, 10, 5)), 'ok');
   assert.deepEqual([stats.counters['story.ig.no'], stats.counters['story.wa']], [1, 1]);
 });
 
 test('WhatsApp-группы нет — это не ошибка', async () => {
-  answer.whatsapp = null;
-  answer.group = '';
+  answer.group = null;
+  answer.groupUrl = '';
   assert.equal(await stories.tick(deps, bishkek(18, 17, 5)), 'ok');
   assert.equal(drawn[0].group, false);
-  assert.equal(stats.counters['story.wa'], undefined);
-  assert.equal(stats.counters['story.wa.no'], undefined);
+  assert.equal(stats.counters['story.wag'], undefined);
+  assert.equal(stats.counters['story.wag.no'], undefined);
+  assert.doesNotMatch(toChannel[0].caption, /WhatsApp/, 'и звать в неё некуда');
 });
 
 // Команда /story: проверить сразу, не дожидаясь часа, — и увидеть причину отказа.
 test('/story — история сейчас и ответ по каждой площадке', async () => {
-  answer.whatsapp = new Error('not-acceptable <x>');
+  answer.group = new Error('not-acceptable <x>');
   const text = await stories.command('', deps);
   assert.match(text, /Instagram: ✅/);
+  assert.match(text, /WhatsApp-канал: ✅/);
   assert.match(text, /WhatsApp-группа: ⚠️ not-acceptable/);
   assert.equal(drawn[0].group, true, 'без слова — история про каналы: ей не нужны свежие вакансии');
   assert.equal(settings.size, 0, 'расписание проверка не трогает');
 
-  answer.whatsapp = true;
+  answer.group = true;
   assert.match(await stories.command('top', deps), /WhatsApp-группа: ✅/);
   assert.equal(drawn[1].head, 'Топ-3 вакансии дня по зарплате');
   assert.match(await stories.command('чепуха', deps), /\/story top/);

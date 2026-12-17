@@ -1,12 +1,12 @@
-// Истории: Instagram и WhatsApp-группа (владелец, 17.12.2026: «хочу, чтобы бот
+// Истории: Instagram, WhatsApp-канал и WhatsApp-группа (владелец, 17.12.2026: «хочу, чтобы бот
 // самостоятельно публиковал сторисы в Инстаграме, в Threads и в WhatsApp»).
 //
 // Четыре в день: утренний топ, подработка, «мы есть в WhatsApp и Telegram» и вечерняя
 // оплата за день. Списки — те же, что у рубрик (rubrics.js), картинки рисует
 // social/card.js.
 //  • Instagram — обычная история через API.
-//  • WhatsApp — история группы для общения (story в whatsapp/group.js). У канала своих
-//    историй через бота нет: WhatsApp включает их сам и не всем.
+//  • WhatsApp — история канала и история группы для общения (story в whatsapp/channel.js
+//    и whatsapp/group.js).
 //  • Threads своих историй не имеет: один пост в день Meta кладёт в историю Instagram
 //    (onStory в rubrics.js).
 //
@@ -38,8 +38,19 @@ async function channels(deps, now) {
 
 const phones = (type) => ({ siteUrl, pretty }) => `📞 Телефоны — на сайте: ${pretty(tag(siteUrl(type), 'whatsapp'))}`;
 
-// hour — по Бишкеку, через час после рубрики с тем же списком. caption — подпись под
-// историей в WhatsApp (в Instagram подписи нет); без неё история в WhatsApp не идёт.
+// Куда зовёт история про каналы. Из канала — и в WhatsApp-группу: в самой группе эта
+// строка ни к чему.
+function where({ telegramUrl }, groupUrl) {
+  const lines = [
+    ...(groupUrl ? [`💬 Наша группа в WhatsApp: ${groupUrl}`] : []),
+    ...(telegramUrl ? [`✈️ Наша Telegram-группа: ${telegramUrl}`] : []),
+  ];
+  return lines.join('\n') || 'Перешлите тому, кто ищет работу 🙌';
+}
+
+// hour — по Бишкеку, через час после рубрики с тем же списком. caption(deps, groupUrl) —
+// подпись под историей в WhatsApp (в Instagram подписи нет); без неё история в WhatsApp не
+// идёт. groupUrl — ссылка на WhatsApp-группу, только для истории канала.
 const STORIES = [
   { key: 'top', hour: 10, draw: (deps, now) => list('top', deps, now), caption: phones('vacancy') },
   { key: 'orders', hour: 14, draw: (deps, now) => list('orders', deps, now) },
@@ -47,32 +58,57 @@ const STORIES = [
     key: 'channels',
     hour: 17,
     draw: channels,
-    caption: ({ telegramUrl }) =>
-      telegramUrl ? `✈️ Наша Telegram-группа: ${telegramUrl}` : 'Перешлите тому, кто ищет работу 🙌',
+    caption: where,
   },
   { key: 'daily', hour: 21, draw: (deps, now) => list('daily', deps, now), caption: phones('vacancy') },
 ];
 
-// Отправить готовую картинку. Итог по площадкам: { ok, reason }; null — туда не шли.
+// Куда идёт история: key — счётчик сводки, none — что сказать, если площадки нет.
+// send отвечает null, когда туда не шли.
+const PLACES = [
+  {
+    key: 'ig',
+    label: 'Instagram',
+    none: '— не настроен',
+    send: async (story, { image }) => {
+      const r = await social.shareStory(image);
+      if (r && !r.posted) throw new Error(r.reason);
+      return r;
+    },
+  },
+  {
+    key: 'wa',
+    label: 'WhatsApp-канал',
+    none: '— канал выключен',
+    send: async (story, picture, deps) =>
+      whatsapp.channelStory({ ...picture, caption: story.caption(deps, await whatsapp.groupUrl()) }),
+  },
+  {
+    key: 'wag',
+    label: 'WhatsApp-группа',
+    none: '— группы нет',
+    send: (story, picture, deps) => whatsapp.groupStory({ ...picture, caption: story.caption(deps) }),
+  },
+];
+const placesOf = (story) => PLACES.filter(({ key }) => key === 'ig' || story.caption);
+
+// Отправить готовую картинку везде сразу. Итог — по площадкам: { label, none, ok, reason };
+// ok null — туда не шли.
 async function send(story, picture, deps) {
-  const [instagram, group] = await Promise.all([
-    social
-      .shareStory(picture.image)
-      .then((r) => r && { ok: r.posted, reason: r.reason })
-      .catch((err) => ({ ok: false, reason: err.message })),
-    story.caption
-      ? whatsapp
-          .story({ ...picture, caption: story.caption(deps) })
-          .then((r) => r && { ok: true })
-          .catch((err) => ({ ok: false, reason: err.message }))
-      : null,
-  ]);
-  for (const [key, label, result] of [['ig', 'Instagram', instagram], ['wa', 'WhatsApp', group]]) {
-    if (!result) continue;
-    if (!result.ok) console.error(`[истории] ${story.key}, ${label}: ${result.reason}`);
-    await feedStats.bump(`story.${key}${result.ok ? '' : '.no'}`);
-  }
-  return { instagram, group };
+  return Promise.all(
+    placesOf(story).map(async ({ key, label, none, send: to }) => {
+      const result = { label, none, ok: null, reason: '' };
+      try {
+        if (!(await to(story, picture, deps))) return result;
+        result.ok = true;
+      } catch (err) {
+        Object.assign(result, { ok: false, reason: err.message });
+        console.error(`[истории] ${story.key}, ${label}: ${err.message}`);
+      }
+      await feedStats.bump(`story.${key}${result.ok ? '' : '.no'}`);
+      return result;
+    })
+  );
 }
 
 // Один обход: первая история, чьё окно открыто и которой сегодня ещё не было. День
@@ -100,8 +136,7 @@ async function tick(deps, now = Date.now()) {
         await feedStats.bump('story.skip');
         return 'skip';
       }
-      const { instagram, group } = await send(story, picture, deps);
-      return [instagram, group].some((r) => r && r.ok) ? 'ok' : 'fail';
+      return (await send(story, picture, deps)).some((r) => r.ok) ? 'ok' : 'fail';
     }
     return null;
   } finally {
@@ -116,13 +151,11 @@ async function command(key, deps) {
   if (!story) return `🤷 Такой истории нет. Есть: ${STORIES.map((s) => `/story ${s.key}`).join(', ')}.`;
   const picture = await story.draw(deps, Date.now());
   if (!picture) return '🤷 Объявлений меньше трёх — истории нет.';
-  const { instagram, group } = await send(story, picture, deps);
-  const say = (label, result, none) =>
-    `${label}: ${!result ? none : result.ok ? '✅ вышла' : `⚠️ ${esc(result.reason)}`}`;
+  const results = await send(story, picture, deps);
   return [
     '📱 История',
-    say('Instagram', instagram, '— не настроен'),
-    say('WhatsApp-группа', group, story.caption ? '— группы нет' : '— эта история туда не идёт'),
+    ...results.map(({ label, none, ok, reason }) => `${label}: ${ok === null ? none : ok ? '✅ вышла' : `⚠️ ${esc(reason)}`}`),
+    ...(story.caption ? [] : ['WhatsApp: — эта история туда не идёт']),
   ].join('\n');
 }
 

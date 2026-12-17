@@ -20,6 +20,7 @@ const feedStats = require('../telegram/feedStats');
 const groupGuard = require('../telegram/groupGuard');
 const { esc } = require('../telegram/api');
 const { plural } = require('../telegram/format');
+const { accepted } = require('./accepted');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -348,25 +349,29 @@ function createGroup({
     }
   }
 
-  // История группы: её сутки видят все участники. WhatsApp раздаёт такие истории с
-  // конца октября 2026, отдельной команды в Baileys 7.0.0-rc14 нет, поэтому
-  // заворачиваем картинку сами — так же, как это делает само приложение. Личный
-  // статус второго номера не годится: его видят только те, у кого номер в контактах.
-  // null — группы нет; не принял WhatsApp — ошибка.
+  // История группы: её сутки видят все участники. Личный статус второго номера не годится:
+  // его видят только те, у кого номер в контактах. null — группы нет; не принял WhatsApp —
+  // ошибка.
+  //
+  // origin Baileys 7.2.3 сам не ставит (поэтому не sendMessage), а нужен он или нет, видно
+  // только вживую: у автора github.com/WhiskeySockets/Baileys/issues/2903 история доходит с
+  // ним, наша первая, без него, 17.12.2026 не дошла.
   async function story({ image, thumbnail, width, height, caption = '' }) {
     await load();
     if (!state) return null;
     const lib = await loadLib();
     return use(async (sock) => {
-      const { messageContextInfo, imageMessage } = await lib.generateWAMessageContent(
-        { image, caption, width, height, jpegThumbnail: thumbnail.toString('base64') },
-        { upload: sock.waUploadToServer }
-      );
-      imageMessage.contextInfo = { isGroupStatus: true };
-      await sock.relayMessage(
+      const { key, message } = await lib.generateWAMessage(
         state.jid,
-        { messageContextInfo, groupStatusMessageV2: { message: { imageMessage } } },
-        { additionalNodes: [{ tag: 'meta', attrs: { is_group_status: 'true' } }] }
+        { image, caption, width, height, jpegThumbnail: thumbnail.toString('base64') },
+        { userJid: sock.user.id, upload: sock.waUploadToServer, groupStatus: true }
+      );
+      await accepted(sock, key.id, () =>
+        sock.relayMessage(state.jid, message, {
+          messageId: key.id,
+          groupStatus: true,
+          additionalNodes: [{ tag: 'meta', attrs: { is_group_status: 'true', origin: 'group_status' } }],
+        })
       );
       return true;
     });

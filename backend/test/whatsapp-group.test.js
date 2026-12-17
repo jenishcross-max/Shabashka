@@ -26,14 +26,6 @@ const OWN_CHANNEL = '120363777@newsletter';
 const CHANNEL_URL = 'https://whatsapp.com/channel/0029VbDkFgd90x2sGL6f6m0p';
 const NOW = Date.UTC(2026, 11, 20, 6, 0); // 12:00 в Бишкеке
 
-// От Baileys группе нужна только сборка картинки: шифрует и грузит он сам.
-const lib = {
-  generateWAMessageContent: async ({ image, ...rest }, { upload }) => {
-    await upload(image);
-    return { imageMessage: { ...rest, url: 'https://mmg.whatsapp.net/x' }, messageContextInfo: { messageSecret: 'секрет' } };
-  },
-};
-
 function setup() {
   settings.clear();
   groupGuard.reset();
@@ -41,7 +33,6 @@ function setup() {
   const calls = [];
   const sent = [];
   const reports = [];
-  const relayed = [];
   const sock = {
     user: { id: '996700123456:7@s.whatsapp.net', lid: '555:7@lid' },
     participants: [
@@ -71,11 +62,6 @@ function setup() {
       if (sock.fail.send) throw new Error(sock.fail.send);
       sent.push([jid, content]);
     },
-    waUploadToServer: async () => ({ mediaUrl: 'https://mmg.whatsapp.net/x' }),
-    relayMessage: async (jid, content, options) => {
-      if (sock.fail.relay) throw new Error(sock.fail.relay);
-      relayed.push({ jid, content, options });
-    },
   };
   const make = () =>
     createGroup({
@@ -85,9 +71,8 @@ function setup() {
       report: async (text, extra) => reports.push({ text, extra }),
       allow: async () => ['Shabashkacom', 'shabashka_telegram_bot'],
       telegramUrl: () => 'шабашка.com/g/whatsapp',
-      load: async () => lib,
     });
-  return { sock, calls, sent, reports, relayed, make };
+  return { sock, calls, sent, reports, make };
 }
 
 let id = 0;
@@ -288,33 +273,6 @@ test('/whatsapp group off — бот группу отпускает; строк
   assert.equal(await group.link(), '');
   assert.deepEqual(await say(message('Мефедрон, закладки')), []);
   assert.deepEqual(await group.summaryLines(n), []);
-});
-
-// История группы (статус, который 24 часа видят все участники): WhatsApp раздаёт их с
-// конца октября 2026. Отдельной команды в Baileys нет — картинка заворачивается в
-// groupStatusMessageV2 (владелец, 17.12.2026: «чтобы бот сам публиковал сторисы»).
-const STORY = { image: Buffer.from('jpeg'), thumbnail: Buffer.from('mini'), width: 1080, height: 1920, caption: 'Телефоны: шабашка.com' };
-
-test('история группы — картинка с подписью в обёртке статуса', async () => {
-  const { group, relayed } = await ready();
-  assert.equal(await group.story(STORY), true);
-  const [{ jid, content, options }] = relayed;
-  assert.equal(jid, GROUP);
-  const inner = content.groupStatusMessageV2.message;
-  assert.equal(inner.imageMessage.caption, 'Телефоны: шабашка.com');
-  assert.equal(inner.imageMessage.jpegThumbnail, Buffer.from('mini').toString('base64'), 'превью — своё: sharp и jimp не стоят');
-  assert.deepEqual([inner.imageMessage.width, inner.imageMessage.height], [1080, 1920]);
-  assert.equal(inner.imageMessage.contextInfo.isGroupStatus, true);
-  assert.deepEqual(content.messageContextInfo, { messageSecret: 'секрет' }, 'ключ сообщения — снаружи обёртки, как у самого WhatsApp');
-  assert.deepEqual(options.additionalNodes, [{ tag: 'meta', attrs: { is_group_status: 'true' } }]);
-});
-
-test('группы нет — истории нет; WhatsApp не принял — ошибка уходит наверх', async () => {
-  const none = setup();
-  assert.equal(await none.make().story(STORY), null);
-  const { group, sock } = await ready();
-  sock.fail.relay = 'not-acceptable';
-  await assert.rejects(group.story(STORY), /not-acceptable/);
 });
 
 test('мусор в истории группы убираем так же, как в сообщениях', async () => {

@@ -420,10 +420,10 @@ test('сколько постов пришло из дополнительных
 
 // Истории (см. telegram/stories.js) и переходы в группы по шабашка.com/g и /chat.
 test('истории — сколько вышло и где не вышло', async () => {
-  const keys = { 'story.ig': 4, 'story.wa': 2, 'story.th': 1, 'story.wa.no': 1 };
+  const keys = { 'story.ig': 4, 'story.wa': 2, 'story.wag': 3, 'story.th': 1, 'story.wa.no': 1 };
   Object.assign(stats.counters, keys);
   try {
-    assert.match((await summary.build()).text, /\n📱 Истории: Instagram 4 · WhatsApp 2 · из Threads 1 · не вышло: WhatsApp 1\n/);
+    assert.match((await summary.build()).text, /\n📱 Истории: Instagram 4 · WhatsApp-канал 2 · WhatsApp-группа 3 · из Threads 1 · не вышло: WhatsApp-канал 1\n/);
   } finally {
     for (const key of Object.keys(keys)) delete stats.counters[key];
   }

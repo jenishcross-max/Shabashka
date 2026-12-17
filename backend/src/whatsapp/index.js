@@ -197,7 +197,8 @@ async function groupLines(n, { waitMs = 10 * 1000 } = {}) {
   return within(waitMs, 'группа в сводке', [], () => group.summaryLines(n));
 }
 
-// История группы (см. telegram/stories.js). null — канал выключен или группы нет.
-const story = async (picture) => (channel.enabled ? group.story(picture) : null);
+// Истории канала и группы (см. telegram/stories.js). null — канал выключен или группы нет.
+const channelStory = (picture) => channel.story(picture);
+const groupStory = async (picture) => (channel.enabled ? group.story(picture) : null);
 
-module.exports = { start, command, onCallback, followers, groupLines, groupUrl, story };
+module.exports = { start, command, onCallback, followers, groupLines, groupUrl, channelStory, groupStory };

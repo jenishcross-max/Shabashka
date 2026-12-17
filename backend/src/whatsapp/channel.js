@@ -11,6 +11,8 @@
 //
 // Ошибки отсюда не роняют бота: WhatsApp — добавка к остальным площадкам.
 
+const { accepted } = require('./accepted');
+
 const RECONNECT_MIN_MS = 5 * 1000;
 const RECONNECT_MAX_MS = 5 * 60 * 1000;
 const OPEN_WAIT_MS = 60 * 1000;
@@ -278,6 +280,45 @@ function createChannel({
     }
   }
 
+  // История канала: сутки висит у подписчиков во вкладке «Обновления». Своей команды в
+  // Baileys 7.2.3 нет, отправляем то же, что WhatsApp Web: узел status с незашифрованной
+  // картинкой. Истории каналам включает сам WhatsApp, нашему включил. null — канал выключен.
+  async function story({ image, thumbnail, width, height, caption = '' }) {
+    if (!code) return null;
+    const lib = await load();
+    const s = await ready();
+    const to = await target(s);
+    let handle = '';
+    const { imageMessage } = await lib.generateWAMessageContent(
+      { image, caption, width, height, jpegThumbnail: thumbnail.toString('base64') },
+      {
+        jid: to,
+        upload: async (...args) => {
+          const uploaded = await s.waUploadToServer(...args);
+          handle = uploaded.handle || '';
+          return uploaded;
+        },
+      }
+    );
+    // Номер загруженной картинки: без него канал её не покажет.
+    if (!handle) throw new Error('WhatsApp не вернул номер картинки');
+    imageMessage.contextInfo = {
+      statusAttributions: [{ type: lib.proto.StatusAttribution.Type.NEWSLETTER_STATUS }],
+      featureEligibilities: { canBeReshared: true },
+    };
+    const id = lib.generateMessageIDV2(s.user && s.user.id);
+    await accepted(s, id, () =>
+      s.sendNode({
+        tag: 'status',
+        attrs: { to, id, type: 'media', media_id: handle },
+        content: [
+          { tag: 'plaintext', attrs: { mediatype: 'image' }, content: lib.encodeNewsletterMessage({ imageMessage }) },
+        ],
+      })
+    );
+    return true;
+  }
+
   // Действие с подключённым сокетом — для группы (см. group.js).
   const use = async (fn) => fn(await ready());
 
@@ -330,7 +371,7 @@ function createChannel({
 
   const info = () => ({ status, name, jid, lastError, phone: number });
 
-  return { enabled: Boolean(code), start, link, post, use, info, followers };
+  return { enabled: Boolean(code), start, link, post, story, use, info, followers };
 }
 
 module.exports = { createChannel, inviteCode, channelLink };

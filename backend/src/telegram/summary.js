@@ -256,7 +256,8 @@ function botLines(bot, n) {
 // Истории (см. stories.js): сколько вышло и где не приняли.
 const STORY_PLACES = [
   ['ig', 'Instagram'],
-  ['wa', 'WhatsApp'],
+  ['wa', 'WhatsApp-канал'],
+  ['wag', 'WhatsApp-группа'],
   ['th', 'из Threads'],
 ];
 function storyLines(n) {
