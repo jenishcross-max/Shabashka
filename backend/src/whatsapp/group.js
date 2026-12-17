@@ -7,7 +7,8 @@
 //  • модератор — те же правила, что в Telegram-группе (judge в
 //    telegram/groupGuard.js): наркотики, казино, интим, документы, мошенники,
 //    займы, сетевой найм, чужие ссылки, пересылка из чужих каналов, флуд;
-//  • раз в день — тема для разговора (TOPICS).
+//  • раз в день — тема для разговора (TOPICS);
+//  • истории группы — их картинки приходят из telegram/stories.js.
 //
 // Запретить писать одному человеку WhatsApp не умеет, только выгнать. Владелец
 // (11.12.2026) просил не банить, а запрещать писать — поэтому после наркотиков,
@@ -75,9 +76,17 @@ const SERVICE = new Set([
   'senderKeyDistributionMessage',
   'messageContextInfo',
 ]);
-const WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage'];
+const WRAPPERS = [
+  'ephemeralMessage',
+  'viewOnceMessage',
+  'viewOnceMessageV2',
+  'documentWithCaptionMessage',
+  'groupStatusMessage',
+  'groupStatusMessageV2',
+];
 
-// Само сообщение — без обёрток «исчезающее» и «один просмотр»; null — служебное.
+// Само сообщение — без обёрток «исчезающее», «один просмотр» и «история группы»;
+// null — служебное.
 function contentOf(msg) {
   let content = msg.message;
   for (let i = 0; i < 5 && content; i += 1) {
@@ -113,14 +122,17 @@ const idsOf = (p) => [p.id, p.phoneNumber, p.lid].filter(Boolean).map(bare);
 
 // use(fn) — выполнить fn с подключённым сокетом (channel.use), isOpen() — есть ли
 // подключение сейчас, ownChannel() — id нашего канала, channelUrl — ссылка на
-// него, report(html, extra) — админам в Telegram, allow() — чьи ссылки t.me можно.
+// него, telegramUrl() — на Telegram-группу, report(html, extra) — админам в Telegram,
+// allow() — чьи ссылки t.me можно, load() — сама библиотека Baileys.
 function createGroup({
   use,
   isOpen = () => true,
   ownChannel = () => '',
   channelUrl = '',
+  telegramUrl = () => '',
   report = async () => {},
   allow = async () => [],
+  load: loadLib = () => import('@whiskeysockets/baileys'),
 }) {
   let state = null; // { jid, link }
   let muted = [];
@@ -312,11 +324,16 @@ function createGroup({
       if (hour < TOPIC_HOUR || hour >= TOPIC_HOUR + LATE_HOURS) return null;
       if (!(await feedStats.claimSetting(DAY_KEY, feedStats.today(now)))) return null;
       const n = Number(await feedStats.getSetting(TURN_KEY)) || 0;
+      // Куда ещё зайти: день — канал, день — Telegram-группа.
+      const places = [
+        ...(channelUrl ? [`Свежие вакансии — в канале: ${channelUrl}`] : []),
+        ...(telegramUrl() ? [`Мы есть и в Telegram-группе, вакансии там сразу, как выходят: ${telegramUrl()}`] : []),
+      ];
       const text = [
         '*💬 Тема дня*',
         '',
         TOPICS[n % TOPICS.length],
-        ...(channelUrl ? ['', `Свежие вакансии — в канале: ${channelUrl}`] : []),
+        ...(places.length ? ['', places[n % places.length]] : []),
       ].join('\n');
       try {
         await use((sock) => sock.sendMessage(state.jid, { text }));
@@ -329,6 +346,30 @@ function createGroup({
     } finally {
       busy = false;
     }
+  }
+
+  // История группы: её сутки видят все участники. WhatsApp раздаёт такие истории с
+  // конца октября 2026, отдельной команды в Baileys 7.0.0-rc14 нет, поэтому
+  // заворачиваем картинку сами — так же, как это делает само приложение. Личный
+  // статус второго номера не годится: его видят только те, у кого номер в контактах.
+  // null — группы нет; не принял WhatsApp — ошибка.
+  async function story({ image, thumbnail, width, height, caption = '' }) {
+    await load();
+    if (!state) return null;
+    const lib = await loadLib();
+    return use(async (sock) => {
+      const { messageContextInfo, imageMessage } = await lib.generateWAMessageContent(
+        { image, caption, width, height, jpegThumbnail: thumbnail.toString('base64') },
+        { upload: sock.waUploadToServer }
+      );
+      imageMessage.contextInfo = { isGroupStatus: true };
+      await sock.relayMessage(
+        state.jid,
+        { messageContextInfo, groupStatusMessageV2: { message: { imageMessage } } },
+        { additionalNodes: [{ tag: 'meta', attrs: { is_group_status: 'true' } }] }
+      );
+      return true;
+    });
   }
 
   // Сколько людей в группе. Не подключены — null: будить WhatsApp ради сводки
@@ -363,7 +404,7 @@ function createGroup({
     setTimeout(run, 4 * 60 * 1000).unref();
   }
 
-  return { start, link, create, attach, off, onMessages, allowAgain, tick, summaryLines };
+  return { start, link, create, attach, off, onMessages, allowAgain, tick, story, summaryLines };
 }
 
 module.exports = { createGroup, TOPICS };

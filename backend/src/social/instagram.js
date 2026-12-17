@@ -177,6 +177,16 @@ async function publishImage(imageUrl, caption) {
   return publishContainer(id);
 }
 
+// История — живёт сутки (см. telegram/stories.js). Картинка 1080×1920. Подписи,
+// ссылок и стикеров API историям не даёт: всё, что нужно сказать, — на картинке.
+async function publishStory(imageUrl) {
+  const { id } = await safeCall('создание истории', 'POST', `${USER_ID}/media`, {
+    media_type: 'STORIES',
+    image_url: imageUrl,
+  });
+  return publishContainer(id);
+}
+
 // Карусель из нескольких фото — для своих продуктов (см. telegram/products.js).
 // Каждое фото — свой контейнер с пометкой is_carousel_item, потом общий с
 // подписью. В суточную норму карусель идёт одним постом. Фото — до десяти.
@@ -245,6 +255,7 @@ module.exports = {
   publishReel,
   trialRejected: () => trialRejected,
   publishImage,
+  publishStory,
   publishCarousel,
   publishingLimit,
   followers,

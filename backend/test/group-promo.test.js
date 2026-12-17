@@ -110,3 +110,15 @@ test('GROUP_PROMO — час или off', () => {
   assert.equal(groupPromo.parseHour('off'), null);
   assert.equal(groupPromo.parseHour('abc'), 19);
 });
+
+// WhatsApp-группа для общения (17 декабря 2026): в Telegram о ней тоже должны знать.
+test('есть WhatsApp-группа — о ней свой пост и своя кнопка', async () => {
+  const withChat = { ...deps, waChat: async () => `${SITE}/chat/telegram` };
+  const before = sent.length;
+  for (const day of [20, 21, 22, 23]) await groupPromo.tick(withChat, bishkek(day, 19, 5));
+  const mine = sent.slice(before);
+  const about = mine.filter(({ text }) => /групп\S* в WhatsApp/.test(text));
+  assert.equal(about.length, 1, 'раз в четыре дня');
+  assert.ok(buttons(about[0].extra).some((b) => b.url === `${SITE}/chat/telegram`));
+  assert.equal(new Set(mine.map(({ text }) => text)).size, 4);
+});

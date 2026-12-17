@@ -417,3 +417,27 @@ test('сколько постов пришло из дополнительных
   delete stats.counters['grp.extra'];
   assert.doesNotMatch((await summary.build()).text, /дополнительных групп/);
 });
+
+// Истории (см. telegram/stories.js) и переходы в группы по шабашка.com/g и /chat.
+test('истории — сколько вышло и где не вышло', async () => {
+  const keys = { 'story.ig': 4, 'story.wa': 2, 'story.th': 1, 'story.wa.no': 1 };
+  Object.assign(stats.counters, keys);
+  try {
+    assert.match((await summary.build()).text, /\n📱 Истории: Instagram 4 · WhatsApp 2 · из Threads 1 · не вышло: WhatsApp 1\n/);
+  } finally {
+    for (const key of Object.keys(keys)) delete stats.counters[key];
+  }
+  assert.doesNotMatch((await summary.build()).text, /Истории/);
+});
+
+test('переходы в Telegram-группу и WhatsApp-группу — по источникам', async () => {
+  const keys = { 'join.click.threads': 5, 'join.click.site': 3, 'join.click.whatsapp': 2, 'chat.click.site': 4, 'chat.click.telegram': 1 };
+  Object.assign(stats.counters, keys);
+  try {
+    const { text } = await summary.build();
+    assert.match(text, /\n↪️ Перешли в группу сегодня: из Threads 5 · с сайта 3 · из WhatsApp 2\n/);
+    assert.match(text, /\n↪️ Перешли в WhatsApp-группу сегодня: с сайта 4 · из Telegram 1\n/);
+  } finally {
+    for (const key of Object.keys(keys)) delete stats.counters[key];
+  }
+});

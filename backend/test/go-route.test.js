@@ -10,8 +10,11 @@ const { install, at } = require('./helpers/stub');
 delete process.env.TELEGRAM_GROUP_URL;
 process.env.WA_CHANNEL = 'https://whatsapp.com/channel/0029VbDkFgd90x2sGL6f6m0p';
 const bumps = [];
+let chat = 'https://chat.whatsapp.com/ABC';
 const requireSrc = install({
   [at('telegram/feedStats.js')]: { bump: async (key) => bumps.push(key) },
+  // Ссылка на WhatsApp-группу — у бота, в базе (см. whatsapp/group.js).
+  [at('whatsapp/index.js')]: { groupUrl: async () => chat },
 });
 
 let base;
@@ -58,4 +61,24 @@ test('канал не задан — ведёт на главную, а не в 
   } finally {
     process.env.WA_CHANNEL = saved;
   }
+});
+
+// «Чтобы люди знали, что у нас есть Telegram-группа, WhatsApp-группа» (владелец,
+// 17.12.2026): зовём в них с сайта, из Threads, из WhatsApp и из Telegram.
+test('в Telegram-группу зовут и с сайта, и из WhatsApp', async () => {
+  bumps.length = 0;
+  await go('group/site');
+  await go('group/whatsapp');
+  assert.deepEqual(bumps, ['join.click.site', 'join.click.whatsapp']);
+});
+
+test('в WhatsApp-группу — с подсчётом; группы нет — в канал', async () => {
+  bumps.length = 0;
+  assert.equal(await go('chat/site'), 'https://chat.whatsapp.com/ABC');
+  assert.equal(await go('chat/telegram'), 'https://chat.whatsapp.com/ABC');
+  assert.equal(await go('chat'), 'https://chat.whatsapp.com/ABC');
+  await go('chat/site', { 'user-agent': 'TelegramBot (like TwitterBot)' });
+  assert.deepEqual(bumps, ['chat.click.site', 'chat.click.telegram', 'chat.click.other']);
+  chat = '';
+  assert.equal(await go('chat/site'), 'https://whatsapp.com/channel/0029VbDkFgd90x2sGL6f6m0p');
 });

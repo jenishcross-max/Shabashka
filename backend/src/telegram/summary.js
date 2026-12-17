@@ -194,6 +194,20 @@ const CLICKS = [
   ['other', 'без метки'],
 ];
 
+// Telegram-группа — шабашка.com/g/<откуда>, WhatsApp-группа — /chat/<откуда>, канал —
+// /w/<откуда> (см. routes/go.js).
+const GROUP_CLICKS = [
+  ['threads', 'из Threads'],
+  ['site', 'с сайта'],
+  ['whatsapp', 'из WhatsApp'],
+  ['other', 'без метки'],
+];
+const CHAT_CLICKS = [
+  ['site', 'с сайта'],
+  ['threads', 'из Threads'],
+  ['telegram', 'из Telegram'],
+  ['other', 'без метки'],
+];
 const WA_CLICKS = [
   ['site', 'с сайта'],
   ['instagram', 'из Instagram'],
@@ -218,12 +232,15 @@ function botLines(bot, n) {
   if (fromGroup.length) {
     lines.push(`↪️ Из группы в бота: ${fromGroup.map(([key, label]) => `${label} ${num(n(`sub.group.${key}`))}`).join(' · ')}`);
   }
-  // Тест «группа против бота» в постах Threads (см. subLine.js и routes/go.js).
-  if (n('join.click.threads')) lines.push(`↪️ Перешли в группу сегодня: из Threads ${num(n('join.click.threads'))}`);
-  // WhatsApp-канал: шабашка.com/w/<откуда> (см. routes/go.js).
-  const wa = WA_CLICKS.filter(([key]) => n(`wa.click.${key}`));
-  if (wa.length) {
-    lines.push(`↪️ Перешли в WhatsApp-канал сегодня: ${wa.map(([key, label]) => `${label} ${num(n(`wa.click.${key}`))}`).join(' · ')}`);
+  for (const [counter, where, sources] of [
+    ['join.click', 'группу', GROUP_CLICKS],
+    ['wa.click', 'WhatsApp-канал', WA_CLICKS],
+    ['chat.click', 'WhatsApp-группу', CHAT_CLICKS],
+  ]) {
+    const from = sources.filter(([key]) => n(`${counter}.${key}`));
+    if (from.length) {
+      lines.push(`↪️ Перешли в ${where} сегодня: ${from.map(([key, label]) => `${label} ${num(n(`${counter}.${key}`))}`).join(' · ')}`);
+    }
   }
   // Ответы в группе на «шабашка барбы?» и «есть работа?» (см. groupSeekers.js).
   // «👆 в ответе выше» — тем, кто спросил сразу после полного списка.
@@ -234,6 +251,24 @@ function botLines(bot, n) {
   // Модератор группы (см. groupGuard.js): что убрал за день.
   lines.push(...groupGuard.summaryLines(n));
   return [...lines, ...funnelLines(n)];
+}
+
+// Истории (см. stories.js): сколько вышло и где не приняли.
+const STORY_PLACES = [
+  ['ig', 'Instagram'],
+  ['wa', 'WhatsApp'],
+  ['th', 'из Threads'],
+];
+function storyLines(n) {
+  const list = (suffix) =>
+    STORY_PLACES.filter(([key]) => n(`story.${key}${suffix}`)).map(([key, label]) => `${label} ${num(n(`story.${key}${suffix}`))}`);
+  const failed = list('.no');
+  const parts = [
+    ...list(''),
+    ...(n('story.skip') ? [`мало данных ${num(n('story.skip'))}`] : []),
+    ...(failed.length ? [`не вышло: ${failed.join(', ')}`] : []),
+  ];
+  return parts.length ? [`📱 Истории: ${parts.join(' · ')}`] : [];
 }
 
 // Воронка подписки и отклики (аудит 12 ноября 2026, см. docs/research): сколько
@@ -396,6 +431,7 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
           }`,
         ]
       : []),
+    ...storyLines(n),
     // Подборки в WhatsApp-канал (см. whatsapp/digest.js).
     ...(n('wa.ok') || n('wa.skip') || n('wa.fail')
       ? [

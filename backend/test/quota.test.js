@@ -17,11 +17,13 @@ function fresh(env = {}) {
   return quota;
 }
 
-test('по умолчанию — полсотни публикаций в сутки, из них сорок роликами', () => {
+// Пять мест сверху — истории (17 декабря 2026, см. telegram/stories.js): Meta может
+// считать их публикациями, и без этих мест они отнимали бы ролики.
+test('по умолчанию — сорок роликов, десять мест запаса и пять на истории', () => {
   const quota = fresh({ INSTAGRAM_DAILY_LIMIT: '' });
-  assert.equal(quota.hardLimit(), 50);
-  assert.equal(quota.RESERVE, 10, 'запас — пятая часть потолка');
-  assert.equal(quota.dailyLimit(), 40);
+  assert.equal(quota.hardLimit(), 55);
+  assert.equal(quota.RESERVE, 10, 'запас — не больше десяти мест');
+  assert.equal(quota.dailyLimit(), 45);
   // Маленький потолок — по-прежнему с запасом в пятую часть, а не в десяток.
   assert.equal(fresh({ INSTAGRAM_DAILY_LIMIT: '10' }).RESERVE, 2);
 });

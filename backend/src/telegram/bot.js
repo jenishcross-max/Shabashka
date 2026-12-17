@@ -28,6 +28,7 @@ const subscriptions = require('./subscriptions');
 const commands = require('./commands');
 const throttle = require('./throttle');
 const rubrics = require('./rubrics');
+const stories = require('./stories');
 const adRaises = require('./adRaises');
 const taskShare = require('./taskShare');
 const outreach = require('./outreach');
@@ -35,6 +36,7 @@ const groupPost = require('./groupPost');
 const findListing = require('./findListing');
 const whatsapp = require('../whatsapp');
 const { channelLink } = require('../whatsapp/channel');
+const { telegramGroupLink } = require('../telegramGroup');
 const groupPromo = require('./groupPromo');
 const groupSeekers = require('./groupSeekers');
 const groupGuard = require('./groupGuard');
@@ -184,6 +186,14 @@ const siteShareDeps = {
   edit: (chatId, messageId, text) => tg.editMessageText(chatId, messageId, text),
   link: (id) => listingUrl('vacancy', id),
   pretty: prettyLink,
+};
+
+// Списки сайта и Telegram-группа — для рубрик, WhatsApp и историй (см. stories.js).
+const listUrl = (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : '');
+const storyDeps = {
+  siteUrl: listUrl,
+  pretty: prettyLink,
+  telegramUrl: prettyLink(telegramGroupLink(SITE_URL, 'whatsapp')),
 };
 
 // «✍️ Написать в группу» (см. groupPost.js): пост админа от имени бота.
@@ -1896,6 +1906,9 @@ async function sendHelp(chatId) {
       'номера. /whatsapp link — код, чтобы привязать номер; /whatsapp now — подборка сейчас;',
       '/whatsapp group — создать группу для общения: мусор в ней бот убирает сам.',
       '',
+      '/story — выложить историю в Instagram и WhatsApp-группу сейчас. Сами они выходят',
+      'четыре раза в день: в 10:00, 14:00, 17:00 и 21:00.',
+      '',
       'В группе под каждой вакансией — кнопка «🔔 Получать вакансии»: одно нажатие, и',
       'человек подписан в боте. На /subs в группе бот отвечает, куда нажать, а раз в день',
       '(в 19:00) сам пишет туда, как подписаться и где наш WhatsApp-канал. На вопрос',
@@ -2091,6 +2104,13 @@ async function onMessage(message) {
   const wa = text.match(/^\/whatsapp(?:\s+(\w+))?(?:\s+(\S+))?$/);
   if (wa) {
     await tg.sendMessage(chatId, await whatsapp.command(wa[1] || '', wa[2] || ''));
+    return;
+  }
+
+  // История сейчас, не дожидаясь часа (см. stories.js): /story или /story top.
+  const story = text.match(/^\/story(?:\s+(\w+))?$/);
+  if (story) {
+    await tg.sendMessage(chatId, await stories.command(story[1] || '', storyDeps));
     return;
   }
 
@@ -3186,7 +3206,7 @@ function startWatchers() {
   setInterval(countDaily, 60 * 60 * 1000).unref();
   leader.whenLeader('рубрики', () =>
     rubrics.start({
-      siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
+      siteUrl: listUrl,
       pretty: prettyLink,
       channel: CHANNEL_ID ? (html) => tg.sendMessage(CHANNEL_ID, html) : null,
     })
@@ -3195,12 +3215,15 @@ function startWatchers() {
   // Одна сессия WhatsApp из двух процессов выбивает сама себя — тоже в главном.
   leader.whenLeader('WhatsApp', () =>
     whatsapp.start({
-      siteUrl: (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : ''),
+      siteUrl: listUrl,
       pretty: prettyLink,
       botUrl: SITE_URL ? `${SITE_URL}/s/menu/whatsapp` : '',
+      telegramUrl: storyDeps.telegramUrl,
       allowed: ownUsernames,
     })
   );
+  // Истории в Instagram и WhatsApp-группе (см. stories.js).
+  leader.whenLeader('истории', () => stories.start(storyDeps));
   // Раз в день — пост в группу: как получать вакансии в боте и где WhatsApp-канал.
   // Кнопка канала — через шабашка.com/w/telegram: переход виден в сводке.
   leader.whenLeader('пост дня', () =>
@@ -3209,6 +3232,7 @@ function startWatchers() {
       chatId: CHANNEL_ID,
       siteUrl: SITE_URL,
       waChannel: channelLink(process.env.WA_CHANNEL, SITE_URL, 'telegram'),
+      waChat: async () => (SITE_URL && (await whatsapp.groupUrl()) ? `${SITE_URL}/chat/telegram` : ''),
       send: (chatId, html, extra) => tg.sendMessage(chatId, html, extra),
     })
   );

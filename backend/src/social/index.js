@@ -789,7 +789,7 @@ function scheduleAdInstagram(load, caption, { priority = false } = {}) {
 // реклама, которой нет. Упор в антиспам (подкод 2207051) не обходим — вторая
 // попытка его только продлит.
 async function publishToThreads(item) {
-  const opts = { topicTag: THREADS_TOPIC_TAG };
+  const opts = { topicTag: THREADS_TOPIC_TAG, ...(item.onStory ? { onStory: item.onStory } : {}) };
   const base = backendUrl();
 
   let media = null;
@@ -959,11 +959,12 @@ async function shareProduct({ text, threadsImages = [], instagramImages = [], vi
 // «реклама» нет: это наша подборка, — зато есть строка «подпишись».
 // Возвращает { threads, instagram } в форме post(); null — туда не шли.
 // morning — кадр-список «Утро на Шабашке» первым в ролике (см. drawMorning в
-// card.js); есть только у утреннего топа.
-async function shareRubric({ text, items = [], collection, cta, morning }) {
+// card.js); есть только у утреннего топа. onStory — положить пост Threads ещё и в
+// историю Instagram (см. publish в threads.js); итог приходит туда же.
+async function shareRubric({ text, items = [], collection, cta, morning, onStory }) {
   const toThreads = async () =>
     threads.isConfigured()
-      ? paceThreads(() => post('threads', () => publishToThreads({ text })), { priority: true })
+      ? paceThreads(() => post('threads', () => publishToThreads({ text, onStory })), { priority: true })
       : null;
   const toInstagram = async () => {
     if (!instagram.isConfigured() || !items.length) return null;
@@ -984,6 +985,23 @@ async function shareRubric({ text, items = [], collection, cta, morning }) {
   };
   const [threadsResult, instagramResult] = await Promise.all([toThreads(), toInstagram()]);
   return { threads: threadsResult, instagram: instagramResult };
+}
+
+// История в Instagram (см. telegram/stories.js). Идёт под площадочной нормой, как
+// рубрика: живёт она сутки, и ждать места ей нельзя. null — Instagram не настроен.
+async function shareStory(image) {
+  if (!instagram.isConfigured()) return null;
+  const base = backendUrl();
+  if (!base) return { posted: false, reason: 'не задан адрес бэкенда — картинку Instagram не забрать' };
+  return schedule(
+    async () => {
+      await quota.sync(instagram.publishingLimit);
+      if (!quota.take(quota.adLimit())) return quotaFailure(quota.adLimit());
+      const url = `${base}/api/social/image/${hosting.put(card.stillName(), image)}`;
+      return post('insta', () => instagram.publishStory(url));
+    },
+    { priority: true }
+  );
 }
 
 // Объявление уходит в Threads по одному и текстом, а в очередь на ролик — ждать
@@ -1152,6 +1170,7 @@ module.exports = {
   shareMedia,
   shareProduct,
   shareRubric,
+  shareStory,
   raiseAd,
   postToThreads,
   unpublish,

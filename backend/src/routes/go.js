@@ -1,28 +1,27 @@
-// Ссылка в Telegram-группу из постов Threads: шабашка.com/g (см. netlify.toml и
-// social/subLine.js). Считаем переход и ведём в группу — рядом в сводке переходы
+// Ссылки в наши группы и канал, чтобы в сводке было видно, откуда приходят.
+//
+// Telegram-группа: шабашка.com/g — из постов Threads, шабашка.com/g/<откуда> — с
+// остальных мест (см. netlify.toml и social/subLine.js). Считаем переход и ведём в группу — рядом в сводке переходы
 // в бота (sub.click.*): так видно, что из Threads зовёт лучше (аудит 12 ноября 2026,
 // см. docs/research/2026-11-audit.md).
 const express = require('express');
 const feedStats = require('../telegram/feedStats');
 const { BOT_UA_RE } = require('../bots');
 const { inviteCode } = require('../whatsapp/channel');
+const { telegramGroup } = require('../telegramGroup');
+const whatsapp = require('../whatsapp');
 
 const router = express.Router();
-const SOURCES = ['threads'];
 
-// TELEGRAM_GROUP_URL — тот же адрес, что у строки про каналы (см. channels.js).
-function groupUrl() {
-  const raw = String(process.env.TELEGRAM_GROUP_URL ?? 't.me/Shabashkacom').trim();
-  if (/^(off|no|нет|-)?$/i.test(raw)) return '/';
-  return /^https?:\/\//.test(raw) ? raw : `https://${raw}`;
+// Threads сам открывает ссылку, чтобы нарисовать превью, — это не переход.
+function count(req, counter, sources) {
+  if (BOT_UA_RE.test(req.get('user-agent') || '')) return;
+  feedStats.bump(`${counter}.${sources.includes(req.params.from) ? req.params.from : 'other'}`);
 }
 
 router.get('/group/:from?', (req, res) => {
-  // Threads сам открывает ссылку, чтобы нарисовать превью, — это не переход.
-  if (!BOT_UA_RE.test(req.get('user-agent') || '')) {
-    feedStats.bump(`join.click.${SOURCES.includes(req.params.from) ? req.params.from : 'other'}`);
-  }
-  res.redirect(302, groupUrl());
+  count(req, 'join.click', ['threads', 'site', 'whatsapp']);
+  res.redirect(302, telegramGroup() || '/');
 });
 
 // WhatsApp-канал: шабашка.com/w/<откуда> (см. netlify.toml). 21 ноября 2026 его
@@ -38,10 +37,15 @@ function channelUrl() {
 }
 
 router.get('/whatsapp/:from?', (req, res) => {
-  if (!BOT_UA_RE.test(req.get('user-agent') || '')) {
-    feedStats.bump(`wa.click.${WA_SOURCES.includes(req.params.from) ? req.params.from : 'other'}`);
-  }
+  count(req, 'wa.click', WA_SOURCES);
   res.redirect(302, channelUrl());
+});
+
+// WhatsApp-группа для общения: шабашка.com/chat/<откуда> (17 декабря 2026). Ссылку на
+// неё знает бот (см. whatsapp/group.js). Группы нет или база молчит — ведём в канал.
+router.get('/chat/:from?', async (req, res) => {
+  count(req, 'chat.click', ['threads', 'site', 'telegram']);
+  res.redirect(302, (await whatsapp.groupUrl()) || channelUrl());
 });
 
 module.exports = router;

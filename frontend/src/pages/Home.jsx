@@ -5,6 +5,7 @@ import OrderCard from '../components/OrderCard';
 import VacancyCard from '../components/VacancyCard';
 import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
+import GroupButtons, { fromWhatsapp } from '../components/GroupButtons';
 import LandingLinks from '../components/LandingLinks';
 import TaskCard from '../components/TaskCard';
 import AdCard from '../components/AdCard';
@@ -191,8 +192,14 @@ export default function Home() {
           {/* Подписка — во втором экране, а не после всей ленты: кто пролистал
               вакансии, уже ушёл (как над списком на странице вакансий). */}
           <div className="list-subscribe">
-            <SubscribeButton short={phone} />
-            <ChannelButton short={phone} />
+            {fromWhatsapp() ? (
+              <GroupButtons short={phone} />
+            ) : (
+              <>
+                <SubscribeButton short={phone} />
+                <ChannelButton short={phone} />
+              </>
+            )}
           </div>
           <div className="order-grid">
             {vacancies.map((v) => (
@@ -316,7 +323,7 @@ export default function Home() {
         <div className="hero-social">
           {SOCIALS.map((s) => (
             <a key={s.id} href={s.url} target="_blank" rel="noopener noreferrer me" className="hero-social-link">
-              <SocialIcon id={s.id} />
+              <SocialIcon id={s.icon || s.id} />
               {s.name}
               {s.id === 'instagram' && instagramFollowers != null && (
                 <span className="hero-social-count">

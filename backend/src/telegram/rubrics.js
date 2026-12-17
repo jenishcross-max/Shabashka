@@ -39,6 +39,16 @@ const dailyText = (item) => `${money(item.salary.min)} сом в день, ${ite
 // чаще общепита (3,25 · 2,69 · 3,21 открытия на вакансию против 1,5).
 const DEMAND = ['Склад и грузчики', 'Стройка и разнорабочие', 'Офис'];
 
+// Истории (см. stories.js): STORIES=off выключает и их, и пост Threads в истории.
+const STORIES_ON = !/^(off|no|нет|-)$/i.test(String(process.env.STORIES ?? '').trim());
+
+// Вышел ли пост Threads в историю Instagram. Нет разрешения — не сбой, а настройка
+// (см. README, «Истории»): каждый день писать в сводку «не вышло» незачем.
+const onStory = ({ shared, denied }) => {
+  if (shared) feedStats.bump('story.th');
+  else if (!denied) feedStats.bump('story.th.no');
+};
+
 const numbered = (items, describe) =>
   items.map((item, i) => `${i + 1}. ${clamp(item.parsed.title, TITLE_MAX)} — ${describe(item)}`);
 
@@ -177,6 +187,9 @@ const RUBRICS = [
         items,
         collection: () => 'Склад, стройка, офис',
         cta: 'все вакансии на сайте',
+        // Один пост Threads в день — ещё и в историю Instagram. Этот: у остальных
+        // выпусков с кадром-списком своя история картинкой (см. stories.js).
+        toStory: STORIES_ON,
       };
     },
   },
@@ -261,7 +274,7 @@ async function publish(post, deps) {
   const { text, html, items, collection, morning } = render(post, deps.pretty);
   const [result, inChannel] = await Promise.all([
     social
-      .shareRubric({ text, items, collection, cta: post.cta, morning })
+      .shareRubric({ text, items, collection, cta: post.cta, morning, ...(post.toStory ? { onStory } : {}) })
       .catch((err) => ({ threads: { posted: false, reason: err.message }, instagram: null })),
     deps.channel
       ? deps
@@ -334,4 +347,4 @@ function start(deps) {
   console.log(`[рубрики] ${ENABLED.join(', ')}`);
 }
 
-module.exports = { tick, start, parseList, render, RUBRICS };
+module.exports = { tick, start, parseList, render, RUBRICS, STORIES_ON };

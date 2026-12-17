@@ -21,9 +21,17 @@ const raises = adRaisesStub();
 const subscriptions = subscriptionsStub();
 const exchange = exchangeStubs();
 const exchangeCalls = exchange[at('telegram/taskShare.js')].calls;
+const storyCalls = [];
 const requireSrc = install({
   ...exchange,
   [at('telegram/adGroups.js')]: groups,
+  [at('telegram/stories.js')]: {
+    start: () => {},
+    command: async (...args) => {
+      storyCalls.push(args);
+      return '📱 История';
+    },
+  },
   [at('telegram/productStore.js')]: productStoreStub(),
   [at('telegram/subscriptions.js')]: subscriptions,
   [at('telegram/adRaises.js')]: raises,
@@ -123,6 +131,24 @@ test('справка называет то, что бот делает на са
   assert.match(text, /\/find 6683/, 'найти и снять объявление');
   assert.match(text, /\/whatsapp/, 'WhatsApp-канал');
   assert.match(text, /🔔 Получать вакансии/, 'кнопка подписки под вакансиями в группе');
+});
+
+// Истории (см. src/telegram/stories.js): /story выкладывает в Instagram — только админу.
+test('/story — админу, постороннему — нет', async () => {
+  storyCalls.length = 0;
+  tg.clear();
+  await say('/story');
+  await say('/story top');
+  assert.deepEqual(storyCalls.map(([key]) => key), ['', 'top']);
+  assert.ok(tg.has(/📱 История/));
+  assert.equal(storyCalls[0][1].telegramUrl, 'шабашка.com/g/whatsapp', 'ссылка на группу — готовая к показу');
+  assert.equal(storyCalls[0][1].siteUrl('order'), 'https://xn--80aaac0cyed.com/orders');
+
+  storyCalls.length = 0;
+  await bot.handleUpdate({
+    message: { chat: { id: 99, type: 'private' }, from: { id: 779 }, message_id: 8, text: '/story' },
+  });
+  assert.deepEqual(storyCalls, []);
 });
 
 // WhatsApp-канал (см. src/whatsapp/index.js): привязать номер и выложить

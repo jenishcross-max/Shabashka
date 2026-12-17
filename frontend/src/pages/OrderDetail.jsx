@@ -10,6 +10,7 @@ import ProfessionArt from '../components/ProfessionArt';
 import { TopBadge } from '../components/ListingCard';
 import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
+import GroupButtons, { GROUPS_HINT, fromWhatsapp } from '../components/GroupButtons';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { useMeta } from '../useMeta';
 import { viewWord } from '../plural';
@@ -223,6 +224,13 @@ export default function OrderDetail() {
               </div>
             )}
           </>
+        )}
+
+        {!order.is_example && fromWhatsapp() && (
+          <div className="detail-subscribe">
+            <GroupButtons />
+            <span>{GROUPS_HINT}</span>
+          </div>
         )}
 
         {!order.is_example && <SafetyNote isImported={order.is_imported} />}

@@ -5,7 +5,8 @@
 //
 // Пишем простыми словами и кнопками: в группе много взрослых людей, им
 // непонятно слово «рассылка». Тексты идут по кругу, чтобы не примелькались:
-// первым — что у нас появился канал в WhatsApp. Кыргызский текст — черновик,
+// первым — что у нас появился канал в WhatsApp; с 17 декабря 2026 — и про
+// WhatsApp-группу для общения. Кыргызский текст — черновик,
 // его нужно проверить носителю языка.
 //
 // Устроено как рубрики (см. rubrics.js): обход раз в 10 минут, окно — три часа от
@@ -30,6 +31,7 @@ const HOUR = parseHour(process.env.GROUP_PROMO);
 
 const BOT_BUTTON = '🔔 Получать вакансии';
 const WA_BUTTON = '💬 Канал в WhatsApp';
+const CHAT_BUTTON = '👥 Группа в WhatsApp';
 
 // Тексты без < > и &: уходят HTML-сообщением как есть.
 const TEXTS = {
@@ -39,6 +41,13 @@ const TEXTS = {
       '',
       'Каждый день там новая работа и подработка по Кыргызстану.',
       `Подписаться бесплатно — нажмите «${WA_BUTTON}» 👇`,
+    ].join('\n'),
+  chat: () =>
+    [
+      '👥 У Шабашки есть группа в WhatsApp — для общения.',
+      '',
+      'Там можно спросить, сколько платят, найти напарника на подработку, посоветоваться.',
+      `Вступить — нажмите «${CHAT_BUTTON}» 👇`,
     ].join('\n'),
   bot: () =>
     [
@@ -59,16 +68,18 @@ const TEXTS = {
 };
 
 // bot — имя бота: кнопка ведёт прямо в Telegram (см. groupLink.js), без него — через сайт.
-function post(n, { siteUrl, waChannel, bot = null }) {
-  const order = waChannel ? ['whatsapp', 'bot', 'kyrgyz'] : ['bot', 'kyrgyz'];
+function post(n, { siteUrl, waChannel, chat = '', bot = null }) {
+  const order = [...(waChannel ? ['whatsapp'] : []), 'bot', ...(chat ? ['chat'] : []), 'kyrgyz'];
   const text = TEXTS[order[n % order.length]](waChannel);
   const rows = [[{ text: BOT_BUTTON, url: groupLink(siteUrl, 'menu', { bot, from: 'd' }) }]];
   if (waChannel) rows.push([{ text: WA_BUTTON, url: waChannel }]);
+  if (chat) rows.push([{ text: CHAT_BUTTON, url: chat }]);
   return { text, extra: { reply_markup: { inline_keyboard: rows } } };
 }
 
 // Один обход. deps: chatId — группа, siteUrl — адрес сайта, waChannel — ссылка
 // на WhatsApp-канал (пусто — про него молчим), send(chatId, html, extra),
+// waChat() — ссылка на WhatsApp-группу для общения или пусто (необязательно),
 // botName() — имя бота для прямой ссылки (необязательно).
 // Возвращает 'ok' | 'fail' или null, если писать сейчас не время.
 let busy = false;
@@ -81,7 +92,8 @@ async function tick(deps, now = Date.now(), hour = HOUR) {
     if (!(await feedStats.claimSetting(DAY_KEY, feedStats.today(now)))) return null;
     const n = Number(await feedStats.getSetting(TURN_KEY)) || 0;
     const bot = deps.botName ? await deps.botName().catch(() => null) : null;
-    const { text, extra } = post(n, { ...deps, bot });
+    const chat = deps.waChat ? await deps.waChat().catch(() => '') : '';
+    const { text, extra } = post(n, { ...deps, chat, bot });
     try {
       await deps.send(deps.chatId, text, extra);
     } catch (err) {

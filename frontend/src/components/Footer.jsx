@@ -63,7 +63,7 @@ export default function Footer() {
             {SOCIALS.map((s) => (
               <li key={s.id}>
                 <a className="footer-social" href={s.url} target="_blank" rel="noopener noreferrer me">
-                  <SocialIcon id={s.id} />
+                  <SocialIcon id={s.icon || s.id} />
                   {s.name}
                 </a>
               </li>

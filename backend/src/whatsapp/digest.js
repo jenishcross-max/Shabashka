@@ -85,18 +85,21 @@ function kindOf(slot, now) {
 }
 
 // Последняя строка — по кругу, от поста к посту: одну и ту же пять раз в день
-// перестают читать. Группа — когда она создана (см. group.js), бот — когда
-// известен адрес сайта.
-async function tailFor(slot, now, { groupUrl, botUrl, pretty }) {
+// перестают читать. Группа — когда она создана (см. group.js), бот и
+// Telegram-группа — когда известен адрес сайта.
+async function tailFor(slot, now, { groupUrl, botUrl, telegramUrl, pretty }) {
   const group = groupUrl ? await groupUrl() : '';
   const tails = [
     'Перешлите тому, кто ищет работу 🙌',
     ...(group ? [`💬 Спросить, посоветоваться, найти напарника — в нашей группе: ${group}`] : []),
     ...(botUrl ? [`🔔 Вакансии только по вашей профессии — в Telegram-боте: ${pretty(botUrl)}`] : []),
+    ...(telegramUrl ? [`✈️ Вакансии сразу, как выходят, — в нашей Telegram-группе: ${telegramUrl}`] : []),
     'Пригодилось? Поставьте 👍 — будем знать, что вам интересно',
   ];
+  // Сдвиг на одну строку в день: в один и тот же час она каждый день другая, даже
+  // когда строк столько же, сколько выпусков.
   const day = Math.floor((now + 6 * HOUR_MS) / (24 * HOUR_MS));
-  return tails[(day * HOURS.length + Math.max(0, HOURS.indexOf(slot))) % tails.length];
+  return tails[(day + Math.max(0, HOURS.indexOf(slot))) % tails.length];
 }
 
 // heads — шапка: первая строка жирным (в WhatsApp это *звёздочки*). Сумма — тоже
@@ -250,7 +253,8 @@ async function tick(deps, now = Date.now()) {
 
 // deps — от бота: siteUrl(type) — адрес списка на сайте, pretty(url) — как его
 // показать, post(text) — отправка в канал (channel.post), groupUrl() — ссылка на
-// группу для общения (пусто — группы нет), botUrl — ссылка на бота.
+// группу для общения (пусто — группы нет), botUrl — ссылка на бота, telegramUrl —
+// на Telegram-группу, готовая к показу.
 function start(deps) {
   if (!HOURS.length) return;
   const run = () => tick(deps).catch((err) => console.error('[whatsapp]', err));

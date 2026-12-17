@@ -309,3 +309,74 @@ test('Instagram: Meta не приняла пробный ролик — выхо
   assert.equal(seen.length, 1);
   assert.equal(seen[0].trial_params, undefined, 'до перезапуска — сразу обычным, без лишнего отказа');
 });
+
+// Истории (владелец, 17.12.2026: «чтобы бот самостоятельно публиковал сторисы»).
+test('история Instagram — контейнер STORIES с картинкой, без подписи', async () => {
+  calls.length = 0;
+  respond = (p) => {
+    if (p.endsWith('/222/media')) return { body: { id: 's1' } };
+    if (p.endsWith('/222/media_publish')) return { body: { id: 'story1' } };
+    return {};
+  };
+  assert.equal(await instagram.publishStory('https://x.test/api/social/image/s.jpg'), 'story1');
+  const create = calls.find((c) => c.path.endsWith('/222/media'));
+  assert.equal(create.params.media_type, 'STORIES');
+  assert.equal(create.params.image_url, 'https://x.test/api/social/image/s.jpg');
+  assert.equal(create.params.caption, undefined, 'подписи у истории нет');
+  assert.equal(calls.find((c) => c.path.endsWith('/media_publish')).params.creation_id, 's1');
+});
+
+// Своих историй у Threads нет: Meta кладёт пост Threads в историю связанного
+// Instagram (crossreshare_to_ig). Нужно разрешение threads_share_to_instagram.
+const toStory = (refusal) => (p, params) => {
+  if (p.endsWith('/111/threads')) {
+    return refusal && params.crossreshare_to_ig ? { status: 400, body: { error: refusal } } : { body: { id: 'c7' } };
+  }
+  if (p.endsWith('/c7')) return { body: { status: 'FINISHED' } };
+  if (p.endsWith('/threads_publish')) return { body: { id: 'post7', crossreshare_to_ig_status: 'SUCCESS' } };
+  return {};
+};
+const creates = () => calls.filter((c) => c.path.endsWith('/111/threads'));
+
+test('пост Threads — ещё и в историю Instagram, и мы знаем, вышла ли она', async () => {
+  calls.length = 0;
+  respond = toStory(null);
+  const seen = [];
+  assert.equal(await threads.publishText('текст', { onStory: (result) => seen.push(result) }), 'post7');
+  assert.equal(creates()[0].params.crossreshare_to_ig, 'true');
+  assert.deepEqual(seen, [{ shared: true, denied: false }]);
+
+  calls.length = 0;
+  await threads.publishText('обычный пост');
+  assert.equal(creates()[0].params.crossreshare_to_ig, undefined, 'остальные посты в историю не идут');
+});
+
+test('историю не приняли — пост всё равно выходит', async () => {
+  calls.length = 0;
+  respond = toStory({ code: 100, message: 'No linked Instagram account' });
+  const seen = [];
+  assert.equal(await threads.publishText('текст', { onStory: (result) => seen.push(result) }), 'post7');
+  assert.deepEqual(creates().map((c) => c.params.crossreshare_to_ig), ['true', undefined]);
+  assert.deepEqual(seen, [{ shared: false, denied: false }]);
+});
+
+test('нет разрешения — пост выходит, и до перезапуска про историю больше не просим', async () => {
+  calls.length = 0;
+  respond = toStory({ code: 10, message: 'Application does not have permission for this action' });
+  const seen = [];
+  const onStory = (result) => seen.push(result);
+  assert.equal(await threads.publishText('текст', { onStory }), 'post7');
+  assert.equal(await threads.publishText('завтра', { onStory }), 'post7');
+  assert.deepEqual(creates().map((c) => c.params.crossreshare_to_ig), ['true', undefined, undefined]);
+  assert.deepEqual(seen, [
+    { shared: false, denied: true },
+    { shared: false, denied: true },
+  ]);
+});
+
+test('сам пост не прошёл — ошибка уходит наверх, а не прячется за историей', async () => {
+  respond = (p) => (p.endsWith('/111/threads') ? { status: 400, body: { error: { code: 100, message: 'Invalid text' } } } : {});
+  const seen = [];
+  await assert.rejects(threads.publishText('плохой', { onStory: (r) => seen.push(r) }), /Invalid text/);
+  assert.deepEqual(seen, []);
+});

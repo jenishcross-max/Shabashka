@@ -123,10 +123,11 @@ async function waitReady(creationId, attempts) {
 
 // Повтор публикации мог бы выложить второй такой же пост, поэтому перед ним
 // сначала смотрим, не опубликовался ли контейнер с первого раза.
-async function publishContainer(creationId) {
+async function publishContainer(creationId, onAnswer = () => {}) {
   try {
-    const { id } = await call('публикация', 'POST', `${USER_ID}/threads_publish`, { creation_id: creationId });
-    return id;
+    const answer = await call('публикация', 'POST', `${USER_ID}/threads_publish`, { creation_id: creationId });
+    onAnswer(answer);
+    return answer.id;
   } catch (err) {
     if (!isRetryable(err)) throw err;
     console.log(`[threads] публикация не прошла (${err.message}) — проверяю контейнер`);
@@ -141,15 +142,40 @@ async function publishContainer(creationId) {
 }
 
 // Общий путь всех трёх видов поста: контейнер, ожидание, публикация.
-async function publish(mediaType, fields, { topicTag } = {}) {
+//
+// onStory — положить пост ещё и в историю связанного Instagram: своих историй у
+// Threads нет, но с марта 2026 API умеет такую передачу (crossreshare_to_ig). Ей
+// нужно разрешение threads_share_to_instagram. Не приняла Meta — тот же пост
+// выходит без истории; дело в разрешении — до перезапуска больше не просим.
+// Чем кончилось, узнаёт onStory({ shared, denied }).
+let storyDenied = false;
+
+async function publish(mediaType, fields, { topicTag, onStory } = {}) {
   const tag = cleanTag(topicTag);
-  const { id } = await safeCall('создание поста', 'POST', `${USER_ID}/threads`, {
-    media_type: mediaType,
-    ...fields,
-    ...(tag ? { topic_tag: tag } : {}),
-  });
-  if ((await waitReady(id, STATUS_ATTEMPTS[mediaType])) === 'PUBLISHED') return id;
-  return publishContainer(id);
+  const create = (extra = {}) =>
+    safeCall('создание поста', 'POST', `${USER_ID}/threads`, {
+      media_type: mediaType,
+      ...fields,
+      ...(tag ? { topic_tag: tag } : {}),
+      ...extra,
+    });
+  let container = null;
+  let toStory = Boolean(onStory) && !storyDenied;
+  if (toStory) {
+    try {
+      container = await create({ crossreshare_to_ig: 'true' });
+    } catch (err) {
+      toStory = false;
+      storyDenied = isPermissionError(err);
+      console.log(`[threads] в историю Instagram не взяли (${err.message}) — пост выходит без неё`);
+    }
+  }
+  const { id } = container || (await create());
+  let answer = {};
+  const ready = await waitReady(id, STATUS_ATTEMPTS[mediaType]);
+  const postId = ready === 'PUBLISHED' ? id : await publishContainer(id, (data) => (answer = data));
+  if (onStory) onStory({ shared: toStory && answer.crossreshare_to_ig_status === 'SUCCESS', denied: storyDenied });
+  return postId;
 }
 
 // Ссылка в тексте здесь кликабельная — в отличие от Instagram, поэтому текст

@@ -47,3 +47,12 @@ test('Threads: ссылка на WhatsApp-канал — через сайт, с
   assert.match(both.next('шабашка.com/vacancies/12'), /WhatsApp-канале: шабашка\.com\/w$/);
   assert.match(both.next('шабашка.com/vacancies/12'), /Telegram.*t\.me\/Shabashkacom$/);
 });
+
+// Группа для общения (владелец, 17.12.2026). Адрес знает только бэкенд, поэтому
+// строка есть, лишь когда можно сослаться через сайт.
+test('Threads: третьей по кругу — WhatsApp-группа', () => {
+  const all = channels.create({ waChannel: process.env.WA_CHANNEL, telegram: 't.me/Shabashkacom', every: 1 });
+  const lines = Array.from({ length: 4 }, () => all.next('шабашка.com/vacancies/12'));
+  assert.match(lines[2], /WhatsApp-групп.*шабашка\.com\/chat$/);
+  assert.equal(lines[3], lines[0]);
+});

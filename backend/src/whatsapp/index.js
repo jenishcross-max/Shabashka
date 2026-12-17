@@ -22,22 +22,27 @@ const group = createGroup({
   isOpen: () => channel.info().status === 'open',
   ownChannel: () => channel.info().jid,
   channelUrl: channelLink(process.env.WA_CHANNEL),
+  telegramUrl: () => (deps ? deps.telegramUrl : ''),
   report: (text, extra) => notifyAdmins(text, extra),
   allow: () => allow(),
 });
 
+// Ссылка на группу; не ответила база или группы нет — пусто.
+const groupUrl = () => group.link().catch(() => '');
+
 // siteUrl(type) — адрес списка на сайте, pretty(url) — как его показать, botUrl —
-// ссылка на бота для подборок, allowed() — чьи ссылки t.me можно в группе.
-function start({ siteUrl, pretty, botUrl = '', allowed }) {
+// ссылка на бота для подборок, telegramUrl — на Telegram-группу, allowed() — чьи
+// ссылки t.me можно в группе.
+function start({ siteUrl, pretty, botUrl = '', telegramUrl = '', allowed }) {
   if (!channel.enabled) return;
   if (allowed) allow = allowed;
   deps = {
     siteUrl,
     pretty,
     botUrl,
+    telegramUrl,
     post: (text) => channel.post(text),
-    // Не ответила база — подборка выходит без строки про группу.
-    groupUrl: () => group.link().catch(() => ''),
+    groupUrl,
   };
   channel.start();
   digest.start(deps);
@@ -192,4 +197,7 @@ async function groupLines(n, { waitMs = 10 * 1000 } = {}) {
   return within(waitMs, 'группа в сводке', [], () => group.summaryLines(n));
 }
 
-module.exports = { start, command, onCallback, followers, groupLines };
+// История группы (см. telegram/stories.js). null — канал выключен или группы нет.
+const story = async (picture) => (channel.enabled ? group.story(picture) : null);
+
+module.exports = { start, command, onCallback, followers, groupLines, groupUrl, story };

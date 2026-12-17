@@ -7,7 +7,8 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 const METRIKA_ID = import.meta.env.VITE_YANDEX_METRIKA_ID;
 
-function entrySource() {
+// Откуда пришёл человек: 'whatsapp', 'threads'… или 'direct'.
+export function entrySource() {
   try {
     return sessionStorage.getItem('shabashka:src') || 'direct';
   } catch {

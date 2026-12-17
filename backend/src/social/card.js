@@ -961,8 +961,7 @@ const morningTop = (h) => (h === DH ? 300 : Math.round((h - MORNING_BLOCK) / 2))
 
 // Разметка списка: кегли и строки считаем один раз на ролик — от времени они
 // не зависят.
-function morningLayout(ctx, m, h) {
-  const top = morningTop(h);
+function morningLayout(ctx, m, h, top = morningTop(h)) {
   const NUM_W = 70;
 
   let headSize = 96;
@@ -1294,11 +1293,141 @@ function renderMorningStill(morning) {
   return canvas.encode('jpeg', 92);
 }
 
+// ---------- истории (см. telegram/stories.js) ----------
+//
+// Картинка 1080×1920. Подписи у истории Instagram нет, ссылок API не даёт — поэтому
+// куда идти, написано на самой картинке. Верхние 250 точек Instagram закрывает именем
+// аккаунта, нижние 340 — полем ответа: своё рисуем между ними.
+const STORY_TOP = 250;
+const STORY_FOOT_Y = 1484;
+const STORY_FOOT_H = 96;
+const THUMB_W = 90;
+
+function storyFoot(ctx, text, plate, ink) {
+  ctx.fillStyle = plate;
+  roundRect(ctx, PAD, STORY_FOOT_Y, MAXW, STORY_FOOT_H, STORY_FOOT_H / 2);
+  ctx.fillStyle = ink;
+  ctx.font = `44px ${SEMI}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, DW / 2, STORY_FOOT_Y + STORY_FOOT_H / 2 + 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
+// image — сама история, thumbnail — размытое превью, пока WhatsApp её грузит:
+// сам он превью не рисует, а sharp и jimp, которыми это умеет Baileys, мы не ставим.
+async function renderStoryWith(draw) {
+  ensureFonts();
+  const canvas = createCanvas(DW, DH);
+  draw(canvas.getContext('2d'));
+  const small = createCanvas(THUMB_W, Math.round((THUMB_W * DH) / DW));
+  small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+  const [image, thumbnail] = await Promise.all([canvas.encode('jpeg', 92), small.encode('jpeg', 60)]);
+  return { image, thumbnail, width: DW, height: DH };
+}
+
+// Список «сумма — должность»: тот же кадр, что открывает ролик выпуска.
+function renderStory(morning) {
+  return renderStoryWith((ctx) => {
+    const colors = LOOK_COLORS[morning.look] || LOOK_COLORS.morning;
+    drawMorning(ctx, MORNING_COVER_AT, morning, DH, morningLayout(ctx, morning, DH, STORY_TOP));
+    storyFoot(ctx, 'Телефоны — на сайте шабашка.com', colors.amber, colors.bg);
+  });
+}
+
+// Знаки WhatsApp и Telegram — те же контуры, что на сайте (SocialLinks.jsx).
+const WHATSAPP_MARK = new Path2D(
+  'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z'
+);
+const TELEGRAM_MARK = new Path2D(
+  'M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z'
+);
+const CHANNEL_HEADS = [
+  'Новая работа каждый день — в вашем телефоне',
+  'Хватит искать по чатам — работа придёт сама',
+  'Новые вакансии придут вам сами',
+];
+
+// «Мы есть в WhatsApp и Telegram» (владелец, 17.12.2026: «чтобы люди знали»). turn —
+// который раз выходит: заголовок меняется, одинаковую историю каждый день листают не
+// глядя. group — есть ли группа для общения в WhatsApp (см. whatsapp/group.js).
+function renderChannelsStory({ group = false, turn = 0 } = {}) {
+  const places = [
+    {
+      name: 'WhatsApp',
+      color: '#0f7a4a',
+      mark: WHATSAPP_MARK,
+      lines: [
+        ['Канал', 'подборки пять раз в день'],
+        ...(group ? [['Группа', 'спросить и посоветоваться']] : []),
+      ],
+    },
+    {
+      name: 'Telegram',
+      color: '#1b6fa8',
+      mark: TELEGRAM_MARK,
+      lines: [
+        ['Группа', 'вакансии сразу, как выходят'],
+        ['Бот', 'только по вашей профессии'],
+      ],
+    },
+  ];
+  return renderStoryWith((ctx) => {
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, DW, DH);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+
+    logo(ctx, PAD, STORY_TOP, 88, COLORS.red, COLORS.white);
+    ctx.font = `48px ${BOLD}`;
+    ctx.fillStyle = COLORS.text;
+    ctx.fillText('Шабашка', PAD + 112, STORY_TOP + 60);
+
+    ctx.font = `88px ${BOLD}`;
+    const head = clamp(ctx, wrapAll(ctx, CHANNEL_HEADS[turn % CHANNEL_HEADS.length], MAXW), MAXW, 3);
+    const headY = STORY_TOP + 200;
+    head.forEach((line, i) => ctx.fillText(line, PAD, headY + i * 96));
+
+    // Плашки делят место между заголовком и нижней строкой поровну.
+    const top = headY + head.length * 96 + 4;
+    const gap = 28;
+    const height = Math.floor((STORY_FOOT_Y - 36 - top - gap) / 2);
+    places.forEach((place, i) => {
+      const y = top + i * (height + gap);
+      ctx.fillStyle = place.color;
+      roundRect(ctx, PAD, y, MAXW, height, 40);
+      const block = 84 + place.lines.length * 92;
+      const from = y + Math.round((height - block) / 2);
+      ctx.save();
+      ctx.translate(PAD + 44, from);
+      ctx.scale(3, 3);
+      ctx.fillStyle = COLORS.white;
+      ctx.fill(place.mark);
+      ctx.restore();
+      ctx.fillStyle = COLORS.white;
+      ctx.font = `60px ${BOLD}`;
+      ctx.fillText(place.name, PAD + 142, from + 56);
+      place.lines.forEach(([what, why], k) => {
+        const baseline = from + 84 + 68 + k * 92;
+        ctx.font = `46px ${BOLD}`;
+        ctx.fillStyle = COLORS.white;
+        ctx.fillText(what, PAD + 44, baseline);
+        ctx.font = `42px ${REGULAR}`;
+        ctx.fillStyle = rgba(COLORS.white, 0.92);
+        ctx.fillText(why, PAD + 244, baseline);
+      });
+    });
+
+    storyFoot(ctx, 'Все ссылки — на сайте шабашка.com', COLORS.red, COLORS.white);
+  });
+}
+
 function stillName() {
   return `${crypto.randomBytes(12).toString('hex')}.jpg`;
 }
 
 module.exports = {
-  createRenderer, renderStill, renderMorningStill, stillName, listTitle, MORNING_COVER_AT,
+  createRenderer, renderStill, renderMorningStill, renderStory, renderChannelsStory, stillName, listTitle, MORNING_COVER_AT,
   totalSeconds, collectionTitle, isStudentBatch, dayLabel, W, H, FPS, COVER_AT, INTRO_SECONDS, MORNING_SECONDS,
 };

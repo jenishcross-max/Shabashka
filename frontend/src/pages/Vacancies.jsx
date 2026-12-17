@@ -14,6 +14,7 @@ import { CategoryFilter, FiltersButton, FiltersPanel } from '../components/ListF
 import WorkSwitcher from '../components/WorkSwitcher';
 import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
+import GroupButtons, { fromWhatsapp } from '../components/GroupButtons';
 import QuickFilters, { cityChip } from '../components/QuickFilters';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
 
@@ -249,8 +250,14 @@ export default function Vacancies() {
           {/* Сюда ведёт «Все N вакансий за сутки» из постов Threads — пусть
               новые приходят сами. Выбрана одна профессия — подписка на неё. */}
           <div className="list-subscribe">
-            <SubscribeButton category={selectedCategories.length === 1 ? selectedCategories[0] : null} short={phone} />
-            <ChannelButton short={phone} />
+            {fromWhatsapp() ? (
+              <GroupButtons short={phone} />
+            ) : (
+              <>
+                <SubscribeButton category={selectedCategories.length === 1 ? selectedCategories[0] : null} short={phone} />
+                <ChannelButton short={phone} />
+              </>
+            )}
           </div>
 
           {error && <p className="status-msg error">{error}</p>}

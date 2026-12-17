@@ -3,7 +3,8 @@
 // Telegram-группы видит работу каждый день — туда и зовём.
 //
 // Threads: у каждого EVERY-го поста, где нет «подпишись» (см. follow.js), —
-// строка со ссылкой, по очереди WhatsApp и Telegram. Каждый пост звать нельзя:
+// строка со ссылкой, по очереди WhatsApp-канал, Telegram-группа и WhatsApp-группа
+// для общения. Каждый пост звать нельзя:
 // лента стала бы рекламой самой себя. Instagram: у каждого второго ролика вместо
 // «подпишись» — без ссылки, ссылки в подписи там не кликаются. Ссылки на каналы
 // владелец ставит в шапку профиля.
@@ -20,6 +21,9 @@ function create({ waChannel, telegram, every }) {
   const threadsLines = [
     wa && ((host) => `💬 Свежая работа каждый день — в нашем WhatsApp-канале: ${host ? `${host}/w` : wa}`),
     tg && (() => `✈️ Вакансии каждый день — в нашей Telegram-группе: ${tg}`),
+    // Ссылку на WhatsApp-группу знает только бот (см. whatsapp/group.js), поэтому —
+    // через сайт. Группы нет — /chat ведёт в канал.
+    wa && ((host) => host && `👥 Спросить о работе и посоветоваться — в нашей WhatsApp-группе: ${host}/chat`),
   ].filter(Boolean);
   const where = [wa && 'в WhatsApp-канале', tg && 'в Telegram-группе'].filter(Boolean);
   const instagramLine = where.length
@@ -35,12 +39,12 @@ function create({ waChannel, telegram, every }) {
     if (!each || !threadsLines.length) return '';
     posts += 1;
     if (posts % each !== 0) return '';
-    const line = threadsLines[turn % threadsLines.length];
-    turn += 1;
     const host = String(siteLink || '')
       .replace(/^https?:\/\//, '')
       .split('/')[0];
-    return line(host);
+    const lines = threadsLines.map((line) => line(host)).filter(Boolean);
+    turn += 1;
+    return lines[(turn - 1) % lines.length];
   }
 
   // Для подписи ролика Instagram.

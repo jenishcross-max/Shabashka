@@ -28,6 +28,8 @@ const posted = [];
 // Подписи роликов Instagram — отдельно: число постов в Threads тесты считают.
 const reels = [];
 let imageFails = false;
+const stories = [];
+let storyFails = false;
 
 const requireSrc = install({
   [at('social/tokens.js')]: { get: () => 'токен', start: async () => {}, load: async () => {} },
@@ -70,6 +72,11 @@ const requireSrc = install({
     publishCarousel: async (urls, caption) => {
       posted.push({ kind: 'ig-carousel', urls, text: caption });
       return 'ig-carousel';
+    },
+    publishStory: async (url) => {
+      if (storyFails) throw new Error('создание истории: аккаунт не профессиональный');
+      stories.push(url);
+      return 'story';
     },
     publishingLimit: async () => ({ used: 0, total: 100 }),
     permalink: async () => '',
@@ -424,4 +431,30 @@ test('рубрика встаёт перед объявлениями, а рол
   const bare = await social.shareRubric({ text: '📊 Сколько платят в Бишкеке' });
   assert.equal(bare.instagram, null, 'без объявлений ролика нет');
   assert.equal(bare.threads.posted, true);
+});
+
+// Истории (см. telegram/stories.js): картинка живёт у нас двадцать минут, Instagram
+// забирает её сам. Не вышло — ответ с причиной, а не исключение: остальные площадки
+// истории ждать не должны.
+test('история уходит в Instagram картинкой по нашей ссылке', async () => {
+  const result = await social.shareStory(Buffer.from('jpeg'));
+  assert.deepEqual([result.posted, result.id], [true, 'story']);
+  assert.equal(stories.length, 1);
+  assert.match(stories[0], /^https:\/\/shabashka\.test\/api\/social\/image\/card\.jpg$/);
+
+  storyFails = true;
+  const failed = await social.shareStory(Buffer.from('jpeg'));
+  storyFails = false;
+  assert.equal(failed.posted, false);
+  assert.match(failed.reason, /не профессиональный/);
+});
+
+// Своих историй у Threads нет — пост рубрики может лечь в историю Instagram.
+test('рубрика просит положить пост Threads в историю только когда её об этом попросили', async () => {
+  posted.length = 0;
+  const onStory = () => {};
+  await social.shareRubric({ text: 'с историей', onStory });
+  await social.shareRubric({ text: 'без истории' });
+  assert.equal(posted[0].opts.onStory, onStory);
+  assert.equal(posted[1].opts.onStory, undefined);
 });

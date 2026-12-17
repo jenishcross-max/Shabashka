@@ -6,9 +6,10 @@ import { api } from '../api';
 export const SOCIALS = [
   { id: 'instagram', name: 'Instagram', url: 'https://www.instagram.com/shabashka.com_/' },
   { id: 'threads', name: 'Threads', url: 'https://www.threads.com/@shabashka.com_' },
-  { id: 'telegram', name: 'Telegram-канал', url: 'https://t.me/Shabashkacom' },
+  { id: 'telegram', name: 'Telegram-группа', url: 'https://t.me/Shabashkacom' },
   // Через бэкенд: переход в канал считается в сводке бота (см. ChannelButton).
   { id: 'whatsapp', name: 'WhatsApp-канал', url: api.channelUrl('site') },
+  { id: 'chat', icon: 'whatsapp', name: 'WhatsApp-группа', url: api.chatUrl('site') },
 ];
 
 const GLYPHS = {

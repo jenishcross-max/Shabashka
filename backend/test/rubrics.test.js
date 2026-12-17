@@ -309,3 +309,20 @@ test('вечером — склад, стройка и офис (18:00) и оп�
   assert.match(shared[1].text, /🔔 Подпишись — работа с оплатой за день каждый вечер$/);
   assert.equal(shared[1].collection, 'Оплата за день');
 });
+
+// Своих историй у Threads нет: один пост в день Meta кладёт в историю Instagram.
+// Берём вечернюю «Склад, стройка и офис»: у остальных выпусков своя история
+// картинкой (см. telegram/stories.js), и они бы повторились.
+test('в историю Instagram просится один пост Threads в день — вечерний', async () => {
+  shared.length = 0;
+  settings.clear();
+  for (const [hour, minute] of [[9, 5], [13, 5], [18, 5], [20, 5]]) await rubrics.tick(deps, bishkek(20, hour, minute));
+  const asked = shared.filter((post) => post.onStory);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].text, /^🏗 Склад, стройка и офис/);
+
+  const { onStory } = asked[0];
+  for (const result of [{ shared: true, denied: false }, { shared: false, denied: false }, { shared: false, denied: true }]) onStory(result);
+  assert.equal(stats.counters['story.th'], 1);
+  assert.equal(stats.counters['story.th.no'], 1, 'нет разрешения — не сбой: каждый день «не вышло» было бы шумом');
+});

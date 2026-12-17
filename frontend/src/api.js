@@ -117,6 +117,9 @@ export const api = {
   subscribeUrl: (slug, from = 'site') => `${API_BASE}/subscribe/${slug || 'menu'}/${from}`,
   // WhatsApp-канал: бэкенд считает переход и ведёт в канал (backend/src/routes/go.js).
   channelUrl: (from = 'site') => `${API_BASE}/go/whatsapp/${from}`,
+  // WhatsApp-группа для общения и Telegram-группа — так же, через бэкенд.
+  chatUrl: (from = 'site') => `${API_BASE}/go/chat/${from}`,
+  groupUrl: (from = 'site') => `${API_BASE}/go/group/${from}`,
   vacanciesBatch: (ids) => request(`/vacancies/batch?ids=${ids.join(',')}`),
   myVacancies: (token) => request('/vacancies/mine', { token }),
   createVacancy: (payload, token) => request('/vacancies', { method: 'POST', body: payload, token }),
