@@ -78,7 +78,8 @@ test('в WhatsApp-группу — с подсчётом; группы нет �
   assert.equal(await go('chat/telegram'), 'https://chat.whatsapp.com/ABC');
   assert.equal(await go('chat'), 'https://chat.whatsapp.com/ABC');
   await go('chat/site', { 'user-agent': 'TelegramBot (like TwitterBot)' });
-  assert.deepEqual(bumps, ['chat.click.site', 'chat.click.telegram', 'chat.click.other']);
+  await go('chat/instagram');
+  assert.deepEqual(bumps, ['chat.click.site', 'chat.click.telegram', 'chat.click.other', 'chat.click.instagram']);
   chat = '';
   assert.equal(await go('chat/site'), 'https://whatsapp.com/channel/0029VbDkFgd90x2sGL6f6m0p');
 });

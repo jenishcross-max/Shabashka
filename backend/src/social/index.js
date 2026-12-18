@@ -536,7 +536,7 @@ async function runBatch(entries, opts = {}) {
   // Зов подписаться — в подписи каждого ролика, кроме рекламного (см. follow.js);
   // у каждого второго вместо него — «мы есть в WhatsApp и Telegram» (см.
   // channels.js). В задании, а не при сборке подписи: повтор выйдет с той же строкой.
-  job.follow = job.ad ? '' : channels.instagram() || follow.line();
+  job.follow = job.ad ? '' : channels.instagram(entries[0].siteLink) || follow.line();
   // Реклама едет вперёд остальных: между публикациями в Instagram полторы
   // минуты, и в тихий день их не видно, а на пачке скриншотов платное
   // объявление иначе стояло бы за всеми.
@@ -960,8 +960,9 @@ async function shareProduct({ text, threadsImages = [], instagramImages = [], vi
 // Возвращает { threads, instagram } в форме post(); null — туда не шли.
 // morning — кадр-список «Утро на Шабашке» первым в ролике (см. drawMorning в
 // card.js); есть только у утреннего топа. onStory — положить пост Threads ещё и в
-// историю Instagram (см. publish в threads.js); итог приходит туда же.
-async function shareRubric({ text, items = [], collection, cta, morning, onStory }) {
+// историю Instagram (см. publish в threads.js); итог приходит туда же. chat — короткий
+// адрес WhatsApp-группы для подписи ролика; пусто — группы нет.
+async function shareRubric({ text, items = [], collection, cta, morning, onStory, chat = '' }) {
   const toThreads = async () =>
     threads.isConfigured()
       ? paceThreads(() => post('threads', () => publishToThreads({ text, onStory })), { priority: true })
@@ -979,7 +980,7 @@ async function shareRubric({ text, items = [], collection, cta, morning, onStory
       priority: true,
       ad: false,
       follow: follow.line(),
-      crosspost: follow.THREADS_LINE,
+      crosspost: [channels.chatLine(chat), follow.THREADS_LINE].filter(Boolean).join('\n'),
     };
     return scheduleInstagram(job, true);
   };

@@ -57,11 +57,12 @@
   to = "https://shabashka-zvkc.onrender.com/api/go/group/:from"
   status = 302
 
-# WhatsApp-группа для общения: шабашка.com/chat — из постов Threads, /chat/<откуда> —
-# из Telegram-группы. Ссылку на группу знает бот, поэтому — через бэкенд.
+# WhatsApp-группа для общения: короткий шабашка.com/chat набирают руками из Instagram (он на
+# картинках историй и в подписях), /chat/<откуда> — из Threads и Telegram-группы. Ссылку на
+# группу знает бот, поэтому — через бэкенд.
 [[redirects]]
   from = "/chat"
-  to = "https://shabashka-zvkc.onrender.com/api/go/chat/threads"
+  to = "https://shabashka-zvkc.onrender.com/api/go/chat/instagram"
   status = 302
 
 [[redirects]]

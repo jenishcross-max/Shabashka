@@ -75,7 +75,10 @@ const RUBRICS = [
         lead: morningHead(deps.now),
         head: (n) => `💰 ${topHead(n)}`,
         ...(fresh
-          ? { note: `За сутки на сайте — ${fresh} ${plural(fresh, ['новая вакансия', 'новые вакансии', 'новых вакансий'])}.` }
+          ? {
+              note: `За сутки на сайте — ${fresh} ${plural(fresh, ['новая вакансия', 'новые вакансии', 'новых вакансий'])}.`,
+              spare: true,
+            }
           : {}),
         lines: numbered(items, salaryAndCity),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
@@ -245,24 +248,31 @@ const ENABLED = parseList(process.env.RUBRICS);
 // убираем строки с конца, но не меньше трёх. В Telegram строки «подпишись» нет
 // (его читают уже вступившие), а ссылка — тегом: кириллический адрес Telegram
 // сам не подсвечивает. Метка площадки (см. sourceTag.js): в тексте — Threads
-// (в Instagram текст рубрики не уходит), в теге — Telegram.
-function render(post, pretty = (url) => url) {
+// (в Instagram текст рубрики не уходит), в теге — Telegram. chat — ссылка на WhatsApp-группу
+// для Threads (владелец, 18.12.2026: «пусть в Threads знают, что у нас есть WhatsApp-группа»).
+// Ради неё список не укорачиваем: не влезла — уступает число за сутки (spare), потом слова
+// вокруг ссылки, а если и так тесно — строки нет.
+function render(post, pretty = (url) => url, chat = '') {
   const url = post.more && post.more.url;
   // lead — строка над заголовком: «☕ Утро на Шабашке · дата» у утреннего топа.
-  const body = (n) => [
+  const body = (n, note = post.note) => [
     ...(post.lead ? [post.lead] : []),
     post.head(n),
     '',
     ...post.lines.slice(0, n),
-    ...(post.note ? [post.note] : []),
+    ...(note ? [note] : []),
   ];
-  const text = (n) =>
-    [...body(n), '', ...(url ? [`${post.more.label} — ${pretty(tag(url, 'threads'))}`] : []), post.tail].join('\n');
+  const list = url ? [`${post.more.label} — ${pretty(tag(url, 'threads'))}`] : [];
+  const text = (n, calls = [], note = post.note) => [...body(n, note), '', ...list, ...calls, post.tail].join('\n');
   let n = post.lines.length;
   while (n > MIN_ITEMS && weight(text(n)) > THREADS_LIMIT) n -= 1;
+  const notes = post.spare ? [post.note, ''] : [post.note];
+  const withChat = (chat ? ['Обсудить — в нашей WhatsApp-группе', 'WhatsApp-группа'] : [])
+    .flatMap((words) => notes.map((note) => text(n, [`👥 ${words}: ${pretty(chat)}`], note)))
+    .find((t) => weight(t) <= THREADS_LIMIT);
   const link = url ? `\n\n<a href="${tag(url, 'telegram')}">${tg.esc(pretty(url))}</a>` : '';
   return {
-    text: text(n),
+    text: withChat || text(n),
     html: `${tg.esc(body(n).join('\n'))}${link}`,
     items: post.items.slice(0, n),
     collection: post.collection(n),
@@ -270,15 +280,32 @@ function render(post, pretty = (url) => url) {
   };
 }
 
+// Под выпуском в Telegram-группе — кнопка в WhatsApp-группу для общения (владелец, 18.12.2026:
+// «если это Telegram — пусть даёт ссылку в WhatsApp»).
+const CHAT_BUTTON = '👥 Общаться в WhatsApp-группе';
+const chatButton = (url) => (url ? { reply_markup: { inline_keyboard: [[{ text: CHAT_BUTTON, url }]] } } : undefined);
+
+// waChat(from) — ссылка на WhatsApp-группу с пометкой, откуда зовём, или пусто: группы нет.
 async function publish(post, deps) {
-  const { text, html, items, collection, morning } = render(post, deps.pretty);
+  const chat = async (from) => (deps.waChat ? deps.waChat(from).catch(() => '') : '');
+  const [forTelegram, forThreads, short] = await Promise.all(['telegram', 'threads', ''].map(chat));
+  const { text, html, items, collection, morning } = render(post, deps.pretty, forThreads);
+  const extra = chatButton(forTelegram);
   const [result, inChannel] = await Promise.all([
     social
-      .shareRubric({ text, items, collection, cta: post.cta, morning, ...(post.toStory ? { onStory } : {}) })
+      .shareRubric({
+        text,
+        items,
+        collection,
+        cta: post.cta,
+        morning,
+        chat: short && deps.pretty(short),
+        ...(post.toStory ? { onStory } : {}),
+      })
       .catch((err) => ({ threads: { posted: false, reason: err.message }, instagram: null })),
     deps.channel
       ? deps
-          .channel(html)
+          .channel(html, extra)
           .then(() => true)
           .catch((err) => {
             console.error('[рубрики] в канал не ушло:', err.message);

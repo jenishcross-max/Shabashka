@@ -90,13 +90,18 @@ const rubrics = requireSrc('telegram/rubrics.js');
 const { weight } = require('../src/social/video');
 
 const channel = [];
+const extras = [];
 const deps = {
   siteUrl: (type) => `https://xn--80aaac0cyed.com/${type === 'order' ? 'orders' : 'vacancies'}`,
   pretty: (url) => url.replace('https://xn--80aaac0cyed.com', 'шабашка.com'),
-  channel: async (html) => {
+  channel: async (html, extra) => {
     channel.push(html);
+    extras.push(extra);
   },
 };
+
+// Ссылка на WhatsApp-группу: откуда зовём, то и в адресе (см. waChat в telegram/bot.js).
+const waChat = async (from) => `https://xn--80aaac0cyed.com/chat${from ? `/${from}` : ''}`;
 
 // Время по Бишкеку (UTC+6). 6 октября 2026 — вторник, 7-е — среда, 11-е — воскресенье.
 const bishkek = (day, hh, mm) => Date.UTC(2026, 9, day, hh - 6, mm);
@@ -135,6 +140,48 @@ test('утренний топ выходит с 9:00 и один раз в де�
   assert.match(channel[0], /<a href="https:\/\/xn--80aaac0cyed\.com\/vacancies\?s=tg">шабашка\.com\/vacancies<\/a>$/);
   assert.doesNotMatch(channel[0], /Подпишись/, 'в Telegram строки «подпишись» нет — читают уже вступившие');
   assert.equal(stats.counters['rub.ok'], 1);
+});
+
+// Владелец, 18.12.2026: «если это Telegram — пусть даёт ссылку в WhatsApp-группу». Кнопка — под
+// каждым выпуском в Telegram-группе, пока WhatsApp-группа есть.
+test('в Telegram-группе под выпуском — кнопка в WhatsApp-группу', async () => {
+  const before = extras.length;
+  const chat = { ...deps, waChat };
+  assert.equal(await rubrics.tick(chat, bishkek(25, 9, 5)), 'ok');
+  assert.deepEqual(extras[before], {
+    reply_markup: { inline_keyboard: [[{ text: '👥 Общаться в WhatsApp-группе', url: 'https://xn--80aaac0cyed.com/chat/telegram' }]] },
+  });
+  const none = { ...deps, waChat: async () => '' };
+  assert.equal(await rubrics.tick(none, bishkek(26, 9, 5)), 'ok');
+  assert.equal(extras[before + 1], undefined, 'группы нет — и кнопки нет');
+});
+
+// Владелец, 18.12.2026: «пусть в Threads и в Instagram знают, что у нас есть WhatsApp-группа».
+test('в Threads рубрика зовёт в WhatsApp-группу, в Instagram — короткий адрес', async () => {
+  shared.length = 0;
+  assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(27, 13, 5)), 'ok');
+  const [post] = shared;
+  assert.match(post.text, /\n\nВсе заказы — [^\n]+\n👥 [^\n]*WhatsApp-групп[^\n]* шабашка\.com\/chat\/threads\n🔔 Подпишись/);
+  assert.equal(post.chat, 'шабашка.com/chat');
+  assert.equal(await rubrics.tick({ ...deps, waChat: async () => '' }, bishkek(28, 13, 5)), 'ok');
+  assert.doesNotMatch(shared[1].text, /WhatsApp/, 'группы нет — и строки нет');
+  assert.equal(shared[1].chat, '');
+});
+
+// Самый читаемый пост — утренний топ, и он у самого потолка в 500 знаков. Строку списка
+// ради зова не убираем; уступает «За сутки на сайте — 104 новые вакансии».
+test('не влезает — уступает число за сутки, а не вакансия из списка', async () => {
+  shared.length = 0;
+  const saved = data.top;
+  data.top = saved.map((item) => ({ ...item, parsed: { ...item.parsed, title: 'Водитель-экспедитор на грузовик' } }));
+  assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(27, 9, 5)), 'ok');
+  data.top = saved;
+  const { text, items } = shared[0];
+  assert.ok(weight(text) <= 500, `вес ${weight(text)}`);
+  assert.equal(items.length, 5);
+  assert.match(text, /\n5\. /);
+  assert.match(text, /шабашка\.com\/chat\/threads/);
+  assert.doesNotMatch(text, /За сутки/);
 });
 
 test('проспали утро — топ выходит позже, но не к обеду', async () => {

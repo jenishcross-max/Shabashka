@@ -1,6 +1,6 @@
-// Картинки историй (см. renderStory и renderChannelsStory в src/social/card.js):
-// список с суммами и «мы есть в WhatsApp и Telegram». Подписи у истории нет, поэтому
-// всё — на самой картинке, и важное не должно попасть под имя аккаунта и поле ответа.
+// Картинки историй (см. renderStory в src/social/card.js): список с суммами — утро, подработка,
+// день и вечер на Шабашке. Подписи у истории в Instagram нет, поэтому всё — на самой картинке, и
+// важное не должно попасть под имя аккаунта и поле ответа.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadImage, createCanvas } = require('@napi-rs/canvas');
@@ -46,8 +46,7 @@ const stories = [
   ['утро', () => card.renderStory(list())],
   ['подработка', () => card.renderStory(list('orders'))],
   ['вечер', () => card.renderStory(list('evening'))],
-  ['каналы', () => card.renderChannelsStory({ group: true, turn: 0 })],
-  ['каналы без группы', () => card.renderChannelsStory({ group: false, turn: 1 })],
+  ['день', () => card.renderStory(list('day'))],
 ];
 
 for (const [name, render] of stories) {
@@ -71,7 +70,8 @@ test('внизу списка — куда идти за телефонами', 
   assert.ok(marks(shot, 1480, 1590) > 60, 'строка с адресом сайта');
 });
 
-test('заголовок истории про каналы меняется день ото дня', async () => {
-  const [a, b] = await Promise.all([0, 1].map((turn) => card.renderChannelsStory({ group: true, turn })));
-  assert.notDeepEqual(a.image, b.image);
+// «День на Шабашке» — свой цвет и знак, как у утра и вечера: выпуски различаются с первого взгляда.
+test('у «Дня на Шабашке» своя картинка, не утренняя', async () => {
+  const [morning, day] = await Promise.all([card.renderStory(list()), card.renderStory(list('day'))]);
+  assert.notDeepEqual(morning.image, day.image);
 });

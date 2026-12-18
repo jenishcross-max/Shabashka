@@ -31,6 +31,7 @@ const LOOKS = {
   morning: { title: 'Утро на Шабашке', emoji: '☕', tag: '#утронашабашке' },
   evening: { title: 'Вечер на Шабашке', emoji: '🌙', tag: '#вечернашабашке' },
   orders: { title: 'Подработка на сегодня', emoji: '🧰', tag: '#подработканасегодня' },
+  day: { title: 'День на Шабашке', emoji: '☀️', tag: '#деньнашабашке' },
 };
 const lookOf = (look) => LOOKS[look] || LOOKS.morning;
 

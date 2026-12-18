@@ -190,10 +190,15 @@ const siteShareDeps = {
 
 // Списки сайта и Telegram-группа — для рубрик, WhatsApp и историй (см. stories.js).
 const listUrl = (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : '');
+// WhatsApp-группа — через шабашка.com/chat/<откуда>: переход виден в сводке. Без «откуда» —
+// короткий адрес, который набирают руками из Instagram. Группы нет — пусто, и нигде не зовём.
+const waChat = async (from = '') =>
+  SITE_URL && (await whatsapp.groupUrl()) ? `${SITE_URL}/chat${from ? `/${from}` : ''}` : '';
 const storyDeps = {
   siteUrl: listUrl,
   pretty: prettyLink,
   telegramUrl: prettyLink(telegramGroupLink(SITE_URL, 'whatsapp')),
+  waChat,
 };
 
 // «✍️ Написать в группу» (см. groupPost.js): пост админа от имени бота.
@@ -3208,7 +3213,8 @@ function startWatchers() {
     rubrics.start({
       siteUrl: listUrl,
       pretty: prettyLink,
-      channel: CHANNEL_ID ? (html) => tg.sendMessage(CHANNEL_ID, html) : null,
+      channel: CHANNEL_ID ? (html, extra) => tg.sendMessage(CHANNEL_ID, html, extra) : null,
+      waChat,
     })
   );
   // Подборки в WhatsApp-канал — со второго номера, если задан WA_CHANNEL.
@@ -3232,7 +3238,7 @@ function startWatchers() {
       chatId: CHANNEL_ID,
       siteUrl: SITE_URL,
       waChannel: channelLink(process.env.WA_CHANNEL, SITE_URL, 'telegram'),
-      waChat: async () => (SITE_URL && (await whatsapp.groupUrl()) ? `${SITE_URL}/chat/telegram` : ''),
+      waChat,
       send: (chatId, html, extra) => tg.sendMessage(chatId, html, extra),
     })
   );

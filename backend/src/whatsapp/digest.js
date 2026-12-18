@@ -84,12 +84,17 @@ function kindOf(slot, now) {
   return 'fresh';
 }
 
-// Строка в конце — по кругу, от поста к посту: одну и ту же пять раз в день
-// перестают читать. Бот и Telegram-группа — когда известен адрес сайта. Под ней —
-// ссылка на группу для общения, в каждом посте, когда группа создана (см. group.js).
-// Владелец, 18.12.2026: «чтобы оттуда переходили в группу и там писали и общались».
-async function tailFor(slot, now, { groupUrl, botUrl, telegramUrl, pretty }) {
+// Группа для общения (см. group.js) — в каждом посте, пока она есть. Владелец, 18.12.2026:
+// «чтобы оттуда переходили в группу и там писали и общались». Сразу под объявлениями, а не
+// последней строкой: выпуск — под 800 знаков, и низ длинного поста WhatsApp сворачивает.
+async function groupLines({ groupUrl }) {
   const group = groupUrl ? await groupUrl() : '';
+  return group ? ['👥 *Наша WhatsApp-группа* — спросить о работе, найти напарника:', group, ''] : [];
+}
+
+// Строка в конце — по кругу, от поста к посту: одну и ту же пять раз в день
+// перестают читать. Бот и Telegram-группа — когда известен адрес сайта.
+function tailFor(slot, now, { botUrl, telegramUrl, pretty }) {
   const tails = [
     'Перешлите тому, кто ищет работу 🙌',
     ...(botUrl ? [`🔔 Вакансии только по вашей профессии — в Telegram-боте: ${pretty(botUrl)}`] : []),
@@ -99,13 +104,12 @@ async function tailFor(slot, now, { groupUrl, botUrl, telegramUrl, pretty }) {
   // Сдвиг на одну строку в день: в один и тот же час она каждый день другая, даже
   // когда строк столько же, сколько выпусков.
   const day = Math.floor((now + 6 * HOUR_MS) / (24 * HOUR_MS));
-  const line = tails[(day + Math.max(0, HOURS.indexOf(slot))) % tails.length];
-  return group ? `${line}\n💬 Пишите, спрашивайте, ищите напарника — в нашей WhatsApp-группе: ${group}` : line;
+  return tails[(day + Math.max(0, HOURS.indexOf(slot))) % tails.length];
 }
 
 // heads — шапка: первая строка жирным (в WhatsApp это *звёздочки*). Сумма — тоже
-// жирным и первой: за ней в подборку и идут.
-function render(type, heads, body, tail, { siteUrl, pretty }) {
+// жирным и первой: за ней в подборку и идут. group — строки про группу (см. groupLines).
+function render(type, heads, body, { group, tail }, { siteUrl, pretty }) {
   const list = siteUrl(type);
   const link = (url) => pretty(tag(url, 'whatsapp'));
   const lines = [`*${heads[0]}*`, ...heads.slice(1), ''];
@@ -120,6 +124,7 @@ function render(type, heads, body, tail, { siteUrl, pretty }) {
   } else {
     lines.push(body, '');
   }
+  lines.push(...group);
   if (list) lines.push(`${MORE[type]}: ${link(list)}`);
   lines.push(tail);
   return lines.join('\n');
@@ -162,15 +167,15 @@ async function salariesBody() {
 // свежим вакансиям, shown — что было в топе: пишем только после выхода.
 async function make(deps, slot, now = Date.now()) {
   const kind = kindOf(slot, now);
-  const tail = await tailFor(slot, now, deps);
+  const foot = { group: await groupLines(deps), tail: tailFor(slot, now, deps) };
   const lead = { top: morningHead(now), evening: eveningHead(now) }[kind];
   if (kind === 'orders') {
     const items = await orderItems();
-    return items && { text: render('order', ['🧰 Подработка на сегодня'], items, tail, deps) };
+    return items && { text: render('order', ['🧰 Подработка на сегодня'], items, foot, deps) };
   }
   if (kind === 'salaries') {
     const body = await salariesBody();
-    if (body) return { text: render('vacancy', ['📊 Сколько предлагают в Бишкеке'], body, tail, deps) };
+    if (body) return { text: render('vacancy', ['📊 Сколько предлагают в Бишкеке'], body, foot, deps) };
   }
   if (kind === 'top' || kind === 'evening') {
     const items = kind === 'top' ? await topItems() : enough(await repo.dailyPay({ hours: 24 }));
@@ -180,13 +185,13 @@ async function make(deps, slot, now = Date.now()) {
         kind === 'top'
           ? `💰 Топ-${n} ${plural(n, ['вакансия', 'вакансии', 'вакансий'])} дня по зарплате`
           : '💵 Оплата за день';
-      return { text: render('vacancy', [lead, head], items, tail, deps), shown: items.map((item) => item.id) };
+      return { text: render('vacancy', [lead, head], items, foot, deps), shown: items.map((item) => item.id) };
     }
   }
   const items = await freshItems();
   if (!items) return null;
   return {
-    text: render('vacancy', lead ? [lead, FRESH_HEAD] : [FRESH_HEAD], items, tail, deps),
+    text: render('vacancy', lead ? [lead, FRESH_HEAD] : [FRESH_HEAD], items, foot, deps),
     cursor: Math.max(...items.map((item) => item.id)),
   };
 }

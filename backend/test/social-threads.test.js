@@ -416,6 +416,7 @@ test('рубрика встаёт перед объявлениями, а рол
     items: [item, item, item],
     collection: 'Топ-3 по зарплате',
     cta: 'все вакансии — на сайте',
+    chat: 'шабашка.com/chat',
   });
   for (let i = 0; i < 50 && posted.length < 3; i += 1) await settle();
 
@@ -426,7 +427,7 @@ test('рубрика встаёт перед объявлениями, а рол
   assert.match(caption, /^📋 Топ-3 по зарплате/);
   assert.doesNotMatch(caption, /Реклама/, 'это наша подборка, не реклама');
   assert.match(caption, /🔔 Подпишись/);
-  assert.match(caption, /\n🧵 [^\n]*Threads: @shabashka\.com_\n/, 'из Instagram зовём и в Threads');
+  assert.match(caption, /\n👥 [^\n]*WhatsApp-групп[^\n]* шабашка\.com\/chat\n🧵 [^\n]*Threads: @shabashka\.com_\n/, 'из Instagram зовём в WhatsApp-группу и в Threads');
 
   const bare = await social.shareRubric({ text: '📊 Сколько платят в Бишкеке' });
   assert.equal(bare.instagram, null, 'без объявлений ролика нет');

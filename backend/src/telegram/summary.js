@@ -204,6 +204,7 @@ const GROUP_CLICKS = [
 ];
 const CHAT_CLICKS = [
   ['site', 'с сайта'],
+  ['instagram', 'из Instagram'],
   ['threads', 'из Threads'],
   ['telegram', 'из Telegram'],
   ['other', 'без метки'],

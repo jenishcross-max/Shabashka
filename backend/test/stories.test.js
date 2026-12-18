@@ -1,7 +1,8 @@
 // Истории по расписанию (см. src/telegram/stories.js). Владелец, 17.12.2026: «хочу, чтобы
 // бот самостоятельно публиковал сторисы в Инстаграме, в Threads и в WhatsApp».
-// Instagram — четыре в день, WhatsApp-канал и группа — три из них. Каждая — один раз в день, и
-// сбой одной площадки другую не останавливает.
+// Владелец, 18.12.2026: «в сторисы пусть попадают именно вакансии дня — утро на Шабашке, вечер
+// на Шабашке и так далее». Четыре в день, каждая — в Instagram, WhatsApp-канал и группу, один раз
+// в день, и сбой одной площадки другую не останавливает.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -27,6 +28,7 @@ const data = {
   top: [vacancy(1, 'Водитель', 60000), vacancy(2, 'Сварщик', 50000), vacancy(3, 'Повар', 40000)],
   orders: [order(4, 'Покрасить забор', 3000), order(5, 'Собрать шкаф', 1500), order(6, 'Вынести мусор', 800)],
   daily: [vacancy(7, 'Грузчик', 2000), vacancy(8, 'Официант', 1500), vacancy(9, 'Уборка', 1200)],
+  fresh: [vacancy(10, 'Электрик', 45000), vacancy(11, 'Курьер', null), vacancy(12, 'Кассир', 35000), vacancy(13, 'Охранник', 30000)],
   fail: false,
 };
 const drawn = [];
@@ -51,6 +53,7 @@ const requireSrc = install({
     countFresh: async () => 104,
     freshOrders: async () => data.orders,
     dailyPay: async () => data.daily,
+    freshVacancies: async () => data.fresh,
     byCategories: async () => data.top,
   },
   [at('telegram/feedStats.js')]: stats.feedStats,
@@ -58,10 +61,6 @@ const requireSrc = install({
   [at('social/card.js')]: {
     renderStory: async (morning) => {
       drawn.push(morning);
-      return picture;
-    },
-    renderChannelsStory: async (opts) => {
-      drawn.push(opts);
       return picture;
     },
   },
@@ -93,15 +92,39 @@ test.beforeEach(() => {
   Object.assign(answer, fresh());
 });
 
-test('четыре истории в день, каждая — один раз', async () => {
+test('четыре истории с вакансиями в день, каждая — один раз и во все три места', async () => {
   assert.equal(await stories.tick(deps, bishkek(18, 9, 55)), null, 'до десяти — рано');
   for (const hour of [10, 14, 17, 21]) {
     assert.equal(await stories.tick(deps, bishkek(18, hour, 5)), 'ok', `в ${hour}:00`);
     assert.equal(await stories.tick(deps, bishkek(18, hour, 15)), null, 'второй раз за день — нет');
   }
-  assert.equal(toInstagram.length, 4);
-  assert.deepEqual([toChannel.length, toGroup.length], [3, 3], 'в WhatsApp — утро, каналы и вечер');
-  assert.deepEqual(['ig', 'wa', 'wag'].map((key) => stats.counters[`story.${key}`]), [4, 3, 3]);
+  assert.deepEqual([toInstagram.length, toChannel.length, toGroup.length], [4, 4, 4]);
+  assert.deepEqual(['ig', 'wa', 'wag'].map((key) => stats.counters[`story.${key}`]), [4, 4, 4]);
+  assert.deepEqual(
+    drawn.map((m) => m.look || 'morning'),
+    ['morning', 'orders', 'day', 'evening'],
+    'утро, подработка, день и вечер на Шабашке'
+  );
+});
+
+test('17:00 — «День на Шабашке»: свежие вакансии с зарплатой', async () => {
+  await stories.tick(deps, bishkek(18, 17, 5));
+  assert.deepEqual(drawn[0], {
+    look: 'day',
+    day: '18 декабря',
+    head: '3 свежие вакансии',
+    rows: [
+      { pay: 'от 45 000 сом', title: 'Электрик' },
+      { pay: 'от 35 000 сом', title: 'Кассир' },
+      { pay: 'от 30 000 сом', title: 'Охранник' },
+    ],
+    note: '',
+  });
+  const saved = data.fresh;
+  data.fresh = saved.slice(0, 3);
+  settings.clear();
+  assert.equal(await stories.tick(deps, bishkek(18, 17, 5)), 'skip', 'с зарплатой меньше трёх — истории нет');
+  data.fresh = saved;
 });
 
 test('на картинке — те же суммы, что в утреннем выпуске', async () => {
@@ -119,18 +142,26 @@ test('на картинке — те же суммы, что в утреннем
   const [story] = toChannel;
   assert.equal(story.image, picture.image);
   assert.equal(story.thumbnail, picture.thumbnail);
-  assert.match(story.caption, /шабашка\.com\/vacancies\?s=w$/, 'в WhatsApp ссылка нажимается');
-  assert.deepEqual(toGroup, toChannel);
+  assert.match(story.caption, /^📞 .*шабашка\.com\/vacancies\?s=w\n/, 'в WhatsApp ссылка нажимается');
+  assert.equal(toGroup[0].image, picture.image);
 });
 
-// Подписчиков у канала 803, а в группе двое (17.12.2026): из канала зовём и в неё.
-test('история про каналы: из канала зовём в обе группы, из группы — в Telegram, заголовок меняется', async () => {
-  await stories.tick(deps, bishkek(18, 17, 5));
-  await stories.tick(deps, bishkek(19, 17, 5));
-  assert.equal(drawn[0].group, true);
-  assert.notEqual(drawn[0].turn, drawn[1].turn);
-  assert.match(toChannel[0].caption, /WhatsApp.*https:\/\/chat\.whatsapp\.com\/ABC\n.*Telegram-групп.*шабашка\.com\/g\/whatsapp$/);
-  assert.match(toGroup[0].caption, /^.*Telegram-групп.*шабашка\.com\/g\/whatsapp$/);
+// Владелец, 18.12.2026: «если это группа в WhatsApp — пусть даёт ссылку в Telegram». Из канала
+// (803 подписчика) — в WhatsApp-группу для общения, из неё — в Telegram-группу.
+test('подпись: из канала зовём в WhatsApp-группу, из группы — в Telegram-группу', async () => {
+  await stories.tick(deps, bishkek(18, 14, 5));
+  assert.match(toChannel[0].caption, /^📞 .*шабашка\.com\/orders\?s=w\n💬 .*WhatsApp-групп.*: https:\/\/chat\.whatsapp\.com\/ABC$/);
+  assert.match(toGroup[0].caption, /^📞 .*шабашка\.com\/orders\?s=w\n✈️ .*Telegram-групп.*: шабашка\.com\/g\/whatsapp$/);
+});
+
+// Владелец, 18.12.2026: «пусть в Instagram знают, что у нас есть WhatsApp-группа». Подписи у
+// истории Instagram нет — адрес стоит на картинке, вместо строки «+104 новые вакансии».
+test('на картинке — адрес WhatsApp-группы', async () => {
+  const withChat = { ...deps, waChat: async (from) => `https://xn--80aaac0cyed.com/chat${from}` };
+  await stories.tick(withChat, bishkek(18, 10, 5));
+  await stories.tick(withChat, bishkek(18, 17, 5));
+  assert.deepEqual(drawn.map((m) => m.note), Array(2).fill('WhatsApp-группа: шабашка.com/chat'));
+  assert.equal(drawn[0].head, 'Топ-3 вакансии дня по зарплате');
 });
 
 test('проспали час — история выходит позже, но не через полдня', async () => {
@@ -170,10 +201,9 @@ test('WhatsApp-группы нет — это не ошибка', async () => {
   answer.group = null;
   answer.groupUrl = '';
   assert.equal(await stories.tick(deps, bishkek(18, 17, 5)), 'ok');
-  assert.equal(drawn[0].group, false);
   assert.equal(stats.counters['story.wag'], undefined);
   assert.equal(stats.counters['story.wag.no'], undefined);
-  assert.doesNotMatch(toChannel[0].caption, /WhatsApp/, 'и звать в неё некуда');
+  assert.doesNotMatch(toChannel[0].caption, /WhatsApp|chat\.whatsapp/, 'и звать в неё некуда');
 });
 
 // Команда /story: проверить сразу, не дожидаясь часа, — и увидеть причину отказа.
@@ -183,11 +213,11 @@ test('/story — история сейчас и ответ по каждой п�
   assert.match(text, /Instagram: ✅/);
   assert.match(text, /WhatsApp-канал: ✅/);
   assert.match(text, /WhatsApp-группа: ⚠️ not-acceptable/);
-  assert.equal(drawn[0].group, true, 'без слова — история про каналы: ей не нужны свежие вакансии');
+  assert.equal(drawn[0].head, 'Топ-3 вакансии дня по зарплате', 'без слова — утро на Шабашке');
   assert.equal(settings.size, 0, 'расписание проверка не трогает');
 
   answer.group = true;
-  assert.match(await stories.command('top', deps), /WhatsApp-группа: ✅/);
-  assert.equal(drawn[1].head, 'Топ-3 вакансии дня по зарплате');
+  assert.match(await stories.command('day', deps), /WhatsApp-группа: ✅/);
+  assert.equal(drawn[1].look, 'day');
   assert.match(await stories.command('чепуха', deps), /\/story top/);
 });

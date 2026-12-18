@@ -44,6 +44,12 @@ test('несуществующий адрес — 404 с той же SPA', () =>
   }
 });
 
+// Короткий шабашка.com/chat набирают руками: он на картинках историй и в подписях Instagram, где
+// ссылки не нажимаются. Из Threads — /chat/threads.
+test('шабашка.com/chat — переход из Instagram', () => {
+  assert.match(ruleFor('/chat').to, /\/api\/go\/chat\/instagram$/);
+});
+
 test('служебные адреса по-прежнему ведут на бэкенд', () => {
   for (const path of ['/robots.txt', '/sitemap.xml', '/s/obshchepit', '/s/obshchepit/telegram', '/c/12/digest', '/c/12/telegram', '/co/12/telegram', '/g', '/g/whatsapp', '/chat', '/chat/telegram', '/w', '/w/site']) {
     assert.match(ruleFor(path).to, /^https:\/\/shabashka-zvkc\.onrender\.com\//, path);

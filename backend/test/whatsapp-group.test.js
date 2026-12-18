@@ -282,16 +282,15 @@ test('мусор в истории группы убираем так же, ка
   assert.equal((await say(message(status('Ищу работу поваром, Бишкек'), '112@lid'))).length, 0);
 });
 
-// «Чтобы люди знали, что у нас есть Telegram-группа» — под темой дня, через день с каналом.
-test('под темой дня по очереди — канал и Telegram-группа', async () => {
+// Владелец, 18.12.2026: «если это группа в WhatsApp — пусть даёт ссылку в Telegram». До этого
+// Telegram-группа была под темой через день, по очереди с каналом.
+test('под темой дня каждый день — Telegram-группа и канал', async () => {
   const { group, sent } = await ready();
-  const tails = [];
   for (const day of [21, 22, 23]) {
     sent.length = 0;
     assert.equal(await group.tick(Date.UTC(2026, 11, day, 5, 5)), 'ok');
-    tails.push(sent[0][1].text.split('\n').pop());
+    const { text } = sent[0][1];
+    assert.match(text, /\n✈️ .*Telegram-групп.*: шабашка\.com\/g\/whatsapp\n/, text);
+    assert.ok(text.split('\n').pop().includes(CHANNEL_URL), text);
   }
-  assert.ok(tails[0].includes(CHANNEL_URL), tails[0]);
-  assert.match(tails[1], /Telegram-групп.*шабашка\.com\/g\/whatsapp$/);
-  assert.ok(tails[2].includes(CHANNEL_URL), tails[2]);
 });

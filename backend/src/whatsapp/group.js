@@ -325,17 +325,13 @@ function createGroup({
       if (hour < TOPIC_HOUR || hour >= TOPIC_HOUR + LATE_HOURS) return null;
       if (!(await feedStats.claimSetting(DAY_KEY, feedStats.today(now)))) return null;
       const n = Number(await feedStats.getSetting(TURN_KEY)) || 0;
-      // Куда ещё зайти: день — канал, день — Telegram-группа.
+      // Куда ещё зайти — каждый день и Telegram-группа, и канал. Владелец, 18.12.2026: «если
+      // это группа в WhatsApp — пусть даёт ссылку в Telegram».
       const places = [
-        ...(channelUrl ? [`Свежие вакансии — в канале: ${channelUrl}`] : []),
-        ...(telegramUrl() ? [`Мы есть и в Telegram-группе, вакансии там сразу, как выходят: ${telegramUrl()}`] : []),
+        ...(telegramUrl() ? [`✈️ Наша Telegram-группа — вакансии там сразу, как выходят: ${telegramUrl()}`] : []),
+        ...(channelUrl ? [`📢 Подборки вакансий — в нашем канале: ${channelUrl}`] : []),
       ];
-      const text = [
-        '*💬 Тема дня*',
-        '',
-        TOPICS[n % TOPICS.length],
-        ...(places.length ? ['', places[n % places.length]] : []),
-      ].join('\n');
+      const text = ['*💬 Тема дня*', '', TOPICS[n % TOPICS.length], ...(places.length ? ['', ...places] : [])].join('\n');
       try {
         await use((sock) => sock.sendMessage(state.jid, { text }));
       } catch (err) {

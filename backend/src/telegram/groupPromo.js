@@ -79,7 +79,7 @@ function post(n, { siteUrl, waChannel, chat = '', bot = null }) {
 
 // Один обход. deps: chatId — группа, siteUrl — адрес сайта, waChannel — ссылка
 // на WhatsApp-канал (пусто — про него молчим), send(chatId, html, extra),
-// waChat() — ссылка на WhatsApp-группу для общения или пусто (необязательно),
+// waChat(from) — ссылка на WhatsApp-группу для общения или пусто (необязательно),
 // botName() — имя бота для прямой ссылки (необязательно).
 // Возвращает 'ok' | 'fail' или null, если писать сейчас не время.
 let busy = false;
@@ -92,7 +92,7 @@ async function tick(deps, now = Date.now(), hour = HOUR) {
     if (!(await feedStats.claimSetting(DAY_KEY, feedStats.today(now)))) return null;
     const n = Number(await feedStats.getSetting(TURN_KEY)) || 0;
     const bot = deps.botName ? await deps.botName().catch(() => null) : null;
-    const chat = deps.waChat ? await deps.waChat().catch(() => '') : '';
+    const chat = deps.waChat ? await deps.waChat('telegram').catch(() => '') : '';
     const { text, extra } = post(n, { ...deps, chat, bot });
     try {
       await deps.send(deps.chatId, text, extra);

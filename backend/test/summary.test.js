@@ -431,12 +431,12 @@ test('истории — сколько вышло и где не вышло', a
 });
 
 test('переходы в Telegram-группу и WhatsApp-группу — по источникам', async () => {
-  const keys = { 'join.click.threads': 5, 'join.click.site': 3, 'join.click.whatsapp': 2, 'chat.click.site': 4, 'chat.click.telegram': 1 };
+  const keys = { 'join.click.threads': 5, 'join.click.site': 3, 'join.click.whatsapp': 2, 'chat.click.site': 4, 'chat.click.instagram': 2, 'chat.click.telegram': 1 };
   Object.assign(stats.counters, keys);
   try {
     const { text } = await summary.build();
     assert.match(text, /\n↪️ Перешли в группу сегодня: из Threads 5 · с сайта 3 · из WhatsApp 2\n/);
-    assert.match(text, /\n↪️ Перешли в WhatsApp-группу сегодня: с сайта 4 · из Telegram 1\n/);
+    assert.match(text, /\n↪️ Перешли в WhatsApp-группу сегодня: с сайта 4 · из Instagram 2 · из Telegram 1\n/);
   } finally {
     for (const key of Object.keys(keys)) delete stats.counters[key];
   }

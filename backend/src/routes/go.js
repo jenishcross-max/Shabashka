@@ -44,7 +44,7 @@ router.get('/whatsapp/:from?', (req, res) => {
 // WhatsApp-группа для общения: шабашка.com/chat/<откуда> (17 декабря 2026). Ссылку на
 // неё знает бот (см. whatsapp/group.js). Группы нет или база молчит — ведём в канал.
 router.get('/chat/:from?', async (req, res) => {
-  count(req, 'chat.click', ['threads', 'site', 'telegram']);
+  count(req, 'chat.click', ['threads', 'instagram', 'site', 'telegram']);
   res.redirect(302, (await whatsapp.groupUrl()) || channelUrl());
 });
 

@@ -1,9 +1,11 @@
 // Истории: Instagram, WhatsApp-канал и WhatsApp-группа (владелец, 17.12.2026: «хочу, чтобы бот
 // самостоятельно публиковал сторисы в Инстаграме, в Threads и в WhatsApp»).
 //
-// Четыре в день: утренний топ, подработка, «мы есть в WhatsApp и Telegram» и вечерняя
-// оплата за день. Списки — те же, что у рубрик (rubrics.js), картинки рисует
-// social/card.js.
+// Четыре в день, все — вакансии дня (владелец, 18.12.2026: «в сторисы пусть попадают именно
+// вакансии дня — утро на Шабашке, вечер на Шабашке и так далее»): утренний топ, подработка,
+// свежие вакансии днём и вечерняя оплата за день. Списки утра, подработки и вечера — те же, что
+// у рубрик (rubrics.js), картинки рисует social/card.js. Куда ещё зайти — в подписи в WhatsApp;
+// в Instagram подписи нет, поэтому адрес WhatsApp-группы — и на самой картинке.
 //  • Instagram — обычная история через API.
 //  • WhatsApp — история канала и история группы для общения (story в whatsapp/channel.js
 //    и whatsapp/group.js).
@@ -18,50 +20,66 @@ const { RUBRICS, STORIES_ON } = require('./rubrics');
 const card = require('../social/card');
 const social = require('../social');
 const whatsapp = require('../whatsapp');
+const repo = require('../rubricsRepo');
 const { tag } = require('../sourceTag');
+const { payText } = require('../salaryUnit');
+const { plural } = require('./format');
+const { dayLabel } = require('../morning');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
 const LATE_HOURS = 2;
 const ROWS = 5;
+const MIN_ITEMS = 3;
+
+// Картинка. Нижняя строка списка — адрес WhatsApp-группы (короткий: его набирают руками);
+// группы нет — то, что было у выпуска.
+async function render(deps, morning) {
+  const chat = deps.waChat ? await deps.waChat('').catch(() => '') : '';
+  return card.renderStory(chat ? { ...morning, note: `WhatsApp-группа: ${deps.pretty(chat)}` } : morning);
+}
 
 // Список из рубрики; null — данных мало. siteUrl рубрике нужен для ссылок в тексте.
 async function list(key, deps, now) {
   const post = await RUBRICS.find((rubric) => rubric.key === key).make({ ...deps, now });
-  return post && card.renderStory(post.morning(Math.min(ROWS, post.items.length)));
+  return post && render(deps, post.morning(Math.min(ROWS, post.items.length)));
 }
 
-async function channels(deps, now) {
-  const day = Math.floor((now + 6 * HOUR_MS) / (24 * HOUR_MS));
-  return card.renderChannelsStory({ group: Boolean(await whatsapp.groupUrl()), turn: day });
+// «День на Шабашке»: самые свежие вакансии с зарплатой. Без суммы строка на картинке пустая,
+// такие пропускаем.
+async function day(deps, now) {
+  const items = (await repo.freshVacancies({ limit: ROWS * 3 })).filter(
+    (item) => item.salary && (item.salary.min || item.salary.max)
+  );
+  if (items.length < MIN_ITEMS) return null;
+  const n = Math.min(ROWS, items.length);
+  return render(deps, {
+    look: 'day',
+    day: dayLabel(now),
+    head: `${n} ${plural(n, ['свежая вакансия', 'свежие вакансии', 'свежих вакансий'])}`,
+    rows: items
+      .slice(0, n)
+      .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
+    note: '',
+  });
 }
 
 const phones = (type) => ({ siteUrl, pretty }) => `📞 Телефоны — на сайте: ${pretty(tag(siteUrl(type), 'whatsapp'))}`;
 
-// Куда зовёт история про каналы. Из канала — и в WhatsApp-группу: в самой группе эта
-// строка ни к чему.
-function where({ telegramUrl }, groupUrl) {
-  const lines = [
-    ...(groupUrl ? [`💬 Наша группа в WhatsApp: ${groupUrl}`] : []),
-    ...(telegramUrl ? [`✈️ Наша Telegram-группа: ${telegramUrl}`] : []),
-  ];
-  return lines.join('\n') || 'Перешлите тому, кто ищет работу 🙌';
-}
-
-// hour — по Бишкеку, через час после рубрики с тем же списком. caption(deps, groupUrl) —
-// подпись под историей в WhatsApp (в Instagram подписи нет); без неё история в WhatsApp не
-// идёт. groupUrl — ссылка на WhatsApp-группу, только для истории канала.
+// hour — по Бишкеку, через час после рубрики с тем же списком. caption(deps) — первая строка
+// подписи в WhatsApp (в Instagram подписи нет), вторую добавляет площадка (см. PLACES).
 const STORIES = [
   { key: 'top', hour: 10, draw: (deps, now) => list('top', deps, now), caption: phones('vacancy') },
-  { key: 'orders', hour: 14, draw: (deps, now) => list('orders', deps, now) },
-  {
-    key: 'channels',
-    hour: 17,
-    draw: channels,
-    caption: where,
-  },
+  { key: 'orders', hour: 14, draw: (deps, now) => list('orders', deps, now), caption: phones('order') },
+  { key: 'day', hour: 17, draw: day, caption: phones('vacancy') },
   { key: 'daily', hour: 21, draw: (deps, now) => list('daily', deps, now), caption: phones('vacancy') },
 ];
+
+// Куда ещё зайти — под подписью. Владелец, 18.12.2026: из канала — в WhatsApp-группу для
+// общения, из группы — в Telegram-группу. Ссылки нет — строки нет.
+const withLine = (caption, line) => [caption, ...(line ? [line] : [])].join('\n');
+const chatLine = (url) => url && `💬 Пишите и общайтесь в нашей WhatsApp-группе: ${url}`;
+const telegramLine = (url) => url && `✈️ Наша Telegram-группа — вакансии там сразу, как выходят: ${url}`;
 
 // Куда идёт история: key — счётчик сводки, none — что сказать, если площадки нет.
 // send отвечает null, когда туда не шли.
@@ -81,22 +99,22 @@ const PLACES = [
     label: 'WhatsApp-канал',
     none: '— канал выключен',
     send: async (story, picture, deps) =>
-      whatsapp.channelStory({ ...picture, caption: story.caption(deps, await whatsapp.groupUrl()) }),
+      whatsapp.channelStory({ ...picture, caption: withLine(story.caption(deps), chatLine(await whatsapp.groupUrl())) }),
   },
   {
     key: 'wag',
     label: 'WhatsApp-группа',
     none: '— группы нет',
-    send: (story, picture, deps) => whatsapp.groupStory({ ...picture, caption: story.caption(deps) }),
+    send: (story, picture, deps) =>
+      whatsapp.groupStory({ ...picture, caption: withLine(story.caption(deps), telegramLine(deps.telegramUrl)) }),
   },
 ];
-const placesOf = (story) => PLACES.filter(({ key }) => key === 'ig' || story.caption);
 
 // Отправить готовую картинку везде сразу. Итог — по площадкам: { label, none, ok, reason };
 // ok null — туда не шли.
 async function send(story, picture, deps) {
   return Promise.all(
-    placesOf(story).map(async ({ key, label, none, send: to }) => {
+    PLACES.map(async ({ key, label, none, send: to }) => {
       const result = { label, none, ok: null, reason: '' };
       try {
         if (!(await to(story, picture, deps))) return result;
@@ -145,9 +163,9 @@ async function tick(deps, now = Date.now()) {
 }
 
 // /story [какая] — выпустить сейчас и сказать, что ответила каждая площадка. Расписание
-// не трогает. Без слова — про каналы: ей не нужны свежие вакансии.
+// не трогает. Без слова — утро на Шабашке: топ за двое суток набирается всегда.
 async function command(key, deps) {
-  const story = STORIES.find((s) => s.key === (key || 'channels'));
+  const story = STORIES.find((s) => s.key === (key || 'top'));
   if (!story) return `🤷 Такой истории нет. Есть: ${STORIES.map((s) => `/story ${s.key}`).join(', ')}.`;
   const picture = await story.draw(deps, Date.now());
   if (!picture) return '🤷 Объявлений меньше трёх — истории нет.';
@@ -155,12 +173,11 @@ async function command(key, deps) {
   return [
     '📱 История',
     ...results.map(({ label, none, ok, reason }) => `${label}: ${ok === null ? none : ok ? '✅ вышла' : `⚠️ ${esc(reason)}`}`),
-    ...(story.caption ? [] : ['WhatsApp: — эта история туда не идёт']),
   ].join('\n');
 }
 
 // deps — от бота: siteUrl(type) и pretty(url) — как у рубрик, telegramUrl — ссылка на
-// Telegram-группу для подписи.
+// Telegram-группу для подписи, waChat(from) — на WhatsApp-группу (как у рубрик).
 function start(deps) {
   if (!STORIES_ON) return;
   const run = () => tick(deps).catch((err) => console.error('[истории]', err));

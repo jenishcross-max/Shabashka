@@ -3,13 +3,24 @@
 // Telegram-группы видит работу каждый день — туда и зовём.
 //
 // Threads: у каждого EVERY-го поста, где нет «подпишись» (см. follow.js), —
-// строка со ссылкой, по очереди WhatsApp-канал, Telegram-группа и WhatsApp-группа
-// для общения. Каждый пост звать нельзя:
-// лента стала бы рекламой самой себя. Instagram: у каждого второго ролика вместо
-// «подпишись» — без ссылки, ссылки в подписи там не кликаются. Ссылки на каналы
-// владелец ставит в шапку профиля.
+// строка со ссылкой: через раз WhatsApp-группа для общения, между ними — WhatsApp-канал
+// и Telegram-группа (владелец, 18.12.2026: «пусть в Threads и в Instagram знают, что у нас
+// есть WhatsApp-группа»). Каждый пост звать нельзя: лента стала бы рекламой самой себя.
+// Instagram: у каждого второго ролика вместо «подпишись», по очереди группа и каналы.
+// Ссылки в подписи там не кликаются: адрес группы короткий, чтобы набрать, а ссылки на
+// каналы владелец ставит в шапку профиля.
 const { parseEvery } = require('./follow');
 const { inviteCode } = require('../whatsapp/channel');
+
+// Зов в WhatsApp-группу для подписи Instagram: и здесь, и у рубрик (shareRubric в index.js).
+// url — короткий адрес («шабашка.com/chat»); нет его — нет и строки.
+const chatLine = (url) => url && `👥 Спросить о работе, найти напарника — в нашей WhatsApp-группе: откройте ${url}`;
+
+// «шабашка.com/vacancies/12» → «шабашка.com».
+const hostOf = (siteLink) =>
+  String(siteLink || '')
+    .replace(/^https?:\/\//, '')
+    .split('/')[0];
 
 function create({ waChannel, telegram, every }) {
   const code = inviteCode(waChannel);
@@ -18,13 +29,13 @@ function create({ waChannel, telegram, every }) {
   const each = parseEvery(every, 6);
   // Ссылка на WhatsApp-канал — через шабашка.com/w, если адрес сайта есть в ссылке
   // поста: переход посчитается в сводке (см. routes/go.js), как переходы в группу.
-  const threadsLines = [
-    wa && ((host) => `💬 Свежая работа каждый день — в нашем WhatsApp-канале: ${host ? `${host}/w` : wa}`),
-    tg && (() => `✈️ Вакансии каждый день — в нашей Telegram-группе: ${tg}`),
-    // Ссылку на WhatsApp-группу знает только бот (см. whatsapp/group.js), поэтому —
-    // через сайт. Группы нет — /chat ведёт в канал.
-    wa && ((host) => host && `👥 Спросить о работе и посоветоваться — в нашей WhatsApp-группе: ${host}/chat`),
-  ].filter(Boolean);
+  const toChannel = wa && ((host) => `💬 Свежая работа каждый день — в нашем WhatsApp-канале: ${host ? `${host}/w` : wa}`);
+  const toTelegram = tg && (() => `✈️ Вакансии каждый день — в нашей Telegram-группе: ${tg}`);
+  // Ссылку на WhatsApp-группу знает только бот (см. whatsapp/group.js), поэтому — через сайт.
+  // Группы нет — /chat ведёт в канал. Группа — первой: счёт с нуля после каждого перезапуска.
+  const toChat =
+    wa && ((host) => host && `👥 Спросить о работе и посоветоваться — в нашей WhatsApp-группе: ${host}/chat/threads`);
+  const threadsLines = [toChat, toChannel, ...(tg ? [toChat, toTelegram] : [])].filter(Boolean);
   const where = [wa && 'в WhatsApp-канале', tg && 'в Telegram-группе'].filter(Boolean);
   const instagramLine = where.length
     ? `💬 Вакансии каждый день — и ${where.join(', и ')}: ссылки в шапке профиля`
@@ -39,19 +50,18 @@ function create({ waChannel, telegram, every }) {
     if (!each || !threadsLines.length) return '';
     posts += 1;
     if (posts % each !== 0) return '';
-    const host = String(siteLink || '')
-      .replace(/^https?:\/\//, '')
-      .split('/')[0];
-    const lines = threadsLines.map((line) => line(host)).filter(Boolean);
+    const lines = threadsLines.map((line) => line(hostOf(siteLink))).filter(Boolean);
     turn += 1;
     return lines[(turn - 1) % lines.length];
   }
 
-  // Для подписи ролика Instagram.
-  function instagram() {
+  // Для подписи ролика Instagram. siteLink — ссылка объявления из ролика.
+  function instagram(siteLink = '') {
     if (!instagramLine) return '';
     reels += 1;
-    return reels % 2 === 0 ? instagramLine : '';
+    if (reels % 2 !== 0) return '';
+    const host = wa && reels % 4 === 2 ? hostOf(siteLink) : '';
+    return chatLine(host && `${host}/chat`) || instagramLine;
   }
 
   return { next, instagram };
@@ -65,4 +75,4 @@ const main = create({
   every: process.env.CHANNELS_EVERY,
 });
 
-module.exports = { create, next: main.next, instagram: main.instagram };
+module.exports = { create, chatLine, next: main.next, instagram: main.instagram };
