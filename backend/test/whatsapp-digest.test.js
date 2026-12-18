@@ -194,18 +194,19 @@ test('данных на особый выпуск нет — вместо нег
   assert.match(posted[2], /^\*🌙 Вечер на Шабашке · 22 ноября\*\n💼 Свежие вакансии\n/);
 });
 
-// Одна и та же последняя строка пять раз в день перестаёт читаться. Группа — только
-// когда она есть, бот — когда известен адрес сайта.
-test('последняя строка — по кругу: переслать, группа, бот, реакция', async () => {
+// Строка над ссылкой на группу (а группы нет — последняя) — по кругу: одна и та же
+// пять раз в день перестаёт читаться. Бот — когда известен адрес сайта.
+const rotating = (text) => text.split('\n').filter((line) => !/chat\.whatsapp/.test(line)).pop();
+
+test('строка в конце — по кругу: переслать, бот, реакция', async () => {
   posted.length = 0;
   const full = { ...deps, groupUrl: () => 'https://chat.whatsapp.com/ABC', botUrl: 'https://xn--80aaac0cyed.com/s/menu/whatsapp' };
   for (const hour of [9, 12, 15, 18]) {
     settings.set('wa:shown', '');
     await digest.tick(full, bishkek(24, hour, 5));
   }
-  const tails = posted.map((text) => text.split('\n').pop());
-  assert.equal(new Set(tails).size, 4, tails.join(' | '));
-  assert.ok(tails.some((t) => /группе: https:\/\/chat\.whatsapp\.com\/ABC$/.test(t)));
+  const tails = posted.map(rotating);
+  assert.equal(new Set(tails).size, 3, tails.join(' | '));
   assert.ok(tails.some((t) => /шабашка\.com\/s\/menu\/whatsapp$/.test(t)));
 
   posted.length = 0;
@@ -216,8 +217,30 @@ test('последняя строка — по кругу: переслать, �
   assert.ok(posted.every((text) => !/chat\.whatsapp|s\/menu|undefined/.test(text)), 'группы и адреса нет — и строки нет');
 });
 
-// Владелец, 17.12.2026: «чтобы люди знали, что у нас есть Telegram-группа». Строк стало
-// пять, выпусков в день тоже пять — без сдвига каждая прилипла бы к своему часу.
+// Владелец, 18.12.2026: «пусть WhatsApp-канал даёт ссылку на группу, чтобы оттуда
+// переходили в группу и там писали и общались». До этого она была в одном посте из пяти.
+test('группа есть — ссылка на неё в каждом посте, последней строкой и один раз', async () => {
+  posted.length = 0;
+  const full = {
+    ...deps,
+    groupUrl: () => 'https://chat.whatsapp.com/ABC',
+    botUrl: 'https://xn--80aaac0cyed.com/s/menu/whatsapp',
+    telegramUrl: 'шабашка.com/g/whatsapp',
+  };
+  for (const hour of [9, 12, 15, 18, 21]) {
+    settings.set('wa:shown', '');
+    settings.set('wa:last_vacancy_id', '0');
+    await digest.tick(full, bishkek(23, hour, 5));
+  }
+  assert.equal(posted.length, 5);
+  for (const text of posted) {
+    assert.match(text.split('\n').pop(), /^💬 .*WhatsApp-групп.*: https:\/\/chat\.whatsapp\.com\/ABC$/, text);
+    assert.equal(text.match(/chat\.whatsapp\.com/g).length, 1, text);
+  }
+});
+
+// Владелец, 17.12.2026: «чтобы люди знали, что у нас есть Telegram-группа». Строк по
+// кругу четыре, выпусков в день пять — без сдвига каждая прилипла бы к своему часу.
 test('Telegram-группа — своя строка, и в один и тот же час строки каждый день разные', async () => {
   const full = {
     ...deps,
@@ -232,11 +255,11 @@ test('Telegram-группа — своя строка, и в один и тот 
       settings.set('wa:last_vacancy_id', '0');
       await digest.tick(full, bishkek(day, hour, 5));
     }
-    return posted.map((text) => text.split('\n').pop());
+    return posted.map(rotating);
   };
   const monday = await tailsOf(23);
   const tuesday = await tailsOf(24);
-  assert.equal(new Set(monday).size, 5, monday.join(' | '));
+  assert.equal(new Set(monday).size, 4, monday.join(' | '));
   assert.ok(monday.some((t) => /Telegram-групп.*шабашка\.com\/g\/whatsapp$/.test(t)), monday.join(' | '));
   monday.forEach((tail, i) => assert.notEqual(tail, tuesday[i], `выпуск ${i}`));
 });
