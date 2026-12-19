@@ -53,7 +53,7 @@ const urls = (message) => (message.extra ? message.extra.reply_markup.inline_key
 
 test('текст для WhatsApp: ссылка на объявление и приглашение на биржу', () => {
   const text = outreach.messageFor({ type: 'order', id: 7, title: 'Шпаклёвка' }, deps);
-  assert.match(text, /^Саламатсызбы! Ваше объявление «Шпаклёвка» есть на нашем сайте Шабашка: шабашка\.com\/orders\/7/);
+  assert.match(text, /^Саламатсызбы! Ваше объявление «Шпаклёвка» из Telegram-группы есть на нашем сайте Шабашка: шабашка\.com\/orders\/7/);
   assert.match(text, /шабашка\.com\/tasks\/new/);
   assert.match(text, /ответьте, уберём/, 'есть как отказаться');
   assert.equal(text.split('\n').length, 3, 'три строки, не больше');
@@ -65,6 +65,22 @@ test('текст для WhatsApp: ссылка на объявление и пр
   const link = outreach.waLink({ type: 'order', id: 7, title: 'Шпаклёвка', phone: '+996 700 123-456' }, deps);
   assert.match(link, /^https:\/\/wa\.me\/996700123456\?text=/);
   assert.equal(decodeURIComponent(link.split('text=')[1]), text);
+});
+
+// 19 декабря 2026 люди стали писать «мы этого не выкладывали». Говорим сразу,
+// откуда объявление: увидел его автор в группе или нет — он хотя бы поймёт.
+test('в тексте сказано, из какой группы взяли объявление', () => {
+  const item = { type: 'vacancy', id: 9, title: 'Официант', source_link: 'https://t.me/bishkek_jumush/4512' };
+  const ru = outreach.messageFor(item, deps);
+  assert.match(ru, /Ваша вакансия «Официант» из Telegram-группы @bishkek_jumush есть на нашем сайте Шабашка/);
+  assert.equal(ru.split('\n').length, 3);
+  const ky = outreach.messageFor({ ...item, title: 'Сатуучу керек, жумуш' }, deps);
+  assert.match(ky, /Telegram'дагы @bishkek_jumush тобунан алынган/);
+
+  // Группа без открытого адреса или ссылки нет — говорим просто «из Telegram-группы».
+  for (const source_link of ['https://t.me/c/1234567/88', null]) {
+    assert.match(outreach.messageFor({ ...item, source_link }, deps), /«Официант» из Telegram-группы есть на/);
+  }
 });
 
 // Автору, который пишет по-кыргызски, — текст на кыргызском: русский от
@@ -79,7 +95,7 @@ test('объявление на кыргызском — и текст на кы
   assert.equal(ky('Бармен в бар', 'Ночные смены'), 'ru');
 
   const order = outreach.messageFor({ type: 'order', id: 7, title: 'Үй тазалоо', description: '' }, deps);
-  assert.match(order, /^Саламатсызбы! Сиздин «Үй тазалоо» жарыяңыз Шабашка сайтында жарыяланды: шабашка\.com\/orders\/7/);
+  assert.match(order, /^Саламатсызбы! Telegram'дагы топтон алынган «Үй тазалоо» жарыяңыз Шабашка сайтында жарыяланды: шабашка\.com\/orders\/7/);
   assert.match(order, /усталар өздөрү жазып.*шабашка\.com\/tasks\/new/);
   assert.match(order, /алып салабыз/);
   const vac = outreach.messageFor({ type: 'vacancy', id: 9, title: 'Сатуучу', description: 'Дүкөнгө кыз керек' }, deps);

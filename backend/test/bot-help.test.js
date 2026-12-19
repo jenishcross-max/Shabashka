@@ -179,7 +179,7 @@ test('/whatsapp — админу, постороннему — нет', async ()
   assert.deepEqual(exchangeCalls, [], 'постороннему привязку не даём');
 });
 
-// «🔎 Найти и снять» (см. src/telegram/findListing.js) — только админу: снять
+// «🔎 Найти» (см. src/telegram/findListing.js) — только админу: снять
 // чужое объявление с сайта постороннему нельзя.
 test('/find — админу, постороннему — нет', async () => {
   exchangeCalls.length = 0;
@@ -226,7 +226,24 @@ test('/limits показывает и норму Meta, и свой потоло�
 test('/stats не падает и называет остаток нормы разбора', async () => {
   tg.clear();
   await say('/stats');
-  const text = tg.sent.join('\n');
+  assert.match(tg.sent[0], /^📊 Сводка за сегодня, \d\d:\d\d\n✅ Вышло 0\n/);
+  assert.doesNotMatch(tg.sent[0], /Разборов|Публикаций/, 'подробности — по кнопке');
+
+  const edits = [];
+  const saved = tg.api.editMessageText;
+  tg.api.editMessageText = async (chatId, messageId, view, extra) => edits.push({ view, extra });
+  try {
+    await bot.handleUpdate({
+      callback_query: { id: 'q', data: 'm:statsfull', from: { id: 1 }, message: { chat: { id: 1 }, message_id: 5 } },
+    });
+  } finally {
+    tg.api.editMessageText = saved;
+  }
+  const text = edits[0].view;
+  assert.deepEqual(
+    edits[0].extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data),
+    ['m:stats', 'm:home']
+  );
   assert.match(text, /Сегодня опубликовано: 0/);
   assert.match(text, /Разборов/);
   assert.match(text, /Публикаций в Instagram за сутки/);
@@ -390,5 +407,79 @@ test('ошибка при ответе в группе не уходит в гр
     assert.ok(tg.has(/⚠️ Ошибка: Too Many Requests/), 'админу в личке — как раньше');
   } finally {
     tg.api.sendMessage = realSend;
+  }
+});
+
+// Владелец 20 декабря 2026: «хочу кнопку Find: нажимал и вбивал номер, и всё
+// находилось». Кнопка — внизу экрана, а номер или телефон ищется и без неё.
+test('«🔎 Найти» внизу экрана спрашивает, что искать; номер и слово ищутся и так', async () => {
+  const menu = requireSrc('telegram/menu.js');
+  const keys = menu.KEYBOARD.reply_markup.keyboard.flat().map((k) => k.text);
+  assert.equal(keys[0], '🔎 Найти', 'первой');
+  for (const key of keys) assert.ok(menu.KEYS[key], `${key} — есть раздел`);
+
+  exchangeCalls.length = 0;
+  await say('🔎 Найти');
+  assert.deepEqual(exchangeCalls, [{ ask: 1 }]);
+
+  exchangeCalls.length = 0;
+  await say('+996 700 123 456');
+  await say('6683');
+  await say('сантехник');
+  assert.deepEqual(exchangeCalls, [{ find: '+996 700 123 456' }, { find: '6683' }, { find: 'сантехник' }]);
+
+  // В группе админ просто разговаривает: там поиск без кнопки ни к чему.
+  exchangeCalls.length = 0;
+  await bot.handleUpdate({
+    message: { chat: { id: -100, type: 'supergroup' }, from: { id: 1 }, message_id: 9, text: '0700 123 456' },
+  });
+  assert.deepEqual(exchangeCalls, []);
+
+  // Ждём рекламу — короткое сообщение не уводим в поиск.
+  exchangeCalls.length = 0;
+  tg.clear();
+  await say('/ad');
+  await say('сантехник');
+  assert.deepEqual(exchangeCalls, []);
+  assert.match(tg.sent.at(-1), /Пришли/);
+  await say('/menu');
+});
+
+// Кнопки внизу Telegram помнит сам и новые показывает, только когда их пришлют.
+test('новые кнопки внизу экрана приходят один раз, при первом нажатии', async () => {
+  const saved = stats.feedStats.getSetting;
+  const set = [];
+  stats.feedStats.getSetting = async (key) => (set.includes(key) ? '1' : null);
+  stats.feedStats.setSetting = async (key) => set.push(key);
+  const admin = (text) =>
+    bot.handleUpdate({ message: { chat: { id: 1, type: 'private' }, from: { id: 1 }, message_id: 3, text } });
+  try {
+    tg.clear();
+    await admin('☰ Меню');
+    await admin('☰ Меню');
+    assert.equal(tg.count(/Внизу экрана — кнопки: 🔎 Найти/), 1, tg.dump());
+  } finally {
+    stats.feedStats.getSetting = saved;
+    stats.feedStats.setSetting = async () => {};
+  }
+});
+
+test('обрыв связи — словами и с советом, а не «fetch failed»', async () => {
+  const find = exchange[at('telegram/findListing.js')];
+  const saved = find.prompt;
+  find.prompt = async () => {
+    throw new Error('fetch failed (ETIMEDOUT)');
+  };
+  try {
+    tg.clear();
+    await say('🔎 Найти');
+    assert.match(tg.sent.at(-1), /^⚠️ Связь оборвалась \(ETIMEDOUT\)\. Нажмите или отправьте ещё раз\.$/);
+    find.prompt = async () => {
+      throw new Error('нет такой колонки');
+    };
+    await say('🔎 Найти');
+    assert.equal(tg.sent.at(-1), '⚠️ Ошибка: нет такой колонки');
+  } finally {
+    find.prompt = saved;
   }
 });

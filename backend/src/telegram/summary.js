@@ -9,12 +9,18 @@ const whatsapp = require('../whatsapp');
 const groupGuard = require('./groupGuard');
 const { GROUP_FROM } = require('./groupLink');
 const { num, plural, viewsWord, clamp, clock } = require('./format');
+const { failText } = require('../connection');
 
 // Сводка в Telegram вместо потока «кто что опубликовал».
 //
 // Посты из групп бот публикует молча (см. quiet в bot.js), а сюда собирает
 // итог: сколько вышло и каких, сколько отсеяно и почему, как идёт реклама и
 // что с площадками. Приходит сама в часы из SUMMARY_HOURS и по /stats.
+//
+// Сводок две из одних и тех же чисел. Короткая (short) приходит сама и
+// открывается кнопкой: главное, в несколько строк, и что сломалось. Подробная
+// (text) — под ней, кнопкой «📋 Подробно»: к декабрю она выросла до полусотни
+// строк, и читать её четыре раза в день владелец перестал (20 декабря 2026).
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -72,10 +78,12 @@ const CUT_REASONS = [
 ];
 
 // Реклама за последние сутки: сколько набрала и что с гарантией. Кампании,
-// которые ещё не отчитались, показываем, даже если им больше суток.
-async function adLines(todayCount) {
+// которые ещё не отчитались, показываем, даже если им больше суток. rows —
+// только сами кампании, для короткой сводки.
+async function adBlock(todayCount) {
   const tracker = social.adTracker;
   const lines = ['📣 Реклама'];
+  const rows = [];
   let campaigns = [];
   try {
     campaigns = (await tracker.recent(2)).filter(
@@ -97,9 +105,9 @@ async function adLines(todayCount) {
     const hours = Math.max(1, Math.round(tracker.ageOf(campaign) / HOUR_MS));
     const status =
       totals.views >= goal ? '✅' : campaign.reported_at ? `⚠️ недобор ${num(goal - totals.views)}` : `⏳ ${hours} ч`;
-    lines.push(
-      `${i + 1}. «${tg.esc(clamp(campaign.title, 40))}» — 👁 ${num(totals.views)} ${viewsWord(totals.views)} ${status}`
-    );
+    const row = `«${tg.esc(clamp(campaign.title, 40))}» — 👁 ${num(totals.views)} ${viewsWord(totals.views)} ${status}`;
+    rows.push(row);
+    lines.push(`${i + 1}. ${row}`);
   }
   if (!campaigns.length && !todayCount) lines.push('За сутки рекламы не было.');
 
@@ -109,7 +117,7 @@ async function adLines(todayCount) {
   } catch {
     // нет — так нет: это строка для справки
   }
-  return lines;
+  return { lines, rows };
 }
 
 // Подписчики площадок и прирост за сутки: по ним видно, работает ли зов
@@ -286,6 +294,9 @@ const CONTACT_FROM = [
   [['direct'], 'прямые'],
 ];
 
+const contacts = (n, how, froms = CONTACT_FROM.flatMap(([keys]) => keys)) =>
+  froms.reduce((sum, from) => sum + n(`contact.${how}.${from}`), 0);
+
 function funnelLines(n) {
   const lines = [];
   if (['sub.start', 'sub.new', 'sub.off', 'sub.blocked', 'sub.digest'].some((key) => n(key))) {
@@ -295,10 +306,9 @@ function funnelLines(n) {
       )} · заблокировали ${num(n('sub.blocked'))} · подборок ${num(n('sub.digest'))}`
     );
   }
-  const by = (how, froms) => froms.reduce((sum, from) => sum + n(`contact.${how}.${from}`), 0);
-  const all = CONTACT_FROM.flatMap(([froms]) => froms);
-  const wa = by('wa', all);
-  const tel = by('tel', all);
+  const by = (how, froms) => contacts(n, how, froms);
+  const wa = contacts(n, 'wa');
+  const tel = contacts(n, 'tel');
   if (wa || tel) {
     const from = CONTACT_FROM.map(([froms, label]) => [label, by('wa', froms) + by('tel', froms)])
       .filter(([, v]) => v)
@@ -338,6 +348,60 @@ function techLines() {
   ];
 }
 
+// Что сломалось за день — для короткой сводки. Обычный отсев сюда не входит:
+// это работа фильтра, а не сбой.
+function problems({ n, models, productProblems }) {
+  const count = (label, key) => (n(key) ? [`${label} — ${num(n(key))}`] : []);
+  const last = n('grp.fail') ? feedStats.lastFailure() : null;
+  const stories = STORY_PLACES.filter(([key]) => n(`story.${key}.no`)).map(([key, label]) => `${label} ${num(n(`story.${key}.no`))}`);
+  return [
+    ...count('из групп', 'grp.fail').map((line) => (last ? `${line}: ${tg.esc(clamp(failText(last), 100))}` : line)),
+    ...count('не дождались нормы разбора', 'grp.lost'),
+    ...(queue.stalled() ? [`зависших разборов — ${queue.stalled()}`] : []),
+    ...count('Threads', 'th.fail'),
+    ...count('Instagram', 'ig.fail'),
+    ...count('WhatsApp-канал', 'wa.fail'),
+    ...count('рубрики', 'rub.fail'),
+    ...(stories.length ? [`истории: ${stories.join(', ')}`] : []),
+    ...count('поднятия рекламы', 'raise.fail'),
+    ...count('реклама в группах', 'adgrp.fail'),
+    ...productProblems,
+    ...(models || []).filter((m) => m.gone).map((m) => `модель ${shortModel(m.model)} пропала`),
+    ...(reserveOnly(models) ? ['обычные модели разбора выбраны — посты из групп ждут'] : []),
+  ];
+}
+
+// Короткая сводка. Чего сегодня не было, того нет и в тексте.
+function shortText({ title, n, published, delta, adRows, products: out, followers, broken }) {
+  const parts = (list) => list.filter(([, v]) => v).map(([label, v]) => `${label} ${num(v)}`).join(' · ');
+  const kinds = parts([
+    ['вакансий', n('grp.ok.vacancy')],
+    ['подработок', n('grp.ok.order')],
+    ['объявлений', n('grp.ok.board')],
+  ]);
+  const posts = parts([
+    ['Threads', n('th.ok')],
+    ['Instagram', n('ig.reel') + n('ig.image')],
+    ['WhatsApp', n('wa.ok')],
+    ['истории', STORY_PLACES.reduce((sum, [key]) => sum + n(`story.${key}`), 0)],
+  ]);
+  const wrote = contacts(n, 'wa') + contacts(n, 'tel');
+  return [
+    title,
+    `✅ Вышло ${num(published)}${delta === null ? '' : ` (+${num(delta)})`}${kinds ? `: ${kinds}` : ''}`,
+    ...(wrote ? [`📞 Написали работодателю: ${num(wrote)}`] : []),
+    ...followers,
+    ...adRows.map((row) => `📣 ${row}`),
+    ...(out.length ? [`🛍 Продукты: ${out.join(' · ')}`] : []),
+    ...(posts ? [`📲 Посты: ${posts}`] : []),
+    '',
+    ...(broken.length ? ['⚠️ Не вышло', ...broken.map((line) => `• ${line}`)] : ['👌 Сбоев нет']),
+  ].join('\n');
+}
+
+// Кнопка под короткой сводкой; разделы меню — в bot.js (sectionView).
+const MORE = { reply_markup: { inline_keyboard: [[{ text: '📋 Подробно', callback_data: 'm:statsfull' }]] } };
+
 // Сводка целиком. previous — сколько вышло из групп к прошлой сводке: по нему
 // строка «+12 с прошлой сводки». extra — строки, которые знает только бот
 // (отложенные объявления).
@@ -356,12 +420,13 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
   const grpOk = n('grp.ok.vacancy') + n('grp.ok.order') + n('grp.ok.board');
   const published = grpOk + n('adm.ok') + n('ad.ok');
 
-  const lines = [title || `📊 Сводка за сегодня, ${clock(now)}`, `Сегодня опубликовано: ${num(published)}`, ''];
+  const heading = title || `📊 Сводка за сегодня, ${clock(now)}`;
+  const lines = [heading, `Сегодня опубликовано: ${num(published)}`, ''];
 
   lines.push('📥 Из групп');
-  const delta = previous !== null && grpOk >= previous ? ` (+${num(grpOk - previous)} с прошлой сводки)` : '';
+  const delta = previous !== null && grpOk >= previous ? grpOk - previous : null;
   lines.push(
-    `Вышло: ${num(grpOk)}${delta}${
+    `Вышло: ${num(grpOk)}${delta === null ? '' : ` (+${num(delta)} с прошлой сводки)`}${
       grpOk ? ` — 💼 ${num(n('grp.ok.vacancy'))} · 🧰 ${num(n('grp.ok.order'))} · 📌 ${num(n('grp.ok.board'))}` : ''
     }`
   );
@@ -379,7 +444,7 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
   if (n('grp.fail')) {
     const last = feedStats.lastFailure();
     lines.push(
-      `⚠️ Не вышло: ${num(n('grp.fail'))}${last ? ` — последняя ошибка: ${tg.esc(clamp(last.message, 150))}` : ''}`
+      `⚠️ Не вышло: ${num(n('grp.fail'))}${last ? ` — последняя ошибка: ${tg.esc(clamp(failText(last), 150))}` : ''}`
     );
   }
   if (n('adm.ok')) lines.push('', `✍️ Прислано вручную: ${num(n('adm.ok'))}`);
@@ -389,7 +454,8 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
     lines.push('', `🌐 Вакансий с сайта разослано: ${num(n('site.shared'))}${held}`);
   }
 
-  lines.push('', ...(await adLines(n('ad.ok'))));
+  const ads = await adBlock(n('ad.ok'));
+  lines.push('', ...ads.lines);
   // Поднятия рекламы по расписанию (см. adRaises.js).
   if (n('raise.ok') || n('raise.fail')) {
     lines.push(
@@ -407,11 +473,12 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
   }
 
   // «Мои продукты» (см. products.js): вышли ли сегодня, куда и сколько набрали.
-  const productLines = await products.summaryLines(now).catch((err) => {
+  const mine = await products.summary(now).catch((err) => {
     console.error('[сводка] продукты не прочитать:', err.message);
-    return [];
+    return { lines: [], out: [], problems: [] };
   });
-  if (productLines.length) lines.push('', ...productLines);
+  if (mine.lines.length) lines.push('', ...mine.lines);
+  const followers = await followerLines(now, bot);
 
   lines.push(
     '',
@@ -444,7 +511,7 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
       : []),
     // Группа для общения в WhatsApp (см. whatsapp/group.js).
     ...(await whatsapp.groupLines(n)),
-    ...(await followerLines(now, bot)),
+    ...followers,
     ...botLines(bot, n)
   );
 
@@ -460,7 +527,17 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
   );
   if (tech) lines.push(...techLines());
 
-  return { text: lines.join('\n'), grpOk };
+  const short = shortText({
+    title: heading,
+    n,
+    published,
+    delta,
+    adRows: ads.rows,
+    products: mine.out,
+    followers,
+    broken: problems({ n, models: groq.models, productProblems: mine.problems }),
+  });
+  return { text: lines.join('\n'), short, grpOk };
 }
 
 // Отправить сводку, если пришёл её час и в этот час её ещё не было. Отметку
@@ -493,13 +570,13 @@ async function tick(send, { now = Date.now(), extra = () => [], after = null } =
   sentKey = key;
   try {
     const last = hour === HOURS[HOURS.length - 1];
-    const { text, grpOk } = await build({
+    const { short, grpOk } = await build({
       now,
       previous: stored && stored.day === day ? stored.grpOk : null,
       title: last ? `📊 Итог дня, ${clock(now)}` : null,
       extra: extra(),
     });
-    await send(text);
+    await send(short, MORE);
     await feedStats.setSetting(SETTING, JSON.stringify({ key, day, grpOk })).catch((err) =>
       console.error('[сводка] отметку не записать:', err.message)
     );
@@ -513,7 +590,7 @@ async function tick(send, { now = Date.now(), extra = () => [], after = null } =
 
 let timer = null;
 
-// send(text) — куда слать, решает бот. Обход раз в пять минут: сводка
+// send(text, extra) — куда слать, решает бот. Обход раз в пять минут: сводка
 // опаздывает на минуты, зато таймер не надо пересчитывать после сна сервиса.
 function start(send, opts = {}) {
   if (timer || !HOURS.length) return;
@@ -522,4 +599,4 @@ function start(send, opts = {}) {
   console.log(`[сводка] в ${HOURS.map((h) => `${h}:00`).join(', ')} по Бишкеку`);
 }
 
-module.exports = { build, tick, start, parseHours, modelLines, reserveOnly, clock, num, viewsWord, HOURS };
+module.exports = { MORE, build, tick, start, parseHours, modelLines, reserveOnly, clock, num, viewsWord, HOURS };

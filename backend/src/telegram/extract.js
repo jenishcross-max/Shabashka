@@ -936,6 +936,9 @@ function parseJson(text) {
   const json = extractJson(text);
   if (json) return parseObject(json);
 
+  // Пустой список без закрывающей скобки — ответ «объявлений нет», а не поломка.
+  if (/"listings"\s*:\s*\[\s*\]/.test(text)) return { listings: [] };
+
   const items = salvageListings(text);
   if (!items) throw new Error(`Модель вернула не JSON: ${text.slice(0, 200)}`);
   console.log(`[extract] ответ модели оборван — взял целые объявления: ${items.length}`);

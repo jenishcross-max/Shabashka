@@ -1,6 +1,8 @@
 // Тонкая обёртка над Telegram Bot API. Полноценная библиотека тут не нужна:
 // боту хватает шести методов, а лишняя зависимость — лишний повод для поломки
 // на деплое.
+const { isBroken, neverConnected, withCode } = require('../connection');
+
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const BASE = `https://api.telegram.org/bot${TOKEN}`;
 
@@ -15,18 +17,39 @@ const CALL_TIMEOUT_MS = 60 * 1000;
 // минуты мало, особенно с бесплатного Render.
 const UPLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 
-async function call(method, payload) {
-  const res = await fetch(`${BASE}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload || {}),
-    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-  });
-  const data = await res.json();
-  if (!data.ok) {
-    throw new Error(`Telegram ${method}: ${data.description || res.status}`);
+// Связь рвётся ненадолго, и тот же запрос через секунду проходит. Но повторять
+// можно не всё: если соединение было, сообщение могло и дойти — второе такое же
+// админу или в канал не нужно. Поэтому отправку повторяем, только когда до
+// Telegram точно не достучались, а чтение (safe) — при любом обрыве.
+const RETRY_DELAYS_MS = [1000, 3000];
+const SAFE = /^(get|set|answerCallbackQuery)/;
+
+async function request(label, safe, run) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (err) {
+      const again = neverConnected(err) || (safe && isBroken(err));
+      if (!again || attempt >= RETRY_DELAYS_MS.length) throw withCode(err);
+      console.log(`[telegram] ${label}: ${withCode(err).message} — пробую ещё раз`);
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+    }
   }
-  return data.result;
+}
+
+// Метод Telegram: init — что отправить, срок ожидания у каждой попытки свой.
+function post(method, init, timeoutMs) {
+  return request(method, SAFE.test(method), async () => {
+    const res = await fetch(`${BASE}/${method}`, { method: 'POST', ...init, signal: AbortSignal.timeout(timeoutMs) });
+    const data = await res.json();
+    if (!data.ok) throw new Error(`Telegram ${method}: ${data.description || res.status}`);
+    return data.result;
+  });
+}
+
+function call(method, payload) {
+  const init = { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) };
+  return post(method, init, CALL_TIMEOUT_MS);
 }
 
 // Экранирование под parse_mode=HTML — единственный режим, который не ломается
@@ -119,14 +142,7 @@ async function sendVideo(chatId, buffer, caption) {
   form.append('caption', caption || '');
   form.append('video', new Blob([buffer], { type: 'video/mp4' }), 'shabashka.mp4');
 
-  const res = await fetch(`${BASE}/sendVideo`, {
-    method: 'POST',
-    body: form,
-    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(`Telegram sendVideo: ${data.description || res.status}`);
-  return data.result;
+  return post('sendVideo', { body: form }, UPLOAD_TIMEOUT_MS);
 }
 
 // Картинка файлом: чек и фото рекламы из директа Threads приходят не из
@@ -141,14 +157,7 @@ async function sendPhoto(chatId, buffer, caption, extra = {}) {
   if (extra.reply_markup) form.append('reply_markup', JSON.stringify(extra.reply_markup));
   form.append('photo', new Blob([buffer], { type: 'image/jpeg' }), 'photo.jpg');
 
-  const res = await fetch(`${BASE}/sendPhoto`, {
-    method: 'POST',
-    body: form,
-    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(`Telegram sendPhoto: ${data.description || res.status}`);
-  return data.result;
+  return post('sendPhoto', { body: form }, UPLOAD_TIMEOUT_MS);
 }
 
 // Копия чужого сообщения — со всем, что в нём было: видео, картинкой, кружком,
@@ -169,11 +178,13 @@ function copyMessage(chatId, fromChatId, messageId, caption) {
 // Картинка приходит как file_id — реальный файл нужно забрать в два шага.
 async function downloadFile(fileId) {
   const file = await call('getFile', { file_id: fileId });
-  const res = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`, {
-    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+  return request('файл', true, async () => {
+    const res = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${file.file_path}`, {
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Не удалось скачать файл: ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
   });
-  if (!res.ok) throw new Error(`Не удалось скачать файл: ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
 }
 
 module.exports = {
@@ -187,5 +198,6 @@ module.exports = {
   sendPhoto,
   copyMessage,
   downloadFile,
+  RETRY_DELAYS_MS,
   hasToken: () => Boolean(TOKEN),
 };

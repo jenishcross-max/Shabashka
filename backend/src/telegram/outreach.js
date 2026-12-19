@@ -87,6 +87,16 @@ function langOf(item) {
   return (text.match(KY_WORDS) || []).length >= 2 ? 'ky' : 'ru';
 }
 
+// Из какой группы взяли объявление: source_link — https://t.me/<группа>/<пост>.
+// С 19 декабря 2026 люди пишут «мы этого не выкладывали», поэтому откуда оно,
+// говорим в первой же строке. У закрытой группы имени в ссылке нет.
+function groupOf(item) {
+  const found = /^https?:\/\/t\.me\/(\w+)\/\d+/.exec(item.source_link || '');
+  return found && found[1] !== 'c' ? `@${found[1]}` : '';
+}
+const fromRu = (group) => `из Telegram-группы${group ? ` ${group}` : ''}`;
+const fromKy = (group) => `Telegram'дагы ${group ? `${group} тобунан` : 'топтон'} алынган`;
+
 // Текст, который откроется в Telegram или WhatsApp. На языке объявления:
 // автору, который пишет по-кыргызски, русский текст от незнакомца читается как
 // рассылка. Коротко и простыми словами — три строки: что сделали, что можно
@@ -94,25 +104,25 @@ function langOf(item) {
 // а ссылка в кнопке Telegram не бесконечна.
 const TEXTS = {
   ru: {
-    order: (title, url, next) => [
-      `Саламатсызбы! Ваше объявление «${title}» есть на нашем сайте Шабашка: ${url}`,
+    order: (title, url, next, group) => [
+      `Саламатсызбы! Ваше объявление «${title}» ${fromRu(group)} есть на нашем сайте Шабашка: ${url}`,
       `Следующее можете разместить сами, бесплатно — мастера сами напишут и предложат цену, а вы выберете: ${next}`,
       'Если уже не нужно — ответьте, уберём.',
     ],
-    vacancy: (title, url, next) => [
-      `Саламатсызбы! Ваша вакансия «${title}» есть на нашем сайте Шабашка: ${url}`,
+    vacancy: (title, url, next, group) => [
+      `Саламатсызбы! Ваша вакансия «${title}» ${fromRu(group)} есть на нашем сайте Шабашка: ${url}`,
       `Следующие можете размещать сами, бесплатно — кандидаты будут звонить вам напрямую: ${next}`,
       'Если вакансия уже закрыта — ответьте, уберём.',
     ],
   },
   ky: {
-    order: (title, url, next) => [
-      `Саламатсызбы! Сиздин «${title}» жарыяңыз Шабашка сайтында жарыяланды: ${url}`,
+    order: (title, url, next, group) => [
+      `Саламатсызбы! ${fromKy(group)} «${title}» жарыяңыз Шабашка сайтында жарыяланды: ${url}`,
       `Кийинкисин өзүңүз акысыз жайгаштыра аласыз — усталар өздөрү жазып, баасын айтышат, сиз тандайсыз: ${next}`,
       'Эгер жарыя керек болбой калса — жазыңыз, алып салабыз.',
     ],
-    vacancy: (title, url, next) => [
-      `Саламатсызбы! Сиздин «${title}» вакансияңыз Шабашка сайтында жарыяланды: ${url}`,
+    vacancy: (title, url, next, group) => [
+      `Саламатсызбы! ${fromKy(group)} «${title}» вакансияңыз Шабашка сайтында жарыяланды: ${url}`,
       `Кийинкилерин өзүңүз акысыз жайгаштыра аласыз — талапкерлер сизге түз чалышат: ${next}`,
       'Эгер вакансия жабылса — жазыңыз, алып салабыз.',
     ],
@@ -123,7 +133,7 @@ const NEXT = { order: 'tasks/new', vacancy: 'vacancies/new' };
 function messageFor(item, { siteUrl, pretty }) {
   const url = pretty(`${siteUrl}/${PATHS[item.type]}/${item.id}`);
   const next = pretty(`${siteUrl}/${NEXT[item.type]}`);
-  return TEXTS[langOf(item)][item.type](item.title, url, next).join('\n');
+  return TEXTS[langOf(item)][item.type](item.title, url, next, groupOf(item)).join('\n');
 }
 
 const digits = (phone) => String(phone).replace(/\D/g, '');

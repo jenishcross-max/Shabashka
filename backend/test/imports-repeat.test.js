@@ -61,7 +61,7 @@ test('повтор за неделю поднимает старую карто�
   assert.ok(card.bumped_at, 'карточка поднята наверх ленты');
   const row = await imports.get(again.id === first.id ? (await one('SELECT MAX(id) AS id FROM imported_listings')).id : null);
   assert.equal(row.status, 'published');
-  assert.equal(row.vacancy_id, first.id, '«🔎 Найти и снять» снимет ту же карточку');
+  assert.equal(row.vacancy_id, first.id, '«🔎 Найти» снимет ту же карточку');
 });
 
 // 12 ноября 2026 на сайте было 43 копии «Курьерлерди жумушка алабыз» с одного

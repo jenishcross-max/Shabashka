@@ -230,6 +230,9 @@ test('расписание: только днём по Бишкеку и тол�
   // 14:00 по Бишкеку.
   await products.tick(report, Date.parse('2026-10-08T08:00:00Z'));
   assert.equal(shared.length, 1);
+  // По расписанию — только итог: «🚀 в очередь» нужно, когда кнопку нажал сам админ.
+  assert.equal(reports.length, 1, reports.join(' | '));
+  assert.doesNotMatch(reports[0], /🚀/);
   // Только что вышел — до срока через два дня больше не выходит.
   await products.tick(report, Date.parse('2026-10-08T08:10:00Z'));
   assert.equal(shared.length, 1);
@@ -320,7 +323,9 @@ test('сводка: несколько выходов за день — одна
     shareResult = saved;
   }
 
-  const text = (await products.summaryLines()).join('\n');
+  const { lines, out } = await products.summary();
+  const text = lines.join('\n');
+  assert.match(out[0], /^Scroll Book 👁 2\s468$/, 'для короткой сводки — только имя и просмотры');
   assert.match(text, /Scroll Book — Threads \d\d:\d\d, \d\d:\d\d 👁 2\s468 · Instagram \d\d:\d\d, \d\d:\d\d ✅$/m);
 });
 
@@ -452,13 +457,32 @@ test('сводка: что из продуктов вышло сегодня, к
     shareResult = saved;
   }
 
-  const lines = await products.summaryLines();
+  const { lines, out, problems } = await products.summary();
   assert.equal(lines[0], '🛍 Мои продукты');
   const text = lines.join('\n');
   assert.match(text, /Scroll Book — Threads \d\d:\d\d 👁 1\s234 · Instagram \d\d:\d\d ⚠️ норма площадки выбрана/);
   assert.match(text, /Пригласительные — сегодня не выходил: на паузе/);
   assert.match(text, /Визитки — сегодня не выходил: расписания нет, только по кнопке/);
+  assert.deepEqual(out.map((line) => line.replace(/\s/g, ' ')), ['Scroll Book 👁 1 234'], 'не выходившие в короткую сводку не идут');
+  assert.deepEqual(problems, ['Scroll Book: Instagram — норма площадки выбрана']);
 
   store.rows.clear();
-  assert.deepEqual(await products.summaryLines(), [], 'продуктов нет — блока нет');
+  store.log.length = 0;
+  // Продукт из одних текстов: Instagram без картинки его не возьмёт никогда —
+  // четыре раза в день напоминать об этом незачем.
+  const plain = await store.create('Сайты с заявками');
+  await store.addText(plain.id, 'Сайт для вашего бизнеса');
+  shareResult = () => ({
+    threads: { posted: true, id: 't-plain' },
+    instagram: { posted: false, reason: 'без фото и видео Instagram пост не принимает' },
+  });
+  try {
+    await products.publish(plain.id, async () => {});
+  } finally {
+    shareResult = saved;
+  }
+  assert.deepEqual((await products.summary()).problems, []);
+
+  store.rows.clear();
+  assert.deepEqual(await products.summary(), { lines: [], out: [], problems: [] }, 'продуктов нет — блока нет');
 });

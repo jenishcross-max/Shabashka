@@ -19,6 +19,7 @@ stats.feedStats.setSetting = async (key, value) => settings.set(key, value);
 // День по Бишкеку, как в feedStats: снимок подписчиков — за сегодня, прирост — от вчера.
 stats.feedStats.today = (now = Date.now()) => new Date(now + 6 * HOUR).toISOString().slice(0, 10);
 
+let groqModels = null;
 const campaign = { id: 3, title: 'Кофейня ищет бариста', goal: 1000, created_at: new Date(Date.now() - 5 * HOUR) };
 
 const requireSrc = install({
@@ -29,7 +30,7 @@ const requireSrc = install({
       tokens: 412000,
       calls: 96,
       keys: 2,
-      models: [
+      models: groqModels || [
         { model: 'qwen/qwen3.8-27b', until: Date.now() + HOUR },
         { model: 'openai/gpt-oss-120b', reserve: true },
       ],
@@ -57,13 +58,19 @@ const requireSrc = install({
     },
   },
   [at('telegram/products.js')]: {
-    summaryLines: async () => ['🛍 Мои продукты', '• Scroll Book — Threads 11:20 👁 340 · Instagram 11:21 ✅'],
+    summary: async () => ({
+      lines: ['🛍 Мои продукты', '• Scroll Book — Threads 11:20 👁 340 · Instagram 11:21 ✅'],
+      out: productOut,
+      problems: productProblems,
+    }),
   },
   // Подписка в боте ходит в базу — сводке хватает её чисел.
   [at('telegram/subscriptions.js')]: { stats: async () => botStats() },
   // WhatsApp-канал: по умолчанию не подключён — в строке подписчиков его нет.
   [at('whatsapp/index.js')]: { followers: async () => waFollowers, groupLines: async () => waGroup },
 });
+let productOut = ['Scroll Book 👁 340'];
+let productProblems = [];
 let waFollowers = null;
 let waGroup = [];
 
@@ -132,13 +139,15 @@ const at1310 = Date.UTC(2026, 9, 3, 7, 10);
 
 test('по расписанию — одна сводка в час, и перезапуск второй не шлёт', async () => {
   const sent = [];
-  const send = async (text) => sent.push(text);
+  const send = async (text, extra) => sent.push(text) && buttons.push(extra);
+  const buttons = [];
 
   assert.equal(await summary.tick(send, { now: Date.UTC(2026, 9, 3, 6, 10) }), false, '12:10 — не час сводки');
   assert.equal(await summary.tick(send, { now: at1310 }), true);
   assert.equal(await summary.tick(send, { now: at1310 + 5 * 60 * 1000 }), false, 'второй раз в тот же час — нет');
   assert.equal(sent.length, 1);
   assert.match(sent[0], /Сводка за сегодня, 13:10/);
+  assert.deepEqual(buttons[0].reply_markup.inline_keyboard[0][0], { text: '📋 Подробно', callback_data: 'm:statsfull' });
   assert.match(settings.get('summary:last'), /"key":"2026-10-03:13"/, 'отметка в базе — переживёт перезапуск');
 });
 
@@ -146,7 +155,7 @@ test('последняя сводка дня называется итогом',
   const sent = [];
   await summary.tick(async (text) => sent.push(text), { now: Date.UTC(2026, 9, 3, 15, 2) });
   assert.match(sent[0], /^📊 Итог дня, 21:02/);
-  assert.match(sent[0], /\+0 с прошлой сводки/, 'разница — с той, что была в 13:00');
+  assert.match(sent[0], /Вышло 32 \(\+0\)/, 'разница — с той, что была в 13:00');
 });
 
 test('подписчики площадок — с приростом от вчерашнего снимка', async () => {
@@ -439,5 +448,79 @@ test('переходы в Telegram-группу и WhatsApp-группу — п�
     assert.match(text, /\n↪️ Перешли в WhatsApp-группу сегодня: с сайта 4 · из Instagram 2 · из Telegram 1\n/);
   } finally {
     for (const key of Object.keys(keys)) delete stats.counters[key];
+  }
+});
+
+// Владелец 20 декабря 2026: «накапливается очень длинная сводка, нужно
+// сократить». По расписанию и по кнопке — короткая, остальное по «📋 Подробно».
+test('короткая сводка: главное в нескольких строках, без счётчиков отсева', async () => {
+  Object.assign(stats.counters, { 'contact.wa.bot': 12, 'contact.tel.direct': 5, 'wa.ok': 3, 'story.ig': 2, 'story.wa': 2 });
+  try {
+    const { short, text } = await summary.build({ now: at1310, previous: 19 });
+    const lines = short.split('\n');
+    assert.ok(lines.length <= 12, `строк: ${lines.length}`);
+    assert.ok(short.length < text.length / 2, `${short.length} против ${text.length}`);
+    assert.equal(lines[0], '📊 Сводка за сегодня, 13:10');
+    assert.ok(lines.includes('✅ Вышло 32 (+12): вакансий 12 · подработок 9 · объявлений 10'), short);
+    assert.match(short, /\n📞 Написали работодателю: 17\n/);
+    assert.match(short, /\n👥 Подписчики: Threads 1\s240/);
+    assert.match(short, /\n📣 «Кофейня ищет бариста» — 👁 640 просмотров ⏳ /);
+    assert.match(short, /\n🛍 Продукты: Scroll Book 👁 340\n/);
+    assert.match(short, /\n📲 Посты: Threads 30 · Instagram 8 · WhatsApp 3 · истории 4\n/);
+    assert.doesNotMatch(short, /Отсеял|Модели|Разборов|Перешли|сегодня не выходил/);
+  } finally {
+    for (const key of ['contact.wa.bot', 'contact.tel.direct', 'wa.ok', 'story.ig', 'story.wa']) delete stats.counters[key];
+  }
+});
+
+test('короткая сводка: что сломалось — отдельно, а если всё хорошо — одной строкой', async () => {
+  Object.assign(stats.counters, { 'grp.fail': 2, 'grp.lost': 4, 'ig.fail': 3, 'story.ig.no': 1 });
+  productProblems = ['На Сайт: видео не скачалось'];
+  stats.feedStats.lastFailure = () => ({ message: 'база не ответила' });
+  try {
+    const { short } = await summary.build({ now: at1310 });
+    assert.match(short, /\n\n⚠️ Не вышло\n/);
+    for (const line of [
+      '• из групп — 2: база не ответила',
+      '• не дождались нормы разбора — 4',
+      '• Threads — 1',
+      '• Instagram — 3',
+      '• истории: Instagram 1',
+      '• На Сайт: видео не скачалось',
+    ]) {
+      assert.ok(short.split('\n').includes(line), `${line}\n---\n${short}`);
+    }
+    // Обычные модели Groq выбраны — посты из групп стоят, и это должно быть видно.
+    assert.match(short, /модели разбора выбраны/);
+  } finally {
+    for (const key of ['grp.fail', 'grp.lost', 'ig.fail', 'story.ig.no']) delete stats.counters[key];
+    productProblems = [];
+    stats.feedStats.lastFailure = () => null;
+  }
+
+  const fail = stats.counters['th.fail'];
+  delete stats.counters['th.fail'];
+  groqModels = [{ model: 'qwen/qwen3.8-27b' }, { model: 'openai/gpt-oss-120b', reserve: true }];
+  try {
+    const { short } = await summary.build({ now: at1310 });
+    assert.match(short, /\n👌 Сбоев нет$/);
+  } finally {
+    stats.counters['th.fail'] = fail;
+    groqModels = null;
+  }
+});
+
+test('нечего показать — строки нет: ни рекламы, ни продуктов, ни откликов', async () => {
+  const saved = campaign.created_at;
+  campaign.created_at = new Date(Date.now() - 40 * HOUR);
+  campaign.reported_at = new Date(Date.now() - 16 * HOUR);
+  productOut = [];
+  try {
+    const { short } = await summary.build({ now: at1310 });
+    assert.doesNotMatch(short, /📣|🛍|📞/);
+  } finally {
+    campaign.created_at = saved;
+    delete campaign.reported_at;
+    productOut = ['Scroll Book 👁 340'];
   }
 });

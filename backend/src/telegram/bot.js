@@ -34,9 +34,10 @@ const taskShare = require('./taskShare');
 const outreach = require('./outreach');
 const groupPost = require('./groupPost');
 const findListing = require('./findListing');
+const { isBroken, failText } = require('../connection');
 const whatsapp = require('../whatsapp');
 const { channelLink } = require('../whatsapp/channel');
-const { telegramGroupLink } = require('../telegramGroup');
+const { telegramGroup, telegramGroupLink } = require('../telegramGroup');
 const groupPromo = require('./groupPromo');
 const groupSeekers = require('./groupSeekers');
 const groupGuard = require('./groupGuard');
@@ -210,12 +211,27 @@ const groupPostDeps = {
   esc: tg.esc,
 };
 
-// «🔎 Найти и снять» (см. findListing.js): объявление по номеру, ссылке,
+// «🔎 Найти» (см. findListing.js): объявление по номеру, ссылке,
 // телефону или словам. Ссылка на «объявление» — та же, что у записки доски.
 const findDeps = {
   ...subscriptionDeps,
   esc: tg.esc,
   url: (type, id) => listingUrl(type === 'ad' ? 'board' : type, id),
+  // Снять пришедшее через бота отовсюду — та же дорога, что у «🗑» (ldel).
+  removeImport: async (id) => {
+    const row = await imports.get(id);
+    if (!row || row.status !== 'published') return [];
+    await imports.remove(id);
+    return unpublishLines(row);
+  },
+  // «t.me/Shabashkacom/123» — наш пост? Тогда его номер.
+  ownPost: (post) => {
+    const [, chat, id] = /^(.+)\/(\d+)$/.exec(post) || [];
+    const ours = [telegramGroup(), channelPostLink(1).replace(/\/1$/, '')]
+      .filter(Boolean)
+      .map((link) => link.replace(/^https?:\/\//, '').toLowerCase());
+    return chat && ours.includes(chat.toLowerCase()) ? Number(id) : null;
+  },
 };
 
 // Поднятия рекламы (см. adRaises.js): по расписанию, кнопкой «🔁 Поднять
@@ -457,7 +473,7 @@ async function shareToSocial(
       console.error('Соцсети (пост из группы):', err.message);
       return;
     }
-    await tg.sendMessage(chatId, `⚠️ Соцсети: ${tg.esc(err.message)}`);
+    await tg.sendMessage(chatId, `⚠️ Соцсети: ${tg.esc(failText(err))}`);
   }
 }
 
@@ -880,10 +896,16 @@ async function onFlushCommand(chatId) {
 // технические строки: очереди, ролики в работе, квота Instagram. По ним видно,
 // почему бот замолчал. Перед показом подтягиваем настоящее число публикаций у
 // Instagram: свой счётчик обнуляется вместе с процессом.
-async function statsText() {
+async function statsFullText() {
   await social.syncQuota();
   const { text } = await summary.build({ tech: true, extra: pendingLines() });
   return text;
+}
+
+// Короткая — её и открывают /stats и «📊 Сводка».
+async function statsView() {
+  const { short } = await summary.build();
+  return menu.withBack({ text: short, extra: summary.MORE });
 }
 
 // Отложенные до лимита — только когда они есть: «отложено: 0» было бы шумом.
@@ -925,7 +947,7 @@ async function limitsText() {
 // Вакансия, поданная на сайте (см. siteShare.js): на сайте она уже есть —
 // осталось то же, что после публикации объявления из чата: пост в группу с
 // кнопкой подписки и Threads с Instagram. Тихо, без карточки админу: разбирать
-// тут нечего, а снять её можно через «🔎 Найти и снять».
+// тут нечего, а снять её можно через «🔎 Найти».
 async function spreadSiteVacancy(importId, parsed, vacancy) {
   const siteLink = listingUrl('vacancy', vacancy.id);
   const shown = prettyLink(siteLink);
@@ -985,7 +1007,7 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
       await imports.setPosts(id, { channelMessageId: inChannel.message_id });
       channelLine = '📢 Выложено в Telegram-канал';
     } catch (err) {
-      channelLine = `⚠️ В канал не ушло: ${tg.esc(err.message)}`;
+      channelLine = `⚠️ В канал не ушло: ${tg.esc(failText(err))}`;
     }
   }
 
@@ -1193,7 +1215,7 @@ async function publishRawAd(chatId, message, text, media, priority, { classify =
       await imports.setPosts(id, { channelMessageId: inChannel.message_id });
       lines.push('📢 Выложено в Telegram-канал');
     } catch (err) {
-      lines.push(`⚠️ В канал не ушло: ${tg.esc(err.message)}`);
+      lines.push(`⚠️ В канал не ушло: ${tg.esc(failText(err))}`);
     }
   }
 
@@ -1252,7 +1274,7 @@ async function publishRawAd(chatId, message, text, media, priority, { classify =
       // Телеграм не отдаёт боту файлы тяжелее 20 МБ — и это единственное, что
       // тут обычно ломается. На сайте и в канале реклама к этому моменту уже
       // есть, поэтому не падаем, а говорим, чего именно не хватило.
-      lines.push(`⚠️ В соцсети не ушло: ${tg.esc(err.message)}`);
+      lines.push(`⚠️ В соцсети не ушло: ${tg.esc(failText(err))}`);
     }
   } else if (ready) {
     // Текстовая реклама без картинки идёт на площадки обычной дорогой: там ей
@@ -1422,7 +1444,7 @@ async function handleParsed(chatId, listings, { source, rawText, priority = fals
       }
       await tg.sendMessage(
         chatId,
-        `⚠️ «${tg.esc(parsed.title || 'без названия')}» не опубликовалось: ${tg.esc(err.message)}`
+        `⚠️ «${tg.esc(parsed.title || 'без названия')}» не опубликовалось: ${tg.esc(failText(err))}`
       );
     }
   }
@@ -1474,6 +1496,7 @@ const AD_TTL_MS = 30 * 60 * 1000;
 // ли выкладывать его без разбора. Срок нужен затем, чтобы забытая пометка не
 // всплыла вечером на чужом объявлении.
 const adWaiting = new Map();
+const adExpected = (chatId) => (adWaiting.get(chatId) || { until: 0 }).until > Date.now();
 
 // «/ad» отдельным сообщением помечает следующее объявление, «/ad текст» — само
 // это сообщение. Возвращает и снимает пометку: одна команда — одна реклама.
@@ -1609,7 +1632,7 @@ function parseJob(chatId, message, text, isAd, { trusted = false } = {}) {
       parsed = await extract.fromText(text, { ad: isAd, trusted });
     } catch (err) {
       if (!isAd || err.retryAt) throw err;
-      await tg.sendMessage(chatId, `⚠️ Разобрать не вышло: ${tg.esc(err.message)}`);
+      await tg.sendMessage(chatId, `⚠️ Разобрать не вышло: ${tg.esc(failText(err))}`);
     }
     const { published, duplicates } = parsed
       ? await handleParsed(chatId, parsed, { source: 'telegram', rawText: text, priority: isAd, ad: isAd })
@@ -1669,14 +1692,14 @@ function enqueue(chatId, job, { attempt = 0, priority = false, ad = null } = {})
           .catch(() => {});
         await publishRawAd(chatId, ad.message, ad.text, null, true, { classify: false }).catch(async (rawErr) => {
           console.error('Реклама без разбора:', rawErr);
-          await tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(rawErr.message)}`).catch(() => {});
+          await tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(failText(rawErr))}`).catch(() => {});
         });
         return;
       }
 
       const detail = err.retryAt
         ? `лимиты разбора не отпустили за ${PENDING_MAX_ATTEMPTS} попыток, объявление придётся прислать заново (${err.message})`
-        : err.message;
+        : failText(err);
       await tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(detail)}`).catch(() => {});
     }
   }, { priority });
@@ -1792,8 +1815,9 @@ async function sendHelp(chatId) {
       'заказы, вакансии или объявления с доски. Пригодится в тихий день, когда новых',
       'объявлений нет, а лента не должна простаивать.',
       '',
-      '/stats — сводка за сегодня: сколько вышло из групп и сколько отсеяно',
-      '(и почему), реклама с просмотрами, площадки, модели разбора и очереди.',
+      '/stats — короткая сводка за сегодня: сколько вышло, отклики, подписчики,',
+      'реклама с просмотрами и что не вышло. «📋 Подробно» под ней — всё остальное:',
+      'что отсеяно и почему, переходы, модели разбора и очереди.',
       `Сама сводка приходит ${summary.HOURS.length ? `в ${summary.HOURS.map((h) => `${h}:00`).join(', ')}` : 'только по /stats'}.`,
       '',
       '/limits — суточные нормы Instagram и Threads числами от самой Meta:',
@@ -1903,9 +1927,11 @@ async function sendHelp(chatId) {
       'с объявлениями от имени бота Шабашки, а не с вашего аккаунта. Текст, фото',
       'или видео с подписью; перед отправкой переспрошу.',
       '',
-      '/find 6683 (или «☰ Меню → 🔎 Найти и снять») — найти объявление по номеру,',
-      'ссылке, телефону или словам из заголовка и снять кнопкой 🗑: с сайта, из канала',
-      'и из Threads; на ролик в Instagram дам ссылку — удалить его через API нельзя.',
+      '«🔎 Найти» внизу экрана (или /find 6683) — нажмите и напишите телефон, номер',
+      'объявления, ссылку или слова. Телефон, номер и ссылку узнаю и без кнопки.',
+      'Под найденным 🗑 — снять с сайта, из канала и из Threads (на ролик в Instagram',
+      'дам ссылку — удалить его через API нельзя), 🚫 — снять всё с этого номера и',
+      'больше не брать его посты из групп.',
       '',
       '/whatsapp — WhatsApp-канал: подборки свежих вакансий 5 раз в день со второго',
       'номера. /whatsapp link — код, чтобы привязать номер; /whatsapp now — подборка сейчас;',
@@ -1972,7 +1998,7 @@ async function onMessage(message) {
   if (await products.onMessage(message, { isMenuKey: (t) => Boolean(menu.KEYS[t]) })) return;
   // Ждём пост для группы (см. groupPost.js) — тоже не объявление.
   if (await groupPost.onMessage(message, groupPostDeps, { isMenuKey: (t) => Boolean(menu.KEYS[t]) })) return;
-  // /find и запрос следом за «🔎 Найти и снять» (см. findListing.js).
+  // /find и запрос следом за «🔎 Найти» (см. findListing.js).
   if (await findListing.onMessage(message, findDeps, { isMenuKey: (t) => Boolean(menu.KEYS[t]) })) return;
 
   const raw = (message.text || message.caption || '').trim();
@@ -2022,8 +2048,9 @@ async function onMessage(message) {
   // /menu открывают остальное.
   const section = menu.KEYS[text];
   if (text === '/menu' || section) {
+    if (section) await offerKeyboard(chatId);
     await openSection(chatId, section || 'home');
-    if (text === '/menu') await offerKeyboard(chatId);
+    if (!section) await offerKeyboard(chatId);
     return;
   }
 
@@ -2043,7 +2070,7 @@ async function onMessage(message) {
   }
 
   if (text === '/stats') {
-    await tg.sendMessage(chatId, await statsText());
+    await openSection(chatId, 'stats');
     return;
   }
 
@@ -2119,6 +2146,16 @@ async function onMessage(message) {
     return;
   }
 
+  // Номер, телефон, ссылка или одно-два слова — это вопрос, а не объявление:
+  // ищем сразу, «🔎 Найти» нажимать не обязательно. Только в личке: в группе
+  // админ просто разговаривает. Ждём рекламу после /ad — не мешаем.
+  const bare =
+    message.chat.type === 'private' && !adPrefix && !mediaOf(message) && !text.startsWith('/') && !adExpected(chatId);
+  if (bare && (findListing.looksLikeQuery(text) || (text.length > 1 && text.length <= 15))) {
+    await findListing.find(chatId, text, findDeps);
+    return;
+  }
+
   // Пометку тратим здесь, а не в начале обработчика: между «/ad» и самим
   // объявлением админ может успеть спросить /stats, и съедать её на этом
   // вопросе было бы обидно.
@@ -2158,7 +2195,7 @@ async function onMessage(message) {
     );
     publishRawAd(chatId, message, text, media, true, { classify: !fast }).catch((err) => {
       console.error('Реклама:', err);
-      tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(err.message)}`).catch(() => {});
+      tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2177,7 +2214,7 @@ async function onMessage(message) {
       );
       publishRawAd(chatId, message, text, media, true, { classify: !fast }).catch((err) => {
         console.error('Реклама:', err);
-        tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(err.message)}`).catch(() => {});
+        tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(failText(err))}`).catch(() => {});
       });
       return;
     }
@@ -2212,7 +2249,7 @@ async function onMessage(message) {
       await tg.sendMessage(chatId, '📣 Срочная реклама — выкладываю сразу, без разбора.');
       publishRawAd(chatId, message, text, null, true, { classify: false }).catch((err) => {
         console.error('Реклама:', err);
-        tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(err.message)}`).catch(() => {});
+        tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(failText(err))}`).catch(() => {});
       });
       return;
     }
@@ -2366,7 +2403,7 @@ async function onCallback(query) {
     await show(chatId, await adInfoView(rawId, arg2, { noBoost: true }), messageId);
     adRaises.raiseNow(Number(rawId), chatId, raiseDeps).catch(async (err) => {
       console.error('Поднять сейчас:', err);
-      await tg.sendMessage(chatId, `⚠️ Поднять не вышло: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Поднять не вышло: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2378,7 +2415,7 @@ async function onCallback(query) {
     await show(chatId, await adInfoView(arg2, arg3, { noBoost: true }), messageId);
     boostAd(chatId, rawId).catch(async (err) => {
       console.error('Повтор рекламы:', err);
-      await tg.sendMessage(chatId, `⚠️ Поднять не вышло: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Поднять не вышло: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2423,7 +2460,7 @@ async function onCallback(query) {
       .catch(() => {}); // кнопки уже нет — не повод падать
     retrySocial(chatId, rawId).catch(async (err) => {
       console.error('Повтор публикации:', err);
-      await tg.sendMessage(chatId, `⚠️ Повтор не вышел: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Повтор не вышел: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2438,7 +2475,7 @@ async function onCallback(query) {
       .catch(() => {});
     makeDigest(chatId, rawId).catch(async (err) => {
       console.error('Подборка:', err);
-      await tg.sendMessage(chatId, `⚠️ Подборка не вышла: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Подборка не вышла: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2459,7 +2496,7 @@ async function onCallback(query) {
       .catch(() => {});
     publishRawAd(ad.chatId, ad.message, ad.text, null, true, { classify: false }).catch(async (err) => {
       console.error('Реклама без разбора:', err);
-      await tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2472,7 +2509,7 @@ async function onCallback(query) {
       .catch(() => {});
     boostAd(chatId, rawId).catch(async (err) => {
       console.error('Повтор рекламы:', err);
-      await tg.sendMessage(chatId, `⚠️ Поднять не вышло: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Поднять не вышло: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2498,7 +2535,7 @@ async function onCallback(query) {
       await tg.sendMessage(chatId, adReportText(campaign, totals, posts, { final, unavailable }));
     })().catch(async (err) => {
       console.error('Отчёт по рекламе:', err);
-      await tg.sendMessage(chatId, `⚠️ Отчёт не собрать: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Отчёт не собрать: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2569,7 +2606,7 @@ async function onCallback(query) {
       .catch(() => {});
     flushQueue(chatId, rawId).catch(async (err) => {
       console.error('Досрочный выпуск:', err);
-      await tg.sendMessage(chatId, `⚠️ Выпустить не вышло: ${tg.esc(err.message)}`).catch(() => {});
+      await tg.sendMessage(chatId, `⚠️ Выпустить не вышло: ${tg.esc(failText(err))}`).catch(() => {});
     });
     return;
   }
@@ -2720,7 +2757,7 @@ async function unpublishLines(row) {
         lines.push(
           marked
             ? '📢 Пост в Telegram-канале старше 48 ч — удалить нельзя, заменил текст на «⛔ Объявление снято».'
-            : `⚠️ Пост в канале не удалить (${tg.esc(err.message)}) — уберите вручную${
+            : `⚠️ Пост в канале не удалить (${tg.esc(failText(err))}) — уберите вручную${
                 link ? `: <a href="${link}">открыть пост</a>` : ''
               }.`
         );
@@ -3180,7 +3217,7 @@ function startWatchers() {
   // значит, в первых двух сводках дня.
   const reportChat = () => process.env.SOURCE_REPORT_CHAT_ID || adminChat();
   leader.whenLeader('сводка', () =>
-    summary.start((text) => tg.sendMessage(reportChat(), text), {
+    summary.start((text, extra) => tg.sendMessage(reportChat(), text, extra), {
       extra: pendingLines,
       after: () => outreach.send(reportChat(), subscriptionDeps, { quiet: true }),
     })
@@ -3268,7 +3305,7 @@ async function boostAd(chatId, campaignId) {
     try {
       media = { kind: campaign.media_kind, buffer: await tg.downloadFile(campaign.media_file_id) };
     } catch (err) {
-      note.push(`Файл рекламы не скачать (${tg.esc(err.message)}) — подниму текстом.`);
+      note.push(`Файл рекламы не скачать (${tg.esc(failText(err))}) — подниму текстом.`);
     }
   } else if (campaign.media_kind === 'card' && campaign.card) {
     card = typeof campaign.card === 'string' ? JSON.parse(campaign.card) : campaign.card;
@@ -3321,7 +3358,9 @@ async function sectionView(section) {
     case 'ads':
       return adsListView(0);
     case 'stats':
-      return menu.withBack({ text: await statsText() });
+      return statsView();
+    case 'statsfull':
+      return menu.fullStatsView(await statsFullText());
     case 'last':
       return publishedView();
     case 'spam':
@@ -3354,22 +3393,25 @@ async function sectionView(section) {
 async function openSection(chatId, section, messageId = null) {
   if (section === 'now') return onFlushCommand(chatId);
   if (section === 'help') return sendHelp(chatId);
+  if (section === 'find') return findListing.prompt(chatId, findDeps);
   const view = await sectionView(section);
   if (view) await show(chatId, view, messageId);
   return null;
 }
 
 // Кнопки внизу экрана показываем один раз: Telegram помнит их сам, а
-// напоминание при каждом /menu было бы шумом.
+// напоминание при каждом /menu было бы шумом. Поменяли набор кнопок — поднимите
+// KEYBOARD_VERSION, иначе у админа останутся старые.
+const KEYBOARD_VERSION = 2;
 async function offerKeyboard(chatId) {
-  const key = `menu:keyboard:${chatId}`;
+  const key = `menu:keyboard:${KEYBOARD_VERSION}:${chatId}`;
   if (await feedStats.getSetting(key).catch(() => '1')) return;
   await tg.sendMessage(
     chatId,
     [
-      '⌨️ Внизу экрана — кнопки: 📣 Реклама, 📊 Сводка, 📥 Из групп и ☰ Меню.',
-      'В «📣 Реклама» — вся реклама, сначала новая: нажмите на любую, и увидите',
-      'просмотры в Threads, где она вышла и что с группами Telegram.',
+      '⌨️ Внизу экрана — кнопки: 🔎 Найти, 📊 Сводка, 📣 Реклама, 📥 Из групп и ☰ Меню.',
+      '«🔎 Найти» — нажмите и напишите телефон, номер объявления или слова. Телефон',
+      'и номер можно прислать и просто так, без кнопки.',
     ].join('\n'),
     menu.KEYBOARD
   );
@@ -3500,7 +3542,7 @@ async function threadsStatsText() {
     if (social.isPermissionError(err)) {
       return '🧵 Статистику Threads не отдаёт: у токена нет разрешения threads_manage_insights.';
     }
-    return `🧵 Статистику Threads не получить: ${tg.esc(err.message)}`;
+    return `🧵 Статистику Threads не получить: ${tg.esc(failText(err))}`;
   }
 
   const [posts, ads] = await Promise.all([
@@ -3523,6 +3565,13 @@ async function threadsStatsText() {
   return lines.join('\n');
 }
 
+// Обрыв связи — не поломка: то же самое через секунду проходит, так и говорим.
+function errorLine(err) {
+  if (!isBroken(err)) return `⚠️ Ошибка: ${tg.esc(err.message)}`;
+  const text = failText(err);
+  return `⚠️ ${text[0].toUpperCase()}${text.slice(1)}. Нажмите или отправьте ещё раз.`;
+}
+
 async function handleUpdate(update) {
   try {
     if (update.message) await onMessage(update.message);
@@ -3538,7 +3587,7 @@ async function handleUpdate(update) {
     const chatId = chat && !['group', 'supergroup', 'channel'].includes(chat.type) && chat.id;
     if (chatId) {
       await tg
-        .sendMessage(chatId, `⚠️ Ошибка: ${tg.esc(err.message)}`)
+        .sendMessage(chatId, errorLine(err))
         .catch(() => {}); // сообщить не вышло — в логах ошибка уже есть
     }
   }

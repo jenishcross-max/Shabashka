@@ -4,7 +4,7 @@ const { num, plural, viewsWord, clamp, clock, whenText, agoText } = require('./f
 // Меню бота: кнопки вместо того, чтобы помнить полтора десятка команд.
 //
 // Команды остались — /stats, /ads и прочие работают как раньше, — но теперь до
-// всего можно дойти кнопками: внизу экрана четыре главных (реклама, сводка,
+// всего можно дойти кнопками: внизу экрана пять главных (найти, сводка, реклама,
 // посты из групп, меню), а «☰ Меню» открывает остальное. Разделы открываются
 // в том же сообщении, без новой простыни в чате, и у каждого есть «☰ Меню»
 // обратно.
@@ -19,11 +19,14 @@ const keyboard = (rows) => ({ reply_markup: { inline_keyboard: rows } });
 const BACK = { text: '☰ Меню', callback_data: 'm:home' };
 
 // Кнопки внизу экрана. Нажатие присылает их текст обычным сообщением — по нему
-// бот и понимает, что открыть.
-const KEYS = { '📣 Реклама': 'ads', '📊 Сводка': 'stats', '📥 Из групп': 'last', '☰ Меню': 'home' };
+// бот и понимает, что открыть. Меняете набор — поднимите KEYBOARD_VERSION в bot.js.
+const KEYS = { '🔎 Найти': 'find', '📊 Сводка': 'stats', '📣 Реклама': 'ads', '📥 Из групп': 'last', '☰ Меню': 'home' };
 const KEYBOARD = {
   reply_markup: {
-    keyboard: [[{ text: '📣 Реклама' }, { text: '📊 Сводка' }], [{ text: '📥 Из групп' }, { text: '☰ Меню' }]],
+    keyboard: [
+      [{ text: '🔎 Найти' }, { text: '📊 Сводка' }],
+      [{ text: '📣 Реклама' }, { text: '📥 Из групп' }, { text: '☰ Меню' }],
+    ],
     resize_keyboard: true,
     is_persistent: true,
   },
@@ -37,7 +40,7 @@ const COMMANDS = [
   { command: 'ads', description: 'Вся реклама и её просмотры' },
   { command: 'products', description: 'Мои продукты: свои посты по расписанию' },
   { command: 'post', description: 'Написать в группу от имени Шабашки' },
-  { command: 'find', description: 'Найти объявление и снять отовсюду' },
+  { command: 'find', description: 'Найти объявление по номеру или телефону' },
   { command: 'stats', description: 'Сводка за сегодня' },
   { command: 'last', description: 'Всё опубликованное: из групп и ваше' },
   { command: 'spam', description: 'Что отсеяно как мусор' },
@@ -69,7 +72,7 @@ function homeView() {
       ],
       [
         { text: '📥 Опубликованное', callback_data: 'm:last' },
-        { text: '🔎 Найти и снять', callback_data: 'fd:start' },
+        { text: '🔎 Найти', callback_data: 'fd:start' },
       ],
       [{ text: '⋯ Ещё', callback_data: 'm:more' }],
     ]),
@@ -111,6 +114,11 @@ function withBack(view) {
   const extra = view.extra || {};
   const rows = (extra.reply_markup && extra.reply_markup.inline_keyboard) || [];
   return { text: view.text, extra: { ...extra, reply_markup: { inline_keyboard: [...rows, [BACK]] } } };
+}
+
+// Подробная сводка — с кнопкой обратно к короткой.
+function fullStatsView(text) {
+  return withBack({ text, extra: keyboard([[{ text: '📊 Коротко', callback_data: 'm:stats' }]]) });
 }
 
 function ageLabel(at, now) {
@@ -588,6 +596,7 @@ module.exports = {
   homeView,
   moreView,
   withBack,
+  fullStatsView,
   adsListView,
   publishedView,
   adInfoView,

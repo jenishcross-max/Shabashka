@@ -239,7 +239,9 @@ test('/last показывает посты из групп, а 🚫 снима�
 
 test('/stats собирает сводку из счётчиков', async () => {
   byChat.length = 0;
-  await bot.handleUpdate({ message: { chat: { id: 1, type: 'private' }, from: { id: 1 }, message_id: 6, text: '/stats' } });
+  await bot.handleUpdate({
+    callback_query: { id: 'q', data: 'm:statsfull', from: { id: 1 }, message: { chat: { id: 1 }, message_id: 6 } },
+  });
   const text = toAdmin().map((m) => m.text).join('\n');
   assert.match(text, /Из групп/);
   assert.match(text, /Вышло: 1 — 💼 0 · 🧰 0 · 📌 1/);

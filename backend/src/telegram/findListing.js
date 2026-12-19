@@ -1,5 +1,10 @@
-// «🔎 Найти и снять» — объявление по номеру, ссылке, телефону или словам из
-// заголовка, и кнопка «🗑» под ним.
+// «🔎 Найти» — объявление по номеру, ссылке, телефону или словам, и кнопка «🗑»
+// под ним.
+//
+// Кнопка стоит внизу экрана (menu.js): нажал — и следующим сообщением написал,
+// что искать. Номер, телефон и ссылку бот узнаёт и без кнопки (looksLikeQuery).
+// Раньше поиск прятался в «☰ Меню», и владелец каждый раз набирал «/find …»
+// заново, даже после опечатки в номере (20 декабря 2026).
 //
 // Снять объявление бот умел и раньше — кнопкой в «📥 Опубликованное», — но там
 // они идут подряд по десять, а за день их выходят сотни: автор пишет «уберите
@@ -14,25 +19,35 @@
 const db = require('../db');
 const moderation = require('../moderation');
 const { invalidate } = require('../cache');
+const blocklist = require('./blocklist');
+const { phonesIn, normalizePhone, displayPhone } = require('../phone');
+const { plural, agoText, whenText } = require('./format');
 
 const TTL_MS = 15 * 60 * 1000;
 const LIMIT = 8;
+// Сколько снимаем за раз по «Снять всё с номера».
+const BAN_LIMIT = 30;
+// Длиннее — уже не запрос, а новое объявление (см. onMessage).
+const RETRY_MAX = 60;
 
-// chatId → до какого времени ждём запрос. В памяти: после перезапуска
-// достаточно нажать кнопку ещё раз.
+// chatId → { until, retry }: до какого времени ждём запрос. В памяти: после
+// перезапуска достаточно нажать кнопку ещё раз. retry — ждём после «ничего не
+// нашёл», сам админ кнопку не нажимал.
 const waiting = new Map();
 
 const SITE_ONLY = 'В канал и соцсети не уходило: подано на сайте.';
 const TYPES = {
   vacancy: {
     table: 'vacancies',
+    column: 'vacancy_id',
     icon: '💼',
     label: 'вакансия',
     removed: (id) => `Вакансия № ${id} снята с сайта. ${SITE_ONLY}`,
   },
-  order: { table: 'orders', icon: '🧰', label: 'заказ', removed: (id) => `Заказ № ${id} снят с сайта. ${SITE_ONLY}` },
+  order: { table: 'orders', column: 'order_id', icon: '🧰', label: 'заказ', removed: (id) => `Заказ № ${id} снят с сайта. ${SITE_ONLY}` },
   ad: {
     table: 'ads',
+    column: 'ad_id',
     icon: '🏷',
     label: 'объявление',
     removed: (id) => `Объявление № ${id} снято с сайта. ${SITE_ONLY}`,
@@ -40,17 +55,37 @@ const TYPES = {
 };
 const BY_PATH = { vacancies: 'vacancy', orders: 'order', ads: 'ad' };
 
+// Пост в Telegram: https://t.me/bishkek_jumush/4512 или t.me/c/1234567/88.
+const POST = /(?:^|[\s/])(t\.me\/(?:c\/)?\w+\/\d+)/i;
+const PHONE_ONLY = (text, digits) => digits.length >= 9 && digits.length <= 13 && !/[^\d\s+()-]/.test(text);
+
 // Что прислали: ссылку на объявление, его номер, телефон или слова. Номер на
-// сайте — до семи цифр, телефон — от девяти: путать их не приходится.
+// сайте — до семи цифр, телефон — от девяти: путать их не приходится. Вставили
+// объявление целиком — ищем по номеру из него.
 function parseQuery(raw) {
   const text = String(raw || '').trim();
   const link = text.match(/\/(vacancies|orders|ads)\/(\d+)/);
   if (link) return { type: BY_PATH[link[1]], id: Number(link[2]) };
+  const post = text.match(POST);
+  if (post) return { post: post[1] };
   const number = text.match(/^[#№]?\s*(\d{1,7})$/);
   if (number) return { id: Number(number[1]) };
   const digits = text.replace(/\D/g, '');
-  if (digits.length >= 9 && digits.length <= 13 && !/[^\d\s+()-]/.test(text)) return { phone: digits.slice(-9) };
+  if (PHONE_ONLY(text, digits)) return { phone: digits.slice(-9) };
+  const [inside] = phonesIn(text);
+  if (inside) return { phone: inside.slice(-9), text };
   return text.length >= 2 ? { text } : null;
+}
+
+// Одно это сообщение — уже запрос, и «🔎 Найти» нажимать не надо: номер,
+// телефон или ссылка, и больше ничего. Слова сюда не входят: их от объявления
+// не отличить.
+function looksLikeQuery(raw) {
+  const text = String(raw || '').trim();
+  if (!text || /\n/.test(text)) return false;
+  if (/^[#№]?\s*\d{3,7}$/.test(text)) return true;
+  if (PHONE_ONLY(text, text.replace(/\D/g, ''))) return true;
+  return !/\s/.test(text) && (/\/(vacancies|orders|ads)\/\d+/.test(text) || POST.test(text));
 }
 
 const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -80,32 +115,45 @@ function stems(text) {
 
 // До LIMIT совпадений, сначала новые. У каждого — пост из бота, если он был:
 // по нему видно, где ещё висит объявление и откуда его снимет «🗑».
-async function search(query) {
+const PHONE_IS = "regexp_replace(COALESCE(whatsapp_phone, ''), '\\D', '', 'g') LIKE $1";
+
+// ownPost — номер сообщения, если пост из нашей группы, иначе null (bot.js).
+async function search(query, { ownPost = () => null } = {}) {
   if (query.id) return searchWhere(query, 'id = $1', [query.id]);
+  if (query.post) {
+    const cond = (type) =>
+      `id IN (SELECT ${TYPES[type].column} FROM imported_listings
+               WHERE status = 'published'
+                 AND (regexp_replace(COALESCE(source_link, ''), '^https?://', '') = $1 OR channel_message_id = $2::bigint))`;
+    return searchWhere(query, cond, [query.post, ownPost(query.post)]);
+  }
   if (query.phone) {
-    return searchWhere(query, "regexp_replace(COALESCE(whatsapp_phone, ''), '\\D', '', 'g') LIKE $1", [
-      `%${query.phone}`,
-    ]);
+    const byPhone = await searchWhere(query, PHONE_IS, [`%${query.phone}`]);
+    if (byPhone.length || !query.text) return byPhone;
   }
   const exact = await searchWhere(query, 'title ILIKE $1', [`%${likeEscape(query.text)}%`]);
   if (exact.length) return exact;
   const words = stems(query.text);
   if (!words.length) return exact;
   // ё в заголовке ищем как е: «грузчёк» и «грузчек» — не забота админа.
-  const cond = words.map((_, i) => `translate(title, 'ёЁ', 'еЕ') ILIKE $${i + 1}`).join(' AND ');
-  return searchWhere(query, cond, words.map((w) => `%${likeEscape(w)}%`));
+  const all = (where) => words.map((_, i) => `translate(${where}, 'ёЁ', 'еЕ') ILIKE $${i + 1}`).join(' AND ');
+  const values = words.map((w) => `%${likeEscape(w)}%`);
+  const byTitle = await searchWhere(query, all('title'), values);
+  // В заголовке нет — смотрим и в описание: адрес и название места обычно там.
+  return byTitle.length ? byTitle : searchWhere(query, all("title || ' ' || COALESCE(description, '')"), values);
 }
 
-async function searchWhere(query, cond, values) {
+async function searchWhere(query, cond, values, limit = LIMIT) {
   const types = query.type ? [query.type] : Object.keys(TYPES);
   const parts = types.map(
     (type) =>
       `SELECT '${type}' AS type, id, title, city, whatsapp_phone AS phone, status, created_at
-         FROM ${TYPES[type].table} WHERE ${cond}`
+         FROM ${TYPES[type].table} WHERE ${typeof cond === 'function' ? cond(type) : cond}`
   );
   const { rows } = await db.query(
     `WITH found AS (${parts.join(' UNION ALL ')})
-     SELECT f.*, i.id AS import_id, i.channel_message_id, i.threads_post_id, i.instagram_media_id, i.is_ad
+     SELECT f.*, i.id AS import_id, i.channel_message_id, i.threads_post_id, i.instagram_media_id, i.is_ad,
+            i.source, i.source_link
        FROM found f
        LEFT JOIN LATERAL (
          SELECT * FROM imported_listings
@@ -114,7 +162,7 @@ async function searchWhere(query, cond, values) {
           ORDER BY id DESC LIMIT 1
        ) i ON true
       ORDER BY f.created_at DESC, f.id DESC
-      LIMIT ${LIMIT}`,
+      LIMIT ${limit}`,
     values
   );
   return rows;
@@ -122,9 +170,33 @@ async function searchWhere(query, cond, values) {
 
 function describeQuery(query) {
   if (query.id) return `№ ${query.id}`;
+  if (query.post) return query.post;
   if (query.phone) return `номер …${query.phone.slice(-6)}`;
   return `«${query.text}»`;
 }
+
+// Откуда взялось: владельцу пишут «я этого не выкладывал», и ответить надо
+// ссылкой на исходный пост.
+function sourceText(row, esc) {
+  if (!row.import_id) return '';
+  const group = /^https?:\/\/t\.me\/(\w+)\/\d+/.exec(row.source_link || '');
+  if (row.source_link) {
+    return `взято из <a href="${esc(row.source_link)}">${group && group[1] !== 'c' ? `@${group[1]}` : 'группы'}</a>`;
+  }
+  return row.source === 'channel' ? 'взято из группы' : '';
+}
+
+function ageOf(at) {
+  const ms = Date.now() - new Date(at).getTime();
+  return ms < 48 * 60 * 60 * 1000 ? agoText(ms) : whenText(at);
+}
+
+const AGAIN = [
+  { text: '🔎 Искать ещё', callback_data: 'fd:start' },
+  { text: '☰ Меню', callback_data: 'm:home' },
+];
+// Девять цифр кыргызского номера; чужой (+7 в рекламе) — пусто: список ведём по +996.
+const tailOf = (phone) => (normalizePhone(phone) || '').slice(-9);
 
 // Список найденного. Под каждым — «🗑 N»: пришедшее через бота снимает дорога
 // ldel (bot.js) — отовсюду; поданное на сайте — fd:del, только с сайта.
@@ -134,8 +206,9 @@ function resultsView(rows, query, { esc, url }) {
       text: [
         `🔎 По запросу ${esc(describeQuery(query))} ничего не нашёл.`,
         '',
-        'Пришлите номер (6683), ссылку на объявление, телефон или слова из заголовка.',
+        'Проверьте, нет ли опечатки, и просто напишите ещё раз: номер, телефон, ссылку или другие слова.',
       ].join('\n'),
+      extra: { reply_markup: { inline_keyboard: [AGAIN] } },
     };
   }
   const lines = [`🔎 <b>Нашёл: ${rows.length}</b>${rows.length === LIMIT ? ' (показываю первые)' : ''}`, ''];
@@ -159,7 +232,8 @@ function resultsView(rows, query, { esc, url }) {
         row.is_ad && '📣 реклама',
       ]
         .filter(Boolean)
-        .join(' · ')
+        .join(' · '),
+      [ageOf(row.created_at), sourceText(row, esc)].filter(Boolean).join(' · ')
     );
     buttons.push({
       text: `🗑 ${n}`,
@@ -169,19 +243,31 @@ function resultsView(rows, query, { esc, url }) {
   lines.push('', '🗑 — снять отовсюду, где висит: сайт, канал, Threads; на ролик в Instagram дам ссылку.');
   const rows5 = [];
   for (let i = 0; i < buttons.length; i += 4) rows5.push(buttons.slice(i, i + 4));
+  // Всё найденное с одного номера — снять разом и больше с него не брать.
+  const tails = [...new Set(rows.map((row) => tailOf(row.phone)))];
+  if (tails.length === 1 && tails[0].length === 9) {
+    rows5.push([{ text: `🚫 Снять всё с …${tails[0].slice(-6)} и больше не брать`, callback_data: `fd:ban:${tails[0]}` }]);
+  }
+  rows5.push(AGAIN);
   return { text: lines.join('\n'), extra: { reply_markup: { inline_keyboard: rows5 }, disable_web_page_preview: true } };
 }
 
 const PROMPT = [
-  '🔎 <b>Найти и снять</b>',
+  '🔎 <b>Что найти?</b>',
+  'Напишите одним сообщением что-то одно:',
+  '• телефон — 0700 123 456',
+  '• номер объявления — 6683',
+  '• слова — сантехник, повар в кафе',
+  '• ссылку на объявление или на пост в группе',
   '',
-  'Пришлите номер объявления (например, 6683), ссылку на него, телефон автора или слова из заголовка.',
-  '/cancel — отменить.',
+  'Можно вставить и всё объявление целиком — найду по номеру из него.',
 ].join('\n');
 
 async function prompt(chatId, deps) {
-  waiting.set(chatId, Date.now() + TTL_MS);
-  await deps.send(chatId, PROMPT);
+  waiting.set(chatId, { until: Date.now() + TTL_MS });
+  await deps.send(chatId, PROMPT, {
+    reply_markup: { inline_keyboard: [[{ text: '✖️ Отмена', callback_data: 'fd:cancel' }]] },
+  });
 }
 
 // Поиск — по /find с запросом сразу или следом за кнопкой.
@@ -191,8 +277,85 @@ async function find(chatId, raw, deps) {
     await prompt(chatId, deps);
     return;
   }
-  const view = resultsView(await search(query), query, deps);
+  const rows = await search(query, deps);
+  // Не нашёл — ждём следующий запрос: после опечатки кнопку снова не нажимают.
+  if (rows.length) waiting.delete(chatId);
+  else waiting.set(chatId, { until: Date.now() + TTL_MS, retry: true });
+  const view = resultsView(rows, query, deps);
   await deps.send(chatId, view.text, view.extra);
+}
+
+const openWith = (tail) => searchWhere({}, `status = 'open' AND ${PHONE_IS}`, [`%${tail}`], BAN_LIMIT);
+const LISTINGS = ['объявление', 'объявления', 'объявлений'];
+const countText = (n) => `${n} ${plural(n, LISTINGS)}`;
+
+// «🚫 Снять всё с номера»: сначала вопрос — вернуть снятое нельзя.
+async function askBan(chatId, tail, deps) {
+  const rows = await openWith(tail);
+  const phone = displayPhone(tail);
+  const after = `Посты с ним из групп не буду брать ${blocklist.DEFAULT_DAYS} дней.`;
+  await deps.send(
+    chatId,
+    rows.length
+      ? [
+          `🚫 <b>Снять ${countText(rows.length)} с номером ${phone}?</b>`,
+          ...rows.map((row) => `• ${deps.esc(String(row.title || 'без названия').slice(0, 70))}${row.is_ad ? ' — 📣 реклама' : ''}`),
+          '',
+          after,
+        ].join('\n')
+      : `🚫 <b>Открытых объявлений с номером ${phone} нет.</b>\n${after}`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: rows.length ? 'Да, снять' : 'Да, не брать', callback_data: `fd:banok:${tail}` },
+            { text: '✖️ Отмена', callback_data: 'fd:cancel' },
+          ],
+        ],
+      },
+    }
+  );
+}
+
+// Строки отчёта, после которых делать ничего не надо (см. unpublishLines в bot.js).
+const DONE = /^Снято с сайта|удалён\.$|заменил текст|отменены/;
+
+// Номер — в чёрный список первым: пока снимаем, из группы может прийти ещё одно.
+// Одно не снялось — остальные всё равно снимаем, и об этом сказано в отчёте.
+async function ban(chatId, tail, deps) {
+  await blocklist.add([`+996${tail}`], 'админ снял все объявления номера через поиск');
+  const lines = [];
+  let done = 0;
+  for (const row of await openWith(tail)) {
+    lines.push(`• ${deps.esc(String(row.title || 'без названия').slice(0, 70))}`);
+    try {
+      if (row.import_id) {
+        const report = await deps.removeImport(row.import_id);
+        // Удачное не перечисляем — только то, что осталось сделать руками.
+        lines.push(...report.filter((line) => !DONE.test(line)));
+      } else {
+        await moderation.removeWithLog({
+          listingType: row.type,
+          listingId: row.id,
+          actor: 'bot',
+          reason: 'снято через бота: все объявления номера',
+        });
+      }
+      done += 1;
+    } catch (err) {
+      lines.push(`⚠️ Не снялось: ${deps.esc(err.message)}`);
+    }
+  }
+  invalidate('home:');
+  await deps.send(
+    chatId,
+    [
+      done ? `🗑 <b>Снял ${countText(done)}</b> с номером ${displayPhone(tail)}` : `🗑 Снимать с номера ${displayPhone(tail)} нечего.`,
+      ...lines,
+      '',
+      `🚫 Номер — в чёрном списке на ${blocklist.DEFAULT_DAYS} дней: посты с ним из групп не беру. Вернуть — /blocklist.`,
+    ].join('\n')
+  );
 }
 
 // Сообщение админа. true — наше, дальше его не разбирать.
@@ -207,16 +370,18 @@ async function onMessage(message, deps, { isMenuKey = () => false } = {}) {
     return true;
   }
 
-  const until = waiting.get(chatId);
-  if (!until) return false;
+  const state = waiting.get(chatId);
+  if (!state) return false;
   waiting.delete(chatId);
-  if (until < Date.now()) return false;
+  if (state.until < Date.now()) return false;
   if (/^\/cancel\b/i.test(text)) {
     await deps.send(chatId, 'Ок, отменил.');
     return true;
   }
   // Команда, кнопка меню или фото — админ занялся другим.
   if (!text || text.startsWith('/') || isMenuKey(text)) return false;
+  // После «ничего не нашёл» админ мог прислать уже новое объявление — оно длинное.
+  if (state.retry && (text.length > RETRY_MAX || /\n/.test(text))) return false;
   await find(chatId, text, deps);
   return true;
 }
@@ -230,6 +395,18 @@ async function onCallback(query, deps) {
   if (action === 'start') {
     await deps.answer(query.id, '');
     await prompt(chatId, deps);
+    return true;
+  }
+
+  if (action === 'cancel') {
+    waiting.delete(chatId);
+    await deps.answer(query.id, 'Отменил');
+    return true;
+  }
+
+  if ((action === 'ban' || action === 'banok') && /^\d{9}$/.test(type || '')) {
+    await deps.answer(query.id, action === 'ban' ? '' : 'Снимаю');
+    await (action === 'ban' ? askBan : ban)(chatId, type, deps);
     return true;
   }
 
@@ -253,4 +430,4 @@ async function onCallback(query, deps) {
   return true;
 }
 
-module.exports = { parseQuery, search, resultsView, prompt, find, onMessage, onCallback, TTL_MS };
+module.exports = { parseQuery, looksLikeQuery, search, resultsView, prompt, find, onMessage, onCallback, TTL_MS };

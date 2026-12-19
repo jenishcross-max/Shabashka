@@ -1,4 +1,6 @@
 require('dotenv').config();
+// Первым: срок на соединение должен действовать на все запросы (см. connection.js).
+require('./connection').allowSlowConnect();
 const path = require('path');
 const express = require('express');
 const cors = require('cors');

@@ -56,7 +56,7 @@ test('вакансия с сайта уходит в группу и соцсе�
     { title: 'Повар', category: 'Общепит', city: 'Бишкек', budget: 40000, phone: '+996 555 11 22 33' }
   );
   assert.equal(parsed.listing_type, 'vacancy');
-  // Строка импорта — та же, что у объявлений из чатов: по ней «🔎 Найти и снять»
+  // Строка импорта — та же, что у объявлений из чатов: по ней «🔎 Найти»
   // в боте найдёт и снимет вакансию с сайта и из соцсетей.
   const { rows } = await db.query('SELECT source, status, vacancy_id FROM imported_listings WHERE id = $1', [importId]);
   assert.deepEqual(rows[0], { source: 'site', status: 'published', vacancy_id: v.id });

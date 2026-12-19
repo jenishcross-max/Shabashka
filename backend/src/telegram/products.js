@@ -19,6 +19,7 @@ const social = require('../social');
 const photos = require('../social/photos');
 const { clamp } = require('./format');
 const { bishkekHour } = require('../keepalive');
+const { failText } = require('../connection');
 
 // Сколько ждём продолжения ввода. Забытое ожидание не должно вечером съесть
 // чужое объявление, присланное на разбор.
@@ -214,23 +215,20 @@ async function listView() {
 // Блок сводки (см. summary.js): что из продуктов вышло сегодня, куда и сколько
 // набрало в Threads, а что не вышло — почему. На продуктах админ зарабатывает,
 // и «не выходят» должно быть видно в сводке, без захода в каждую карточку.
-async function summaryLines(now = Date.now()) {
+//
+// lines — подробно; out и problems — для короткой сводки: что вышло и что сломалось.
+async function summary(now = Date.now()) {
   const list = await store.list();
-  if (!list.length) return [];
+  if (!list.length) return { lines: [], out: [], problems: [] };
   const day = new Date(now + 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const posts = await store.postsSince(new Date(`${day}T00:00:00+06:00`));
   const seen = await threadsViews(posts, posts.length);
-  return [
-    '🛍 Мои продукты',
-    ...list.map((product) =>
-      views.summaryLine(
-        product,
-        posts.filter((p) => p.product_id === product.id),
-        seen,
-        now
-      )
-    ),
-  ];
+  const mine = list.map((product) => [product, posts.filter((p) => p.product_id === product.id)]);
+  return {
+    lines: ['🛍 Мои продукты', ...mine.map(([product, own]) => views.summaryLine(product, own, seen, now))],
+    out: mine.map(([product, own]) => views.shortLine(product, own, seen)).filter(Boolean),
+    problems: mine.flatMap(([product, own]) => views.problemLines(product, own)),
+  };
 }
 
 async function cardView(id) {
@@ -271,11 +269,11 @@ const publishing = new Set();
 // Выход продукта — по кнопке или по расписанию. report — куда писать (чат
 // админа). Возвращает, когда обе площадки ответили: между постами в Threads
 // до десяти минут, поэтому кнопка сама этого не ждёт.
-async function publish(id, report) {
+async function publish(id, report, opts) {
   if (publishing.has(Number(id))) return report({ text: 'Этот продукт уже выходит — дождитесь отчёта.' });
   publishing.add(Number(id));
   try {
-    return await publishOnce(id, report);
+    return await publishOnce(id, report, opts);
   } finally {
     publishing.delete(Number(id));
   }
@@ -290,7 +288,7 @@ async function preparePhotos(list, notes) {
     try {
       buffers.push(await tg.downloadFile(photo.file_id));
     } catch (err) {
-      notes.push(`одно фото не скачалось из Telegram (${err.message})`);
+      notes.push(`одно фото не скачалось из Telegram (${failText(err)})`);
     }
   }
   try {
@@ -301,7 +299,7 @@ async function preparePhotos(list, notes) {
   }
 }
 
-async function publishOnce(id, report) {
+async function publishOnce(id, report, { quiet = false } = {}) {
   const product = await store.get(id);
   if (!product) return report({ text: 'Этого продукта уже нет.' });
   if (!product.texts.length) {
@@ -325,7 +323,7 @@ async function publishOnce(id, report) {
     try {
       clip = await tg.downloadFile(product.videos[media.index].file_id);
     } catch (err) {
-      notes.push(`видео не скачалось из Telegram (${err.message}) — пост ушёл с фото`);
+      notes.push(`видео не скачалось из Telegram (${failText(err)}) — пост ушёл с фото`);
       media = { kind: 'photos' };
     }
   }
@@ -335,8 +333,9 @@ async function publishOnce(id, report) {
   const attached = clip ? `видео №${media.index + 1} из ${media.total}` : `фото: ${prepared.threads.length}`;
 
   // Встаёт перед обычными объявлениями — впереди только срочные.
+  // По расписанию — без этого сообщения: админ ничего не нажимал, хватит итога.
   const ahead = social.threadsQueued({ priority: true });
-  await report({
+  if (!quiet) await report({
     text: [
       `🚀 «${tg.esc(product.name)}» — в очередь: текст №${textNo + 1} из ${product.texts.length}, ${attached}.`,
       ahead
@@ -371,7 +370,7 @@ async function publishOnce(id, report) {
 function publishInBackground(id, report) {
   publish(id, report).catch(async (err) => {
     console.error('[продукты] выход:', err);
-    await report({ text: `⚠️ Продукт не вышел: ${tg.esc(err.message)}` }).catch(() => {});
+    await report({ text: `⚠️ Продукт не вышел: ${tg.esc(failText(err))}` }).catch(() => {});
   });
 }
 
@@ -507,7 +506,7 @@ async function tick(report, now = Date.now()) {
   busy = true;
   try {
     const product = await store.due(views.WINDOW_MIN);
-    if (product) await publish(product.id, report);
+    if (product) await publish(product.id, report, { quiet: true });
   } catch (err) {
     console.error('[продукты] расписание:', err.message);
   } finally {
@@ -522,4 +521,4 @@ function start({ report }) {
   setTimeout(run, 60 * 1000).unref();
 }
 
-module.exports = { onMessage, onCallback, listView, summaryLines, publish, tick, start };
+module.exports = { onMessage, onCallback, listView, summary, publish, tick, start };

@@ -69,7 +69,7 @@ test('копии с того же номера и с тем же заголов�
   assert.equal(await status(newest), 'open');
   for (const id of [cashier, site, pinned, paidA, paidB, noPhoneA, noPhoneB]) assert.equal(await status(id), 'open', `#${id}`);
 
-  // «🔎 Найти и снять» по старому посту найдёт оставшуюся карточку.
+  // «🔎 Найти» по старому посту найдёт оставшуюся карточку.
   const { rows } = await db.query('SELECT vacancy_id FROM imported_listings WHERE id = $1', [importOld]);
   assert.equal(rows[0].vacancy_id, newest);
 

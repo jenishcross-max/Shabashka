@@ -94,7 +94,7 @@ function listView(products) {
 
 const PLATFORM = { threads: 'Threads', instagram: 'Instagram' };
 
-// Строка продукта в сводке (см. summaryLines в products.js). Вышел — куда, во
+// Строка продукта в сводке (см. summary в products.js). Вышел — куда, во
 // сколько и сколько набрал в Threads (у Instagram просмотров не спрашиваем:
 // ✅ — вышел); не вышел на площадку — её причина. Сегодня не выходил вовсе —
 // почему: пауза, нет текстов, нет расписания или срок ещё не подошёл.
@@ -127,6 +127,25 @@ function summaryLine(product, posts, seen, now) {
     }
   }
   return `• ${name(product)} — ${parts.join(' · ')}`;
+}
+
+// То же для короткой сводки: имя и просмотры вышедшего. Не выходил — пусто.
+function shortLine(product, posts, seen) {
+  const out = posts.filter((p) => p.post_id);
+  if (!out.length) return '';
+  const known = out.filter((p) => Number.isFinite(seen[p.post_id]));
+  return `${name(product)}${known.length ? ` 👁 ${num(known.reduce((sum, p) => sum + seen[p.post_id], 0))}` : ''}`;
+}
+
+// Что не вышло — для «⚠️ Не вышло» в короткой сводке. Продукт из одних текстов
+// Instagram не примет никогда: это не сбой, и твердить о нём незачем.
+function problemLines(product, posts) {
+  const noMedia = !product.photos.length && !(product.videos || []).length;
+  const failed = posts.filter((p) => !p.post_id && !(noMedia && p.platform === 'instagram'));
+  const last = new Map(failed.map((p) => [p.platform, p]));
+  return [...last.values()].map(
+    (p) => `${name(product)}: ${PLATFORM[p.platform] || p.platform} — ${tg.esc(clamp(p.note || 'не вышло', 80))}`
+  );
 }
 
 // views — просмотры постов Threads по их id, если Threads их отдал.
@@ -379,6 +398,8 @@ function publishedView({ product, textNo, media = { kind: 'photos' }, threads, i
 }
 
 module.exports = {
+  shortLine,
+  problemLines,
   listView,
   cardView,
   textsView,
