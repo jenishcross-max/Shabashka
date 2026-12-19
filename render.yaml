@@ -57,8 +57,8 @@ services:
       # Группы через запятую (@username или числовой id).
       - key: SOURCE_CHANNEL
         sync: false
-      # Дополнительные группы только на чтение, через запятую. Пусто — список из кода, off — выключить.
-      - key: SOURCE_EXTRA
+      # Откуда брать объявления, через запятую. Пусто — три группы из кода.
+      - key: SOURCE_GROUPS
         sync: false
       # Какие типы публикуем: vacancy,order,board или all. По умолчанию all.
       - key: SOURCE_LISTING_TYPE

@@ -365,7 +365,7 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
       grpOk ? ` — 💼 ${num(n('grp.ok.vacancy'))} · 🧰 ${num(n('grp.ok.order'))} · 📌 ${num(n('grp.ok.board'))}` : ''
     }`
   );
-  // Сколько дают группы из SOURCE_EXTRA (см. sourceWatcher.js).
+  // Сколько дают группы, которых нет в SOURCE_CHANNEL (см. isExtra в sourceWatcher.js).
   if (n('grp.extra')) lines.push(`➕ Из дополнительных групп — в разбор: ${num(n('grp.extra'))}`);
   // Сколько из вышедшего сегодня — для студентов (из групп, руками и рекламой).
   if (n('students')) lines.push(`🎓 Для студентов: ${num(n('students'))}`);

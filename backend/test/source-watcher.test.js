@@ -12,10 +12,10 @@ test.mock.method(console, 'log', () => {});
 
 const { install, statsStub, at, chat, wait, adGroupsStub } = require('./helpers/stub');
 
-// Дополнительные группы (см. EXTRA в sourceWatcher.js): @Glavnaya записана и там,
-// и там — она остаётся основной.
-process.env.SOURCE_CHANNEL = '@glavnaya';
-process.env.SOURCE_EXTRA = '@dop_jumush, Glavnaya';
+// Читаем только SOURCE_GROUPS (см. pickSources в sourceWatcher.js). @Glavnaya есть и
+// в SOURCE_CHANNEL — она основная; @melkaya только там — из неё не берём.
+process.env.SOURCE_CHANNEL = '@glavnaya, @melkaya';
+process.env.SOURCE_GROUPS = 'Glavnaya, @dop_jumush';
 
 const tg = chat();
 const stats = statsStub();
@@ -425,16 +425,17 @@ test('дополнительная группа: вакансия идёт к м
   assert.equal(stats.counters['grp.extra'], 1);
 });
 
-test('группа из обоих списков читается один раз — как основная', () => {
+test('читаем только свой список групп: лишняя из SOURCE_CHANNEL не читается', () => {
+  // Написание основной — как в SOURCE_CHANNEL: по нему в базе записано, докуда прочитано.
   assert.deepEqual(watcher.sources(), ['@glavnaya', '@dop_jumush']);
 });
 
-test('дополнительные группы включены сами: пусто — список из кода, off — ни одной', () => {
-  const on = watcher.extraSources('', ['@Rabota_Bishkeke']);
-  assert.ok(on.includes('bishkek_jumush'));
-  assert.equal(on.length, 7);
-  assert.deepEqual(watcher.extraSources('off', ['@glavnaya']), []);
-  assert.deepEqual(watcher.extraSources('своя, @Glavnaya', ['@glavnaya']), ['своя']);
-  // Основных групп нет — автоимпорт выключен, и дополнительные его не включают.
-  assert.deepEqual(watcher.extraSources('', []), []);
+// Решение владельца 19.12.2026: только три большие проверенные группы — из мелких и
+// с мошенниками выходили объявления, которых хозяин номера не давал.
+test('список по умолчанию — три группы, свой список его заменяет', () => {
+  const main = ['Rabota_Bishkeke', 'Bishkek_reklama_chaty'];
+  assert.deepEqual(watcher.pickSources('', main), ['Rabota_Bishkeke', 'bishkek_jumush', 'bishkekcareer']);
+  assert.deepEqual(watcher.pickSources('@svoya', main), ['@svoya']);
+  // SOURCE_CHANNEL пуст — автоимпорт выключен целиком.
+  assert.deepEqual(watcher.pickSources('', []), []);
 });

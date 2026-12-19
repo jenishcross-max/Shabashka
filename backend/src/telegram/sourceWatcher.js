@@ -47,35 +47,30 @@ const list = (value) =>
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-const SOURCES = list(process.env.SOURCE_CHANNEL);
+// Основные группы: в них же уходит платная реклама (см. TARGETS в adGroups.js),
+// поэтому список отдельный от того, откуда читаем.
+const MAIN = list(process.env.SOURCE_CHANNEL);
 
-// Дополнительные группы — только на чтение. Отдельным списком по двум причинам:
-// в группы из SOURCE_CHANNEL уходит и платная реклама (см. TARGETS в
-// adGroups.js), а в чужие большие группы ей нельзя; и к модели отсюда идёт не
-// всё, а только посты, где ищут работника (см. hiring.js). Группа из обоих
-// списков остаётся основной.
-//
-// Включены по решению владельца 16.12.2026: обе основные группы стали удалять
-// посты людей без доступа, и поток упал вдвое. Список — от самой полезной
-// (замер 15.12.2026, README, «Дополнительные группы»). off — выключить.
-const DEFAULT_EXTRA = [
-  'bishkek_jumush',
-  'bishkekfoodwork',
-  'shveyiabishkek',
-  'shveya_bishkekkg',
-  'Jumush_BishkekKg',
-  'bishkekcareer',
-  'bishkeksew',
-];
+// Откуда берём объявления — только отсюда. Решение владельца 19.12.2026: три
+// большие проверенные группы. С 16.12 их было девять, и люди стали писать, что
+// объявления с их номером не давали: в мелких группах сетевого найма больше, а
+// один автор публикует десятки чужих номеров (замер 19.12 — README, «Откуда
+// берём вакансии»).
+const DEFAULT_GROUPS = ['Rabota_Bishkeke', 'bishkek_jumush', 'bishkekcareer'];
 const nameOf = (source) => source.replace(/^@/, '').toLowerCase();
-function extraSources(value, main) {
-  const raw = String(value || '').trim();
-  if (!main.length || /^(off|no|нет|-)$/i.test(raw)) return [];
-  const groups = raw ? list(raw) : DEFAULT_EXTRA;
-  return groups.filter((s) => !main.some((m) => nameOf(m) === nameOf(s)));
+const mainOf = (group, main) => main.find((m) => nameOf(m) === nameOf(group));
+function pickSources(value, main) {
+  if (!main.length) return [];
+  const own = list(value);
+  // Написание основной группы — как в SOURCE_CHANNEL: под ним в базе записано,
+  // докуда она прочитана (см. cursorKey).
+  return (own.length ? own : DEFAULT_GROUPS).map((group) => mainOf(group, main) || group);
 }
-const EXTRA = extraSources(process.env.SOURCE_EXTRA, SOURCES);
-const sources = () => [...SOURCES, ...EXTRA];
+const SOURCES = pickSources(process.env.SOURCE_GROUPS, MAIN);
+const sources = () => SOURCES;
+// Не основная — чужая большая группа: к модели оттуда идёт не всё, а только
+// посты, где ищут работника (см. hiring.js).
+const isExtra = (source) => !mainOf(source, MAIN);
 
 // Что публикуем из источников. По умолчанию всё, кроме явного мусора
 // (listing_type = other), и это важнее, чем кажется: фильтр стоит ПОСЛЕ модели,
@@ -267,7 +262,7 @@ async function authorOf(message) {
   }
 }
 
-// extra — пост из дополнительной группы (см. EXTRA).
+// extra — пост не из основной группы (см. isExtra).
 async function handleMessage(message, { extra = false } = {}) {
   const text = String(message.message || '').trim();
   console.log(
@@ -561,7 +556,7 @@ async function pollSource(client, source) {
   console.log(`[источник] ${source}: новых сообщений ${messages.length}`);
   for (const message of messages) {
     lastSeen.set(source, Math.max(lastSeen.get(source) || 0, message.id));
-    await handleMessage(message, { extra: EXTRA.includes(source) });
+    await handleMessage(message, { extra: isExtra(source) });
   }
   await feedStats
     .setSetting(cursorKey(source), lastSeen.get(source))
@@ -617,8 +612,8 @@ async function start() {
   setTimeout(loop, POLL_MS);
 
   console.log(
-    `Автоимпорт из канала включён: ${SOURCES.join(', ')}${EXTRA.length ? ` + дополнительно ${EXTRA.join(', ')}` : ''} → ${FORCE_ALL ? 'все объявления' : `только ${FORCE_TYPES.join(', ')}`}, опрос раз в ${POLL_MS / 1000} с, объявления не старше ${MAX_AGE_MS / 3600000} ч`
+    `Автоимпорт из канала включён: ${SOURCES.join(', ')} → ${FORCE_ALL ? 'все объявления' : `только ${FORCE_TYPES.join(', ')}`}, опрос раз в ${POLL_MS / 1000} с, объявления не старше ${MAX_AGE_MS / 3600000} ч`
   );
 }
 
-module.exports = { start, isConfigured, sources, extraSources, handleMessage, pollSource, restore, repeated };
+module.exports = { start, isConfigured, sources, pickSources, handleMessage, pollSource, restore, repeated };
