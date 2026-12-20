@@ -127,6 +127,7 @@ const requireSrc = install({
     leads: { start: () => {} },
     adLine: () => '📣 Реклама',
     threadsConfigured: () => true,
+    threadsPermalink: async (id) => `https://www.threads.com/post/${id}`,
   },
   [at('digestRepo.js')]: { SIZE: 5, DAYS: 2 },
   // Рубрики по расписанию бот только запускает — выборки им здесь не нужны.
@@ -327,6 +328,13 @@ test('снятие: уже удалённый пост в канале, Threads 
     if (method === 'deleteMessage') throw new Error('Telegram deleteMessage: Bad Request: message to delete not found');
     return { ok: true };
   };
+  stats.feedStats.getSetting = async (key) =>
+    key === 'rubric:threads'
+      ? JSON.stringify([
+          { id: '554', title: '🌙 Вечер на Шабашке · 19 декабря', items: ['vacancy:1', 'order:6683'] },
+          { id: '555', title: '☕ Утро на Шабашке · 20 декабря', items: ['vacancy:1', 'vacancy:2', 'vacancy:6683', 'vacancy:3', 'vacancy:4'] },
+        ])
+      : null;
   unpublished = {
     threads: { removed: false, permission: true, reason: 'нет прав', link: 'https://www.threads.com/@shabashka.com_/post/AbC' },
     instagram: { link: 'https://www.instagram.com/reel/XyZ/' },
@@ -347,6 +355,12 @@ test('снятие: уже удалённый пост в канале, Threads 
     /🧵 Threads: <a href="https:\/\/www\.threads\.com\/@shabashka\.com_\/post\/AbC">откройте пост<\/a> и удалите\. Сам удалить не могу — у ключа Threads нет разрешения threads_delete/
   );
   assert.match(report, /📸 Instagram: <a href="https:\/\/www\.instagram\.com\/reel\/XyZ\/">откройте пост<\/a>/);
+  // С 20 декабря 2026 номер стоит и в выпусках «Утро», «Вечер» — сказать, где он остался.
+  assert.match(
+    report,
+    /🧵 Номер есть ещё в выпуске «☕ Утро на Шабашке · 20 декабря»: <a href="https:\/\/www\.threads\.com\/post\/555">откройте пост<\/a>\. Там и другие объявления \(4\)/
+  );
+  assert.equal(report.match(/Номер есть ещё/g).length, 1, 'чужие выпуски не называем');
   assert.match(report, /В этом ролике ещё 2 объявления/);
 });
 

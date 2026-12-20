@@ -73,4 +73,11 @@ function displayPhone(value) {
   return `+${digits}`;
 }
 
-module.exports = { normalizePhone, formPhone, hasPhone, phoneFrom, phonesIn, displayPhone };
+// «0555 123 456» — как номер набирают дома. Короче, чем +996…: в пост Threads на 500 знаков
+// влезают пять таких (см. telegram/rubrics.js). Чужой — с кодом страны.
+function localPhone(value) {
+  const kg = normalizePhone(value);
+  return kg ? `0${kg.slice(4, 7)} ${kg.slice(7, 10)} ${kg.slice(10)}` : displayPhone(value);
+}
+
+module.exports = { normalizePhone, formPhone, hasPhone, phoneFrom, phonesIn, displayPhone, localPhone };

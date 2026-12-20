@@ -148,10 +148,17 @@ async function publishContainer(creationId, onAnswer = () => {}) {
 // нужно разрешение threads_share_to_instagram. Не приняла Meta — тот же пост
 // выходит без истории; дело в разрешении — до перезапуска больше не просим.
 // Чем кончилось, узнаёт onStory({ shared, denied }).
+//
+// link — карточка со ссылкой под постом (link_attachment), её Meta берёт только у
+// текстовых постов. Нужна потому, что адрес в тексте у нас не нажимается: шабашка.com
+// написан кириллицей, и Threads считает его обычными словами (проверено на живых постах
+// 20 декабря 2026; латинские адреса у других нажимаются). В 500 знаков карточка не входит.
+// Не приняла Meta — пост выходит без неё.
 let storyDenied = false;
 
-async function publish(mediaType, fields, { topicTag, onStory } = {}) {
+async function publish(mediaType, fields, { topicTag, onStory, link } = {}) {
   const tag = cleanTag(topicTag);
+  const card = link && mediaType === 'TEXT' ? { link_attachment: link } : null;
   const create = (extra = {}) =>
     safeCall('создание поста', 'POST', `${USER_ID}/threads`, {
       media_type: mediaType,
@@ -163,12 +170,18 @@ async function publish(mediaType, fields, { topicTag, onStory } = {}) {
   let toStory = Boolean(onStory) && !storyDenied;
   if (toStory) {
     try {
-      container = await create({ crossreshare_to_ig: 'true' });
+      container = await create({ ...card, crossreshare_to_ig: 'true' });
     } catch (err) {
       toStory = false;
       storyDenied = isPermissionError(err);
       console.log(`[threads] в историю Instagram не взяли (${err.message}) — пост выходит без неё`);
     }
+  }
+  if (!container && card) {
+    container = await create(card).catch((err) => {
+      console.log(`[threads] карточку со ссылкой не взяли (${err.message}) — пост выходит без неё`);
+      return null;
+    });
   }
   const { id } = container || (await create());
   let answer = {};
@@ -178,8 +191,8 @@ async function publish(mediaType, fields, { topicTag, onStory } = {}) {
   return postId;
 }
 
-// Ссылка в тексте здесь кликабельная — в отличие от Instagram, поэтому текст
-// для Threads собирается свой, с адресом объявления (см. video.threadsText).
+// Текст для Threads собирается свой, с адресом объявления (см. video.threadsText).
+// Нажимается здесь только латинский адрес; наш — карточкой, opts.link (см. publish).
 function publishText(text, opts) {
   return publish('TEXT', { text }, opts);
 }

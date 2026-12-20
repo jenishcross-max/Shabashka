@@ -75,3 +75,31 @@ test('у «Дня на Шабашке» своя картинка, не утре
   const [morning, day] = await Promise.all([card.renderStory(list()), card.renderStory(list('day'))]);
   assert.notDeepEqual(morning.image, day.image);
 });
+
+// Номер — справа на строке с суммой. Длинная сумма ужимается, но на номер не наезжает.
+test('номера стоят справа, длинная сумма на них не наезжает', async () => {
+  const rows = list('evening').rows.map((row) => ({ ...row, pay: 'от 2 500 до 3 500 сом в день' }));
+  const bare = await pixels((await card.renderStory({ ...list('evening'), rows })).image);
+  const phones = rows.map((row) => ({ ...row, phone: '0555 123 456' }));
+  const shot = await pixels((await card.renderStory({ ...list('evening'), rows: phones })).image);
+  const right = (image, from, to) => {
+    let n = 0;
+    for (let y = 600; y < 1360; y += 2) {
+      for (let x = from; x < to; x += 2) {
+        const i = (y * image.width + x) * 4;
+        if (image.data[i] > 190 && image.data[i + 1] > 170) n += 1;
+      }
+    }
+    return n;
+  };
+  assert.ok(right(shot, 720, 992) > right(bare, 720, 992) + 400, 'у правого края появились номера');
+  assert.ok(marks(shot, 0, 230) < 10 && marks(shot, 1600, 1920) < 10, 'безопасные зоны пустые');
+  const { rows: laid } = card.storyLayout({ ...list('evening'), rows: phones });
+  for (const row of laid) assert.ok(row.payRight + 16 <= row.phoneLeft, `${row.payRight} и ${row.phoneLeft}`);
+
+  // Суммы разной длины ужимаются по-разному, а строки всё равно стоят через равные промежутки.
+  const mixed = phones.map((row, i) => (i % 2 ? row : { ...row, pay: '1 500 сом в день' }));
+  const lines = card.storyLayout({ ...list('evening'), rows: mixed }).rows.map((row) => row.baseline);
+  const gaps = lines.slice(1).map((y, i) => y - lines[i]);
+  assert.ok(gaps[0] > 100 && gaps.every((gap) => gap === gaps[0]), `промежутки: ${gaps}`);
+});

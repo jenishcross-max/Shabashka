@@ -14,6 +14,7 @@ const { money } = require('../money');
 const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { clamp, plural } = require('./format');
+const { localPhone } = require('../phone');
 const { morningHead, eveningHead, dayLabel } = require('../morning');
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -24,6 +25,17 @@ const LATE_HOURS = 3;
 // Меньше трёх — не подборка: рубрика в этот день пропускается.
 const MIN_ITEMS = 3;
 const TITLE_MAX = 40;
+// Пост с пятью номерами в 500 знаков не влез — названия короче, ровно насколько нужно (см. STEPS).
+const TIGHT = [40, 36, 32, 28];
+
+// Обрыв — на слове со смыслом: «Продавец-консультант…», а не «Продавец-консультант в…».
+const shortTitle = (title, max) =>
+  clamp(title, max).replace(/(?:[\s:,;(–—-]+(?:в|во|на|с|со|и|или|для|по|от|до|к|у|за|без)?)+…$/i, '…');
+// «Требуется продавец» → «Продавец»: в тесноте это слово съедало саму профессию.
+const bareTitle = (title) => {
+  const bare = String(title || '').replace(/^(?:срочно[\s!,]+)?(?:требу[ею]тся|нуж(?:ен|на|но|ны))[\s:]+(?=\S)/i, '');
+  return bare.charAt(0).toUpperCase() + bare.slice(1);
+};
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 // У студентов зарплата не обязательна (топ берёт только с ней): без неё — город,
@@ -50,8 +62,16 @@ const onStory = ({ shared, denied }) => {
   else if (!denied) feedStats.bump('story.th.no');
 };
 
+// Строки подборки: название, «сумма, город» и номер. Номера — с 20 декабря 2026: владельцу
+// «стали очень много писать: можете отправить номер этой вакансии» (см. README, «Рубрики»).
 const numbered = (items, describe) =>
-  items.map((item, i) => `${i + 1}. ${clamp(item.parsed.title, TITLE_MAX)} — ${describe(item)}`);
+  items.map((item) => ({
+    id: item.id,
+    type: item.listingType,
+    title: item.parsed.title,
+    what: describe(item),
+    phone: localPhone(item.parsed.phone),
+  }));
 
 // Что выходит и когда. hour — час по Бишкеку, days — дни недели (0 — воскресенье).
 // make(deps) отдаёт пост или null, если данных на подборку мало. head и
@@ -81,7 +101,7 @@ const RUBRICS = [
               spare: true,
             }
           : {}),
-        lines: numbered(items, salaryAndCity),
+        rows: numbered(items, salaryAndCity),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
         // Без «в 9:00»: проспал Render — топ выходит до полудня (LATE_HOURS).
         tail: '🔔 Подпишись — топ по зарплате каждое утро',
@@ -118,7 +138,7 @@ const RUBRICS = [
       if (items.length < MIN_ITEMS) return null;
       return {
         head: () => `🧰 Свежая подработка — заказы ${period}`,
-        lines: numbered(items, ({ parsed }) => [payText('order', parsed.budget), parsed.city].filter(Boolean).join(', ')),
+        rows: numbered(items, ({ parsed }) => [payText('order', parsed.budget), parsed.city].filter(Boolean).join(', ')),
         more: { label: 'Все заказы', url: deps.siteUrl('order') },
         tail: '🔔 Подпишись — свежая подработка каждый день',
         items,
@@ -146,7 +166,7 @@ const RUBRICS = [
       if (items.length < MIN_ITEMS) return null;
       return {
         head: () => '🎓 Работа для студентов — свежие вакансии',
-        lines: numbered(items, salaryAndCity),
+        rows: numbered(items, salaryAndCity),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
         tail: '🔔 Подпишись — подборка для студентов по пн, ср и пт',
         items,
@@ -189,7 +209,7 @@ const RUBRICS = [
       if (items.length < MIN_ITEMS) return null;
       return {
         head: () => '🏗 Склад, стройка и офис — свежие вакансии',
-        lines: numbered(items, salaryAndCity),
+        rows: numbered(items, salaryAndCity),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
         tail: '🔔 Подпишись — склад, стройка и офис каждый вечер',
         items,
@@ -215,7 +235,7 @@ const RUBRICS = [
         // Вечерний выпуск — со своей шапкой, как «Утро» (см. LOOKS в morning.js).
         lead: eveningHead(deps.now),
         head: () => '💵 Оплата за смену — свежие вакансии',
-        lines: numbered(items, dailyText),
+        rows: numbered(items, dailyText),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
         tail: '🔔 Подпишись — вакансии с оплатой за смену каждый вечер',
         items,
@@ -249,40 +269,117 @@ function parseList(value) {
 }
 const ENABLED = parseList(process.env.RUBRICS);
 
-// Текст для Threads и HTML для Telegram. Не влезает в 500 знаков Threads —
-// убираем строки с конца, но не меньше трёх. В Telegram строки «подпишись» нет
-// (его читают уже вступившие), а ссылка — тегом: кириллический адрес Telegram
-// сам не подсвечивает. Метка площадки (см. sourceTag.js): в тексте — Threads
-// (в Instagram текст рубрики не уходит), в теге — Telegram. chat — ссылка на WhatsApp-группу
+// Страница ровно с теми объявлениями, что в посте, и в том же порядке (frontend/src/podborka.js):
+// весь список из пятисот вакансий не отвечает на «дайте номер вот этой». Объявлений нет (сводка
+// зарплат) — сам список.
+function cardUrl(list, rows) {
+  if (!list || !rows.length) return list;
+  const key = rows[0].type === 'order' ? 'o' : 'v';
+  return `${list.replace(/\/[^/]*$/, '')}/podborka?${key}=${rows.map((row) => row.id).join(',')}`;
+}
+
+// Что уступает, когда пост не влезает в 500 знаков Threads, — по порядку: число за сутки (spare),
+// адрес списка (под постом и так карточка), слова вокруг ссылки на WhatsApp-группу, город «Бишкек»
+// и длина названий, строка про группу. Вакансии — последними, и не меньше трёх.
+const CHAT_LONG = 'Обсудить — в нашей WhatsApp-группе';
+const CHAT_SHORT = 'WhatsApp-группа';
+const STEPS = [
+  { note: true, address: true, chat: CHAT_LONG },
+  { address: true, chat: CHAT_LONG },
+  { address: true, chat: CHAT_SHORT },
+  { chat: CHAT_SHORT },
+  ...TIGHT.map((max) => ({ chat: CHAT_SHORT, max })),
+  ...TIGHT.map((max) => ({ max })),
+];
+const noBishkek = (what) => what.replace(/(^|, )Бишкек$/, '');
+
+// Текст для Threads и HTML для Telegram. В Telegram строки «подпишись» нет (его читают уже
+// вступившие), а ссылки — тегом: кириллический адрес Telegram сам не подсвечивает. Там каждое
+// название ведёт на свою карточку; в Threads адрес шабашка.com не нажимается вовсе (см. publish в
+// social/threads.js), поэтому под строкой — номер, а под постом — карточка (link). Метка площадки —
+// см. sourceTag.js; в адрес, который набирают руками, её не ставим. chat — ссылка на WhatsApp-группу
 // для Threads (владелец, 18.12.2026: «пусть в Threads знают, что у нас есть WhatsApp-группа»).
-// Ради неё список не укорачиваем: не влезла — уступает число за сутки (spare), потом слова
-// вокруг ссылки, а если и так тесно — строки нет.
 function render(post, pretty = (url) => url, chat = '') {
   const url = post.more && post.more.url;
+  const rows = post.rows || [];
+  const size = rows.length || post.lines.length;
   // lead — строка над заголовком: «☕ Утро на Шабашке · дата» у утреннего топа.
-  const body = (n, note = post.note) => [
-    ...(post.lead ? [post.lead] : []),
-    post.head(n),
-    '',
-    ...post.lines.slice(0, n),
-    ...(note ? [note] : []),
+  const head = (n) => [...(post.lead ? [post.lead] : []), post.head(n), ''];
+  const line = (title, what) => [title, what].filter(Boolean).join(' — ');
+
+  const threadsRow = (row, i, max) => [
+    max
+      ? line(`${i + 1}. ${shortTitle(bareTitle(row.title), max)}`, noBishkek(row.what))
+      : line(`${i + 1}. ${shortTitle(row.title, TITLE_MAX)}`, row.what),
+    ...(row.phone ? [`📞 ${row.phone}`] : []),
   ];
-  const list = url ? [`${post.more.label} — ${pretty(tag(url, 'threads'))}`] : [];
-  const text = (n, calls = [], note = post.note) => [...body(n, note), '', ...list, ...calls, post.tail].join('\n');
-  let n = post.lines.length;
-  while (n > MIN_ITEMS && weight(text(n)) > THREADS_LIMIT) n -= 1;
-  const notes = post.spare ? [post.note, ''] : [post.note];
-  const withChat = (chat ? ['Обсудить — в нашей WhatsApp-группе', 'WhatsApp-группа'] : [])
-    .flatMap((words) => notes.map((note) => text(n, [`👥 ${words}: ${pretty(chat)}`], note)))
-    .find((t) => weight(t) <= THREADS_LIMIT);
-  const link = url ? `\n\n<a href="${tag(url, 'telegram')}">${tg.esc(pretty(url))}</a>` : '';
+  const text = (n, step) =>
+    [
+      ...head(n),
+      ...(post.rows ? rows.slice(0, n).flatMap((row, i) => threadsRow(row, i, step.max)) : post.lines.slice(0, n)),
+      ...(post.note && (step.note || !post.spare) ? [post.note] : []),
+      '',
+      ...(url && step.address ? [`${post.more.label} — ${pretty(url)}`] : []),
+      ...(chat && step.chat ? [`👥 ${step.chat}: ${pretty(chat)}`] : []),
+      post.tail,
+    ].join('\n');
+  const fit = () => {
+    for (let n = size; n >= MIN_ITEMS; n -= 1) {
+      const found = STEPS.map((step) => text(n, step)).find((t) => weight(t) <= THREADS_LIMIT);
+      if (found) return { n, text: found };
+    }
+    const n = Math.min(size, MIN_ITEMS);
+    return { n, text: text(n, STEPS.at(-1)) };
+  };
+  const { n, text: forThreads } = fit();
+
+  const telegramRow = (row, i) => {
+    const title = tg.esc(shortTitle(row.title, TITLE_MAX));
+    return `${i + 1}. ${line(url ? `<a href="${tag(`${url}/${row.id}`, 'telegram')}">${title}</a>` : title, tg.esc(row.what))}`;
+  };
+  const html = [
+    ...head(n).map(tg.esc),
+    ...(post.rows ? rows.slice(0, n).map(telegramRow) : post.lines.slice(0, n).map(tg.esc)),
+    ...(post.note ? [tg.esc(post.note)] : []),
+    ...(url ? ['', `<a href="${tag(url, 'telegram')}">${tg.esc(pretty(url))}</a>`] : []),
+  ].join('\n');
+
   return {
-    text: withChat || text(n),
-    html: `${tg.esc(body(n).join('\n'))}${link}`,
+    text: forThreads,
+    html,
+    link: tag(cardUrl(url, rows.slice(0, n)), 'threads'),
     items: post.items.slice(0, n),
     collection: post.collection(n),
     ...(post.morning ? { morning: post.morning(n) } : {}),
   };
+}
+
+// В каких постах Threads стоит объявление: в них теперь номер, и когда человек просит убрать
+// объявление, о выпуске надо сказать админу (см. unpublishLines в bot.js). Помним последние
+// тридцать — дней пять.
+const POSTS_KEY = 'rubric:threads';
+const POSTS_MAX = 30;
+
+async function threadsPosts() {
+  try {
+    const list = JSON.parse((await feedStats.getSetting(POSTS_KEY)) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+async function rememberPost(id, title, items) {
+  const entry = { id: String(id), title, items: items.map((item) => `${item.listingType}:${item.id}`) };
+  await feedStats.setSetting(POSTS_KEY, JSON.stringify([...(await threadsPosts()), entry].slice(-POSTS_MAX)));
+}
+
+// [{ id, title, others }] — others: сколько ещё объявлений в том же посте.
+async function postsWith(listingType, listingId) {
+  const key = `${listingType}:${listingId}`;
+  return (await threadsPosts())
+    .filter((post) => post.items.includes(key))
+    .map(({ id, title, items }) => ({ id, title, others: items.length - 1 }));
 }
 
 // Под выпуском в Telegram-группе — кнопка в WhatsApp-группу для общения (владелец, 18.12.2026:
@@ -294,12 +391,13 @@ const chatButton = (url) => (url ? { reply_markup: { inline_keyboard: [[{ text: 
 async function publish(post, deps) {
   const chat = async (from) => (deps.waChat ? deps.waChat(from).catch(() => '') : '');
   const [forTelegram, forThreads, short] = await Promise.all(['telegram', 'threads', ''].map(chat));
-  const { text, html, items, collection, morning } = render(post, deps.pretty, forThreads);
+  const { text, html, link, items, collection, morning } = render(post, deps.pretty, forThreads);
   const extra = chatButton(forTelegram);
   const [result, inChannel] = await Promise.all([
     social
       .shareRubric({
         text,
+        ...(link ? { link } : {}),
         items,
         collection,
         cta: post.cta,
@@ -318,6 +416,11 @@ async function publish(post, deps) {
           })
       : false,
   ]);
+  if (result.threads && result.threads.posted && items.length) {
+    await rememberPost(result.threads.id, post.lead || post.head(items.length), items).catch((err) =>
+      console.error('[рубрики] пост не запомнен:', err.message)
+    );
+  }
   return inChannel || [result.threads, result.instagram].some((r) => r && r.posted);
 }
 
@@ -379,4 +482,4 @@ function start(deps) {
   console.log(`[рубрики] ${ENABLED.join(', ')}`);
 }
 
-module.exports = { tick, start, parseList, render, RUBRICS, STORIES_ON };
+module.exports = { tick, start, parseList, render, postsWith, RUBRICS, STORIES_ON };

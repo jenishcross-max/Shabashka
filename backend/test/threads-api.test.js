@@ -360,6 +360,43 @@ test('историю не приняли — пост всё равно выхо
   assert.deepEqual(seen, [{ shared: false, denied: false }]);
 });
 
+// Адрес шабашка.com в тексте поста Threads не нажимается: кириллицу он ссылкой не считает
+// (проверено на живых постах 20 декабря 2026). Нажимается карточка — link_attachment.
+const card = 'https://xn--80aaac0cyed.com/podborka?v=1,2,3&s=t';
+
+test('ссылка уходит карточкой под постом, а не текстом', async () => {
+  calls.length = 0;
+  respond = toStory(null);
+  assert.equal(await threads.publishText('список', { link: card }), 'post7');
+  assert.equal(creates()[0].params.link_attachment, card);
+  assert.equal(creates()[0].params.text, 'список');
+
+  calls.length = 0;
+  await threads.publishText('обычный пост');
+  assert.equal(creates()[0].params.link_attachment, undefined);
+
+  calls.length = 0;
+  await threads.publishImage('https://x.test/i.jpg', 'подпись', { link: card });
+  assert.equal(creates()[0].params.link_attachment, undefined, 'Meta берёт карточку только у текстовых постов');
+});
+
+test('карточку не приняли — пост выходит без неё', async () => {
+  calls.length = 0;
+  respond = (p, params) =>
+    p.endsWith('/111/threads') && params.link_attachment
+      ? { status: 400, body: { error: { code: 100, message: 'Invalid link' } } }
+      : toStory(null)(p, params);
+  assert.equal(await threads.publishText('список', { link: card }), 'post7');
+  assert.deepEqual(creates().map((c) => c.params.link_attachment), [card, undefined]);
+});
+
+test('историю не приняли — карточка у поста остаётся', async () => {
+  calls.length = 0;
+  respond = toStory({ code: 100, message: 'No linked Instagram account' });
+  assert.equal(await threads.publishText('список', { link: card, onStory: () => {} }), 'post7');
+  assert.deepEqual(creates().map((c) => [c.params.crossreshare_to_ig, c.params.link_attachment]), [['true', card], [undefined, card]]);
+});
+
 test('нет разрешения — пост выходит, и до перезапуска про историю больше не просим', async () => {
   calls.length = 0;
   respond = toStory({ code: 10, message: 'Application does not have permission for this action' });

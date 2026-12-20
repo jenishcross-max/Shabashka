@@ -79,9 +79,9 @@ const isQuiet = (source) => source === 'channel' && GROUP_REPORTS !== 'full';
 // Домен у сайта кириллический, и в ссылке он лежит в punycode-виде
 // (xn--80aaac0cyed.com) — так его понимают DNS и браузеры. Читать такое человеку
 // невозможно, поэтому во всех текстах показываем развёрнутый адрес без схемы:
-// «шабашка.com/orders/131». Кликабельность от этого не страдает — в Telegram
-// ссылка уходит настоящим тегом со ссылкой на исходный адрес, а WhatsApp и
-// Threads сами делают кликабельным домен без «https://».
+// «шабашка.com/orders/131». В Telegram ссылка уходит настоящим тегом с исходным
+// адресом, WhatsApp нажимает и такой. А Threads кириллический адрес ссылкой не
+// считает — там нужна карточка (link в social/threads.js).
 function prettyLink(link) {
   if (!link) return '';
   try {
@@ -2782,6 +2782,17 @@ async function unpublishLines(row) {
         `🧵 Threads: ${open} и удалите. Сам удалить не могу — у ключа Threads нет разрешения threads_delete (как его добавить — в README, «Снятие объявления»).`
       );
     } else lines.push(`⚠️ Threads не отдал пост (${tg.esc(t.reason)}) — ${open} и удалите вручную.`);
+  }
+
+  // Выпуски «Утро», «Вечер» и другие: с 20 декабря 2026 номер стоит и в них. Сами не удаляем —
+  // в посте ещё четыре чужих объявления, — а говорим, где он остался.
+  const listing = row.vacancy_id ? ['vacancy', row.vacancy_id] : ['order', row.order_id];
+  for (const post of await rubrics.postsWith(...listing).catch(() => [])) {
+    const link = await social.threadsPermalink(post.id).catch(() => '');
+    lines.push(
+      `🧵 Номер есть ещё в выпуске «${tg.esc(post.title)}»${link ? `: <a href="${link}">откройте пост</a>` : ' в Threads'}. ` +
+        `Там и другие объявления (${post.others}) — удаляйте, только если просят убрать номер.`
+    );
   }
 
   if (away.instagram) {

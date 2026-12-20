@@ -25,6 +25,7 @@ const { tag } = require('../sourceTag');
 const { payText } = require('../salaryUnit');
 const { plural } = require('./format');
 const { dayLabel } = require('../morning');
+const { localPhone } = require('../phone');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -39,10 +40,20 @@ async function render(deps, morning) {
   return card.renderStory(chat ? { ...morning, note: `WhatsApp-группа: ${deps.pretty(chat)}` } : morning);
 }
 
+// Номер у каждой строки: в истории Instagram ни подписи, ни ссылок, и люди писали владельцу
+// «можете дать номер этой вакансии» (20.12.2026).
+const withPhones = (rows, items) =>
+  rows.map((row, i) => {
+    const phone = localPhone(items[i].parsed.phone);
+    return phone ? { ...row, phone } : row;
+  });
+
 // Список из рубрики; null — данных мало. siteUrl рубрике нужен для ссылок в тексте.
 async function list(key, deps, now) {
   const post = await RUBRICS.find((rubric) => rubric.key === key).make({ ...deps, now });
-  return post && render(deps, post.morning(Math.min(ROWS, post.items.length)));
+  if (!post) return null;
+  const morning = post.morning(Math.min(ROWS, post.items.length));
+  return render(deps, { ...morning, rows: withPhones(morning.rows, post.items) });
 }
 
 // «День на Шабашке»: самые свежие вакансии с зарплатой. Без суммы строка на картинке пустая,
@@ -57,14 +68,17 @@ async function day(deps, now) {
     look: 'day',
     day: dayLabel(now),
     head: `${n} ${plural(n, ['свежая вакансия', 'свежие вакансии', 'свежих вакансий'])}`,
-    rows: items
-      .slice(0, n)
-      .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
+    rows: withPhones(
+      items
+        .slice(0, n)
+        .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
+      items
+    ),
     note: '',
   });
 }
 
-const phones = (type) => ({ siteUrl, pretty }) => `📞 Телефоны — на сайте: ${pretty(tag(siteUrl(type), 'whatsapp'))}`;
+const phones = (type) => ({ siteUrl, pretty }) => `📞 Позвонить и узнать условия — на сайте: ${pretty(tag(siteUrl(type), 'whatsapp'))}`;
 
 // hour — по Бишкеку, через час после рубрики с тем же списком. caption(deps) — первая строка
 // подписи в WhatsApp (в Instagram подписи нет), вторую добавляет площадка (см. PLACES).

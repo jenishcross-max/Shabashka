@@ -789,7 +789,11 @@ function scheduleAdInstagram(load, caption, { priority = false } = {}) {
 // реклама, которой нет. Упор в антиспам (подкод 2207051) не обходим — вторая
 // попытка его только продлит.
 async function publishToThreads(item) {
-  const opts = { topicTag: THREADS_TOPIC_TAG, ...(item.onStory ? { onStory: item.onStory } : {}) };
+  const opts = {
+    topicTag: THREADS_TOPIC_TAG,
+    ...(item.onStory ? { onStory: item.onStory } : {}),
+    ...(item.link ? { link: item.link } : {}),
+  };
   const base = backendUrl();
 
   let media = null;
@@ -961,11 +965,12 @@ async function shareProduct({ text, threadsImages = [], instagramImages = [], vi
 // morning — кадр-список «Утро на Шабашке» первым в ролике (см. drawMorning в
 // card.js); есть только у утреннего топа. onStory — положить пост Threads ещё и в
 // историю Instagram (см. publish в threads.js); итог приходит туда же. chat — короткий
-// адрес WhatsApp-группы для подписи ролика; пусто — группы нет.
-async function shareRubric({ text, items = [], collection, cta, morning, onStory, chat = '' }) {
+// адрес WhatsApp-группы для подписи ролика; пусто — группы нет. link — куда ведёт
+// нажимаемая карточка под постом Threads.
+async function shareRubric({ text, items = [], collection, cta, morning, onStory, link, chat = '' }) {
   const toThreads = async () =>
     threads.isConfigured()
-      ? paceThreads(() => post('threads', () => publishToThreads({ text, onStory })), { priority: true })
+      ? paceThreads(() => post('threads', () => publishToThreads({ text, onStory, link })), { priority: true })
       : null;
   const toInstagram = async () => {
     if (!instagram.isConfigured() || !items.length) return null;

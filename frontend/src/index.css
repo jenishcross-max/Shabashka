@@ -4202,6 +4202,53 @@ label.admin-table-spam {
   border-color: var(--red);
   color: var(--red-dark);
 }
+/* /podborka — вакансии из поста (см. pages/Podborka.jsx): одна колонка, как сам пост, и под
+   каждой карточкой — номер. */
+.post-page {
+  max-width: 640px;
+}
+.post-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.post-item {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(80, 30, 25, 0.09);
+}
+.post-item .order-card {
+  box-shadow: none;
+}
+.post-item-closed {
+  padding: 14px;
+  background: transparent;
+  box-shadow: none;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+}
+/* Кнопке с номером — сколько ему нужно: на узком телефоне половины ряда не хватало. */
+.post-contacts {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+.post-contacts a {
+  gap: 6px;
+  padding: 11px 8px;
+  font-size: 16px;
+  white-space: nowrap;
+  box-shadow: none;
+}
+@media (max-width: 350px) {
+  .post-contacts a {
+    padding: 12px 4px;
+    font-size: 14px;
+  }
+}
 @media (max-width: 720px) {
   .landing-head h1 {
     font-size: 26px;

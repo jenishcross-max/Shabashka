@@ -459,3 +459,11 @@ test('рубрика просит положить пост Threads в исто�
   assert.equal(posted[0].opts.onStory, onStory);
   assert.equal(posted[1].opts.onStory, undefined);
 });
+
+test('рубрика отдаёт Threads ссылку для карточки, остальные посты — нет', async () => {
+  posted.length = 0;
+  await social.shareRubric({ text: 'список', link: 'https://x.test/podborka?v=1' });
+  await social.shareRubric({ text: 'без ссылки' });
+  assert.equal(posted[0].opts.link, 'https://x.test/podborka?v=1');
+  assert.equal('link' in posted[1].opts, false);
+});

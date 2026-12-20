@@ -131,6 +131,12 @@
   to = "/index.html"
   status = 200
 
+# Вакансии из поста Threads, с номерами (см. frontend/src/podborka.js).
+[[redirects]]
+  from = "/podborka"
+  to = "/index.html"
+  status = 200
+
 [[redirects]]
   from = "/messages"
   to = "/index.html"
