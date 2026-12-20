@@ -1,4 +1,6 @@
 const { isSeekerListing } = require('./seekers');
+const { phonesIn } = require('./phone');
+const { settlePhones } = require('./telegram/listingPhones');
 
 // Правки данных при каждом старте (зовёт init в db/index.js). Все запросы можно
 // повторять сколько угодно раз: второй проход ничего не меняет.
@@ -113,11 +115,62 @@ async function fixChatCards(query) {
   );
 }
 
+// Номера карточек из чата, вышедших до 21 декабря 2026, когда бот начал сверять номер с самим
+// постом (telegram/listingPhones.js): берём тот, что в посте. Нет его и там (+996 099…) —
+// закрываем: звонить некуда. Трогаем только номер, который поставил сам бот: поправленный админом
+// с разбором уже не совпадает. Рекламу не трогаем.
+const CHECKED_FROM = '2026-12-24';
+
+async function fixChatPhones(query) {
+  for (const [table, link] of [
+    ['vacancies', 'vacancy_id'],
+    ['orders', 'order_id'],
+  ]) {
+    const { rows } = await query(
+      `SELECT c.id, c.whatsapp_phone AS phone, c.description, il.raw_text
+         FROM ${table} c
+         JOIN LATERAL (
+           SELECT raw_text, parsed->>'phone' AS phone FROM imported_listings
+            WHERE ${link} = c.id AND source = 'channel' AND raw_text IS NOT NULL ORDER BY id DESC LIMIT 1
+         ) il ON il.phone = c.whatsapp_phone
+        WHERE c.status = 'open' AND c.is_imported AND c.created_at < $1
+          AND NOT EXISTS (SELECT 1 FROM imported_listings ad WHERE ad.${link} = c.id AND ad.is_ad)`,
+      [CHECKED_FROM]
+    );
+    let fixed = 0;
+    let closed = 0;
+    for (const row of rows) {
+      // Из поста с несколькими номерами могло выйти несколько карточек — тогда какой номер чей,
+      // знает только разбор.
+      const several =
+        phonesIn(row.raw_text).length > 1 &&
+        (
+          await query(
+            `SELECT COUNT(DISTINCT parsed->>'title')::int AS n FROM imported_listings WHERE source = 'channel' AND raw_text = $1`,
+            [row.raw_text]
+          )
+        ).rows[0].n > 1;
+      const card = { is_listing: true, phone: row.phone, description: row.description };
+      const [now] = settlePhones(several ? [card, card] : [card], row.raw_text);
+      if (now.phone === row.phone) continue;
+      if (now.phone) {
+        await query(`UPDATE ${table} SET whatsapp_phone = $2, description = $3 WHERE id = $1`, [row.id, now.phone, now.description]);
+        fixed += 1;
+      } else {
+        await query(`UPDATE ${table} SET status = 'closed' WHERE id = $1`, [row.id]);
+        closed += 1;
+      }
+    }
+    if (fixed || closed) console.log(`[db] ${table}: номера сверены с постами — исправил ${fixed}, закрыл без номера ${closed}`);
+  }
+}
+
 async function run(query) {
   await closeExamples(query);
   await markImported(query);
   await fixPhones(query);
   await fixChatCards(query);
+  await fixChatPhones(query);
 }
 
 module.exports = { run };

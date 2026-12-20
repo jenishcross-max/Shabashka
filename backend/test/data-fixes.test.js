@@ -4,6 +4,7 @@
 // - вакансия с сайта — не «из чата»: каждый старт её помечал, и через 21 день
 //   бот закрывал вакансию живого работодателя;
 // - номера с сайта без +996 («0500 98 26 35») — кнопка WhatsApp с ними не открывалась.
+// - номера карточек из чата сверяются с самим постом (21 декабря 2026).
 // PGlite в памяти.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -148,4 +149,40 @@ test('неверные заголовки из чата правятся, «Ищ
   assert.equal((await get('orders', 1446)).status, 'closed');
   assert.equal((await get('orders', 1433)).status, 'open');
   assert.equal((await get('orders', 7001)).status, 'open');
+});
+
+// 21 декабря 2026: «люди часто пишут, что номера неправильные». Номера придуманные.
+test('номер карточки из чата сверяется с постом: чужой правим, невозможный закрываем', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const card = async (phone, raw, { parsed = phone, ad = false, title = 'Повар', at = '2026-12-18' } = {}) => {
+    const id = await vacancy({ owner: admin, phone, imported: true });
+    await db.query('UPDATE vacancies SET created_at = $2 WHERE id = $1', [id, at]);
+    await db.query(
+      `INSERT INTO imported_listings (source, raw_text, parsed, status, vacancy_id, is_ad) VALUES ('channel', $1, $2, 'published', $3, $4)`,
+      [raw, { title, phone: parsed }, id, ad]
+    );
+    return id;
+  };
+  const two = 'Повар керек, байланыш номер 0507 123 456, ватсап номер 0990 654 321';
+  const typo = await card('+996700123457', 'Нужен повар 0700 123 456');
+  const call = await card('+996507123456', two);
+  const broken = await card('+996099655501', 'Повар. Писать на Вотсап до 21:00 +99655501');
+  const right = await card('+996700123456', 'Нужен повар, 0700 123 456');
+  const byAdmin = await card('+996555000111', 'Нужна повар 0700 123 456', { parsed: '+996700123456' });
+  const paid = await card('+996700123457', 'Реклама: повар 0700 123 456', { ad: true });
+  const list = 'Повар 0507 222 333, официант ватсап 0990 222 333';
+  const cook = await card('+996507222333', list);
+  await card('+996990222333', list, { title: 'Официант' });
+  await run();
+  await run();
+  const phone = async (id) => (await get('vacancies', id)).whatsapp_phone;
+  assert.equal(await phone(typo), '+996700123456');
+  assert.equal(await phone(call), '+996990654321', 'кнопка на сайте — WhatsApp');
+  assert.equal((await get('vacancies', call)).description, 'Описание\nТел.: 0507 123 456', 'второй раз не приписываем');
+  assert.equal((await get('vacancies', broken)).status, 'closed');
+  for (const id of [typo, call, right, cook]) assert.equal((await get('vacancies', id)).status, 'open');
+  assert.equal(await phone(right), '+996700123456');
+  assert.equal(await phone(byAdmin), '+996555000111', 'номер поправил админ');
+  assert.equal(await phone(paid), '+996700123457', 'рекламу не трогаем');
+  assert.equal(await phone(cook), '+996507222333', 'в посте две вакансии — у каждой свой номер');
 });

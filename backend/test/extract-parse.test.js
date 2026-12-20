@@ -92,7 +92,7 @@ test('поля приводятся к виду карточки, а мусор�
       category: 'Сантехника',
       city: 'Бишкек',
       budget: '2 000 сом',
-      phone: '0700 12 34 56',
+      phone: '0700 11 12 22',
       work_format: 'чтотоещё',
       employment_type: 'выдумка',
       experience: 'выдумка',
@@ -100,7 +100,7 @@ test('поля приводятся к виду карточки, а мусор�
   ]);
   assert.equal(listing.listing_type, 'order', 'неизвестный тип — заказ, самый частый в этих чатах');
   assert.equal(listing.budget, 2000, 'из «2 000 сом» остаётся число');
-  assert.equal(listing.phone, '+996700123456');
+  assert.equal(listing.phone, '+996700111222');
   assert.equal(listing.work_format, 'offline', 'онлайном считается только явное «online»');
   assert.equal(listing.employment_type, 'gig');
   assert.equal(listing.experience, 'no_experience');

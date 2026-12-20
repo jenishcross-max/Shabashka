@@ -34,6 +34,7 @@ const groupInbox = require('./groupInbox');
 const adGroups = require('./adGroups');
 const { isSeeker } = require('./groupSeekers');
 const { isHiring } = require('./hiring');
+const { settlePhones } = require('./listingPhones');
 const spam = require('../spam');
 const { ADMIN_IDS } = require('./notify');
 
@@ -382,7 +383,8 @@ async function reuseEarlier(text, message) {
   let listings = [];
   try {
     const key = textKey(text);
-    listings = await require('./imports').earlierParse(phone, (raw) => textKey(raw) === key);
+    // Прежний разбор мог быть сделан, когда номер с текстом ещё не сверяли.
+    listings = settlePhones(await require('./imports').earlierParse(phone, (raw) => textKey(raw) === key), text);
   } catch (err) {
     console.error('[источник] прежний разбор не нашёл:', err.message);
     return false;

@@ -391,6 +391,13 @@ test('пост уже выходил на неделе — публикуем п
   assert.deepEqual(ingested.at(-1), old);
   assert.equal(ingestOpts.at(-1).rawText, 'Требуется повар в кафе, Джал. 0700 232 323');
   assert.equal(stats.counters['grp.reused'], 1);
+
+  // В прежнем разборе модель ошиблась цифрой (21.12.2026) — номер берём из самого поста.
+  earlier = async () => [{ ...old[0], phone: '+996700242425' }];
+  await post('Требуется повар в кафе, Аламедин. 0700 242 424');
+  await tick();
+  earlier = async () => [];
+  assert.equal(ingested.at(-1)[0].phone, '+996700242424');
 });
 
 // Из больших чужих групп к модели идёт только «ищем работника»: две трети постов

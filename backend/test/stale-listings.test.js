@@ -135,3 +135,35 @@ test('копия платной рекламы — только старше н�
   const { rows } = await db.query('SELECT vacancy_id FROM imported_listings WHERE id = $1', [old.importId]);
   assert.equal(rows[0].vacancy_id, old.id, 'у рекламы своя карточка: в «📣 Реклама» она остаётся собой');
 });
+
+// 19 декабря 2026 владелец оставил три группы; вышедшее из убранных висело дальше, и по номерам
+// отвечали «я такого не выкладывал» (21 декабря: «многие номера неправильные»).
+test('объявления из убранных групп закрываются, если их нет в оставшихся', async () => {
+  const from = (id, link, isAd = false) =>
+    db.query(
+      `INSERT INTO imported_listings (source, raw_text, status, vacancy_id, source_link, is_ad) VALUES ('channel', 'текст', 'published', $1, $2, $3)`,
+      [id, link, isAd]
+    );
+  const card = async (phone, links, opts = {}) => {
+    const id = await vacancy('Швея', phone, opts);
+    for (const link of links) await from(id, link, opts.ad);
+    return id;
+  };
+  const alien = await card('+996700300001', ['https://t.me/shveyiabishkek/10']);
+  const twice = await card('+996700300002', ['https://t.me/Jumush_BishkekKg/11', 'https://t.me/shveya_bishkekkg/12']);
+  const both = await card('+996700300003', ['https://t.me/Jumush_BishkekKg/13', 'https://t.me/bishkek_jumush/14']);
+  const good = await card('+996700300004', ['https://t.me/Rabota_Bishkeke/15']);
+  const channel = await card('+996700300005', ['https://t.me/bishkekfoodwork/16']);
+  const unknown = await card('+996700300006', [null]);
+  const paid = await card('+996700300007', ['https://t.me/Jumush_BishkekKg/17'], { ad: true });
+  const pinned = await card('+996700300008', ['https://t.me/Jumush_BishkekKg/18'], { pinned: 1 });
+  let told = null;
+  stale.setOnClosed(async (closed) => {
+    told = closed;
+  });
+  assert.equal(await stale.closeRemoved(), 2);
+  stale.setOnClosed(null);
+  assert.deepEqual([...told.vacancy].sort((a, b) => a - b), [alien, twice], 'пост в группе станет «Набор закрыт»');
+  for (const id of [both, good, channel, unknown, paid, pinned]) assert.equal(await status(id), 'open', `#${id}`);
+  assert.equal(await stale.closeRemoved(), 0);
+});

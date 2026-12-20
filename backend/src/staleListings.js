@@ -57,6 +57,43 @@ async function closeStale() {
   return { vacancies, orders };
 }
 
+// Группы, которые владелец 19 декабря 2026 велел убрать и где при замере один автор публиковал
+// десятки чужих номеров (README, «Откуда берём вакансии»). Новое оттуда не идёт, но вышедшее за
+// 16–19 декабря висело бы ещё до января, и людям по этим номерам отвечали «я такого не выкладывал».
+// Закрываем, если объявления нет и в одной из оставшихся групп. Реклама и закреплённое — не отсюда.
+const REMOVED_GROUPS = ['Jumush_BishkekKg', 'shveyiabishkek', 'shveya_bishkekkg'];
+const GOOD_GROUPS = ['Rabota_Bishkeke', 'bishkek_jumush', 'bishkekcareer'];
+// За проход бот правит не больше 40 постов (CLOSED_EDITS_MAX в bot.js), и пост, которому места не
+// хватило, остался бы с номером. Поэтому закрываем порциями, остальное — через час.
+const PER_PASS = { vacancies: 30, orders: 10 };
+const fromGroups = (groups) => `^https?://t\\.me/(${groups.join('|')})/`;
+
+async function closeRemoved() {
+  const ids = {};
+  for (const [table, link] of TABLES) {
+    const { rows } = await db.query(
+      `UPDATE ${table} SET status = 'closed'
+        WHERE id IN (
+          SELECT c.id FROM ${table} c
+           WHERE c.status = 'open' AND c.is_imported AND c.pinned = 0
+             AND EXISTS (SELECT 1 FROM imported_listings il WHERE il.${link} = c.id AND il.source_link ~* $1)
+             AND NOT EXISTS (SELECT 1 FROM imported_listings il WHERE il.${link} = c.id AND (il.is_ad OR il.source_link ~* $2))
+           ORDER BY c.id DESC LIMIT $3)
+        RETURNING id`,
+      [fromGroups(REMOVED_GROUPS), fromGroups(GOOD_GROUPS), PER_PASS[table]]
+    );
+    ids[table] = rows.map((row) => row.id);
+  }
+  const closed = ids.vacancies.length + ids.orders.length;
+  if (!closed) return 0;
+  invalidate('home:');
+  console.log(`[свежесть] закрыл объявления из убранных групп: ${closed}`);
+  await onClosed({ vacancy: ids.vacancies, order: ids.orders }).catch((err) =>
+    console.error('[свежесть] посты закрытых не поправить:', err.message)
+  );
+  return closed;
+}
+
 // Копии одной вакансии из чатов: тот же номер (последние 9 цифр — «0508…» и
 // «+996 508…» один номер) и тот же заголовок. 12 ноября 2026 таких было 961 из
 // 2104 открытых, по 20–40 с одного номера, и в разделе «Для студентов» 21 из 51
@@ -138,6 +175,7 @@ function start() {
   const run = async () => {
     for (const [name, step] of [
       ['свежесть', closeStale],
+      ['убранные группы', closeRemoved],
       ['копии', closeRepeats],
       ['фильтр', spamSweep.auto],
     ]) {
@@ -148,4 +186,4 @@ function start() {
   setInterval(run, EVERY_MS).unref();
 }
 
-module.exports = { closeStale, closeRepeats, start, setOnClosed, VACANCY_DAYS, ORDER_DAYS };
+module.exports = { closeStale, closeRepeats, closeRemoved, start, setOnClosed, VACANCY_DAYS, ORDER_DAYS };

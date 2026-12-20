@@ -5,7 +5,8 @@ const spam = require('../spam');
 const { isSeekerListing } = require('../seekers');
 const { fixWorkers } = require('./workerWords');
 const { forStudents, refused, invites } = require('../students');
-const { normalizePhone, hasPhone, phoneFrom, phonesIn } = require('../phone');
+const { normalizePhone, hasPhone, phoneFrom } = require('../phone');
+const { settlePhones } = require('./listingPhones');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
 const EXPERIENCE_LEVELS = require('../experienceLevels');
 const adsRules = require('../adsRules');
@@ -1003,18 +1004,6 @@ function screen(listing, { ad = false, seekers = true } = {}) {
   return { ...listing, is_listing: false, note: spam.describe(found), spam: found.kind, forbidden: found.kind === 'drop' };
 }
 
-// Номер на всё сообщение один — значит, он и у каждого объявления в нём.
-// Работодатель перечисляет три вакансии и ставит «Ватсап: 0500…» в самом
-// конце, а модель приписывает номер одной из них или ни одной — и вакансии без
-// номера не публикуются: откликнуться некуда. Номеров несколько — не гадаем,
-// какой чей. Отсюда же номер +7 в рекламе, который модель «привела» к +996 по
-// промпту и испортила.
-function shareSolePhone(listings, text, { foreign = false } = {}) {
-  const phones = phonesIn(text, { foreign });
-  if (phones.length !== 1) return listings;
-  return listings.map((l) => (l.is_listing && !l.phone ? { ...l, phone: phones[0] } : l));
-}
-
 // Пометку «для студентов» normalize ставит по описанию — а его пересказала
 // модель. Слабая модель лесенки может «Студенты не рассматриваются» выбросить,
 // а «гибкий график, подойдёт студентам» дописать. Поэтому решает и само
@@ -1039,7 +1028,7 @@ async function fromText(text, { ad = false, background = false, trusted = false 
   for (const maxTokens of TEXT_STEPS) {
     try {
       const listings = await ask(task, ad ? AD_SUFFIX : undefined, { maxTokens, kind, foreign: ad });
-      return studentsAsSaid(shareSolePhone(listings, text, { foreign: ad }), text)
+      return studentsAsSaid(settlePhones(listings, text, { foreign: ad }), text)
         .map((l) => ({ ...l, title: fixWorkers(l.title, text), description: fixWorkers(l.description, text) }))
         .map((l) => screen(l, { ad: ad || trusted, seekers: !ad }));
     } catch (err) {
