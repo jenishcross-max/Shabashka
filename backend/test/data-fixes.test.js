@@ -125,6 +125,11 @@ test('неверные заголовки из чата правятся, «Ищ
   await put('vacancies', 9524, 'Автомойка: нужен мойщик');
   await put('vacancies', 9527, 'Подработка', 'Мага жумуж керек');
   await put('orders', 1563, 'Срочно нужен мальчик (старый толчок)');
+  // Серия «продавец бытовой техники» (владелец: «да, убери их»). Платную рекламу не трогаем.
+  await put('vacancies', 9526, 'Продавец-консультант', 'Турмуш-тиричилик техникаларын сатуу');
+  await put('vacancies', 9563, 'Продавец-консультант (бытовая техника)', 'Реклама, за неё заплачено');
+  await db.query("INSERT INTO imported_listings (source, raw_text, status, vacancy_id, is_ad) VALUES ('group', 'текст', 'published', 9563, true)");
+  await put('vacancies', 9234, 'Продавец бытовой техники', 'Опыт работы. График с 9-00/17-00');
   await put('orders', 1567, 'Срочно нужен сантехник', 'Ассаламу алейкум, срочно жумуш керек');
   // Поданные людьми на сайте (владелец: «убери «Ищу работу» из заказов»).
   await put('orders', 1446, 'Ищу работу', 'На долгий срок', false);
@@ -136,6 +141,9 @@ test('неверные заголовки из чата правятся, «Ищ
   assert.equal((await get('orders', 1563)).title, 'Срочно нужен парень (старый толчок)');
   assert.equal((await get('orders', 1563)).description, 'Срочно нужен парень, рядом');
   assert.equal((await get('vacancies', 9527)).status, 'closed');
+  assert.equal((await get('vacancies', 9526)).status, 'closed');
+  assert.equal((await get('vacancies', 9563)).status, 'open', 'оплаченная реклама остаётся');
+  assert.equal((await get('vacancies', 9234)).status, 'open', 'обычный магазин остаётся');
   assert.equal((await get('orders', 1567)).status, 'closed');
   assert.equal((await get('orders', 1446)).status, 'closed');
   assert.equal((await get('orders', 1433)).status, 'open');

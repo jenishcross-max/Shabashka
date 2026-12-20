@@ -181,8 +181,7 @@ function render(orders, { siteUrl, pretty }, kyrgyz) {
   return [...body, '', tail].join('\n');
 }
 
-// Одна строка вместо повтора списка. Кыргызский текст — черновик, его нужно
-// проверить носителю языка.
+// Одна строка вместо повтора списка.
 function pointerText(link, kyrgyz) {
   const a = (words) => `<a href="${esc(link)}">${words}</a>`;
   return kyrgyz

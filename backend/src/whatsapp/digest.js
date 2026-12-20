@@ -165,7 +165,7 @@ async function orderList() {
 
 // Список настоящих заказов для WhatsApp-группы (см. tick в group.js): там почти одни
 // соискатели, и весь день спрашивают «жумуш барбы?». shown — что уже показывали. null — новых
-// меньше трёх. Кыргызские слова — черновик, проверить носителю языка.
+// меньше трёх.
 async function groupOrders(deps, { shown = [], now = Date.now() } = {}) {
   const fresh = await repo.freshOrders({ limit: GROUP_LIMIT + shown.length });
   const items = enough(fresh.filter((item) => !shown.includes(item.id)).slice(0, GROUP_LIMIT));

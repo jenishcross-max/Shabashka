@@ -132,9 +132,10 @@ async function remove(items, actor) {
 // висела с августа по ноябрь 2026. Сам снимает только то, в чём фильтр не
 // сомневается: оформление на чужие документы — откуда угодно, сетевое — только
 // из чатов. Сетевое, поданное на сайте живым работодателем, решает админ: там
-// фильтр по сумме признаков может ошибиться (см. spam.forbidden).
+// фильтр по сумме признаков может ошибиться (см. spam.forbidden). Серию про бытовую технику не
+// трогает: её отсев — на входе, а висит только то, что админ вернул сам.
 async function auto() {
-  const items = (await find()).filter((item) => item.kind === 'drop' || item.is_imported);
+  const items = (await find()).filter((item) => item.kind === 'drop' || (item.kind === 'mlm' && item.is_imported));
   if (!items.length) return { removed: 0, blocked: 0 };
   const result = await remove(items, 'auto:spam-sweep');
   if (result.removed) console.log(`[фильтр] снял опубликованное: ${result.removed}, номеров в чёрный список: ${result.blocked}`);

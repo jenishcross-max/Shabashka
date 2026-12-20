@@ -470,7 +470,7 @@ function enqueue(post) {
         feedStats.bump(`grp.no.${reason}`);
         // Отказы «по делу» — в /spam: их модель и слова путают чаще всего.
         // Обычный шум («не объявление») туда не идёт — его слишком много.
-        if (['mlm', 'drop', 'recruit'].includes(reason)) {
+        if (['mlm', 'drop', 'recruit', 'appliances'].includes(reason)) {
           rejected.add({ text, reason: p.note || reason, phones: p.spam ? soleNumber(text) : [] });
         }
         if (p.spam) {

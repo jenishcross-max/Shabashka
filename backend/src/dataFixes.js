@@ -81,6 +81,12 @@ const SEEKERS = {
   vacancies: [9527],
   orders: [1567, 1506, 1481, 1457, 1453, 1446, 1433, 1408, 1398, 1101, 857, 355],
 };
+// Серия «продавец бытовой техники» под двумя десятками номеров (владелец, 20 декабря 2026: «да,
+// убери их»). Новые отсеивает spam.js. Оплаченную рекламу не трогаем.
+const APPLIANCES = [
+  8632, 8634, 8914, 9179, 9220, 9241, 9279, 9336, 9349, 9441, 9443, 9491, 9494, 9505, 9511, 9519, 9526, 9548, 9563,
+];
+
 async function fixChatCards(query) {
   for (const [table, id, was, now] of TITLES) {
     await query(
@@ -99,6 +105,12 @@ async function fixChatCards(query) {
     await query(`UPDATE ${table} SET status = 'closed' WHERE id = ANY($1::int[])`, [closing]);
     console.log(`[db] ${table}: закрыл «Ищу работу» — ${closing.length}`);
   }
+  await query(
+    `UPDATE vacancies v SET status = 'closed'
+      WHERE v.id = ANY($1::int[]) AND v.status = 'open' AND v.is_imported
+        AND NOT EXISTS (SELECT 1 FROM imported_listings il WHERE il.vacancy_id = v.id AND il.is_ad)`,
+    [APPLIANCES]
+  );
 }
 
 async function run(query) {

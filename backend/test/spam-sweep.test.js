@@ -201,13 +201,19 @@ test('автопроход снимает запрещённое везде, а 
   const sweep = requireSrc('spamSweep.js');
   const siteDrop = await order(SCAM, { phone: '+996700555111' });
   const siteMlm = await order(MLM);
+  // Серию про бытовую технику проход не удаляет: отсев идёт на входе, а висит только то, что
+  // владелец сам вернул кнопкой «Не спам».
+  const returned = await vacancy({
+    title: 'Продавец-консультант (бытовая техника)',
+    description: 'Возраст: 18–25 лет. График: 6/1, 11:30–21:30. Опыт работы не требуется.',
+  });
   const before = (await call('/admin/spam-sweep')).body.items.length;
   assert.ok(before >= 4);
 
   const result = await sweep.auto();
   assert.ok(result.removed >= 3, JSON.stringify(result));
   const left = (await call('/admin/spam-sweep')).body.items.map((i) => `${i.type}:${i.id}`);
-  assert.deepEqual(left, [`order:${siteMlm}`], 'остался только сетевой найм с сайта');
+  assert.deepEqual(left.sort(), [`order:${siteMlm}`, `vacancy:${returned}`], 'остались сетевой найм с сайта и возвращённое');
   assert.equal((await db.query('SELECT 1 FROM orders WHERE id = $1', [siteDrop])).rows.length, 0);
   const { rows: log } = await db.query("SELECT actor FROM moderation_log WHERE listing_id = $1 AND listing_type = 'order'", [siteDrop]);
   assert.equal(log[0].actor, 'auto:spam-sweep');
