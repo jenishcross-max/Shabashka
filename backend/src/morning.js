@@ -30,7 +30,8 @@ function dayLabel(now = Date.now()) {
 const LOOKS = {
   morning: { title: 'Утро на Шабашке', emoji: '☕', tag: '#утронашабашке' },
   evening: { title: 'Вечер на Шабашке', emoji: '🌙', tag: '#вечернашабашке' },
-  orders: { title: 'Подработка на сегодня', emoji: '🧰', tag: '#подработканасегодня' },
+  // До 20.12.2026 — «Подработка на сегодня», но в списке заказы за сутки, а то и за двое.
+  orders: { title: 'Свежая подработка', emoji: '🧰', tag: '#свежаяподработка' },
   day: { title: 'День на Шабашке', emoji: '☀️', tag: '#деньнашабашке' },
 };
 const lookOf = (look) => LOOKS[look] || LOOKS.morning;

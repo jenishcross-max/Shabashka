@@ -26,7 +26,7 @@ const OWN_CHANNEL = '120363777@newsletter';
 const CHANNEL_URL = 'https://whatsapp.com/channel/0029VbDkFgd90x2sGL6f6m0p';
 const NOW = Date.UTC(2026, 11, 20, 6, 0); // 12:00 в Бишкеке
 
-function setup() {
+function setup({ orders } = {}) {
   settings.clear();
   groupGuard.reset();
   for (const key of Object.keys(stats.counters)) delete stats.counters[key];
@@ -71,6 +71,7 @@ function setup() {
       report: async (text, extra) => reports.push({ text, extra }),
       allow: async () => ['Shabashkacom', 'shabashka_telegram_bot'],
       telegramUrl: () => 'шабашка.com/g/whatsapp',
+      ...(orders ? { orders } : {}),
     });
   return { sock, calls, sent, reports, make };
 }
@@ -85,8 +86,8 @@ const message = (content, from = '111@lid', extra = {}) => ({
 });
 const deleted = (sent) => sent.filter(([, content]) => content.delete).map(([, content]) => content.delete.id);
 
-async function ready() {
-  const s = setup();
+async function ready(options) {
+  const s = setup(options);
   const group = s.make();
   await group.create();
   s.calls.length = 0;
@@ -293,4 +294,81 @@ test('под темой дня каждый день — Telegram-группа �
     assert.match(text, /\n✈️ .*Telegram-групп.*: шабашка\.com\/g\/whatsapp\n/, text);
     assert.ok(text.split('\n').pop().includes(CHANNEL_URL), text);
   }
+});
+
+// Владелец, 20.12.2026: «Бүгүн ким бош… как будто мне будут писать, что за работа». В группе
+// почти одни соискатели: на «кто свободен?» они ответили «мен бош», и работу никто не дал.
+test('темы не спрашивают, кто свободен, и под темой сказано, что бот работу не подбирает', async () => {
+  for (const topic of TOPICS) assert.doesNotMatch(topic, /свобод|бош\?|ким бош|что умеете|эмне иш кыла/iu, topic);
+  const { group, sent } = await ready();
+  const day = (d) => Date.UTC(2026, 11, d, 5, 5);
+  for (let i = 0; i < TOPICS.length; i += 1) {
+    assert.equal(await group.tick(day(1 + i)), 'ok');
+    const { text } = sent.at(-1)[1];
+    if (/[өүң]/i.test(TOPICS[i])) assert.match(text, /бот жумуш таап бербейт/, text);
+    else assert.match(text, /бот работу не подбирает/, text);
+  }
+});
+
+test('свежие заказы — в 9:00 и в 14:00, второй раз без уже показанных', async () => {
+  const asked = [];
+  const lists = [{ text: 'утро', ids: [1, 2, 3] }, { text: 'день', ids: [4, 5, 6] }, null];
+  const { group, sent, sock } = await ready({
+    orders: async ({ shown }) => {
+      asked.push(shown);
+      return lists.shift();
+    },
+  });
+  const when = (day, hh, mm = 5) => Date.UTC(2026, 11, day, hh - 6, mm);
+  assert.equal(await group.tick(when(21, 8)), null, 'рано');
+  assert.equal(await group.tick(when(21, 9)), 'ok');
+  assert.equal(await group.tick(when(21, 9, 15)), null, 'этот список уже вышел');
+  assert.equal(await group.tick(when(21, 14)), 'ok');
+  assert.equal(await group.tick(when(21, 17)), null);
+  assert.deepEqual(sent.map(([jid, content]) => [jid, content.text]), [[GROUP, 'утро'], [GROUP, 'день']]);
+  assert.deepEqual(asked, [[], [1, 2, 3]]);
+  assert.equal(await group.tick(when(22, 9)), 'skip', 'новых мало — молчим');
+  assert.equal(sent.length, 2);
+
+  // WhatsApp не принял — второй раз в этот час не лезем, иначе список мог бы выйти дважды.
+  lists.push({ text: 'ещё', ids: [7, 8, 9] }, { text: 'потом', ids: [7, 8, 9] });
+  sock.fail.send = 'rate-overlimit';
+  assert.equal(await group.tick(when(22, 14)), 'fail');
+  sock.fail.send = '';
+  assert.equal(await group.tick(when(22, 14, 15)), null);
+});
+
+test('база не ответила — список заказов пробуем на следующем обходе', async () => {
+  let broken = true;
+  const { group, sent } = await ready({
+    orders: async () => {
+      if (broken) throw new Error('база не ответила');
+      return { text: 'заказы', ids: [1, 2, 3] };
+    },
+  });
+  assert.equal(await group.tick(Date.UTC(2026, 11, 21, 3, 5)), 'fail');
+  broken = false;
+  assert.equal(await group.tick(Date.UTC(2026, 11, 21, 3, 15)), 'ok');
+  assert.equal(sent.length, 1);
+});
+
+// 20.12.2026 в группе спросили: «Админ, неге өчүрүп атасың» — бот удалял молча.
+test('удалил ссылку или пересылку — объясняет почему, но не чаще раза в шесть часов', async () => {
+  const { group, sock, sent } = await ready();
+  const why = () => sent.filter(([, content]) => content.text).map(([, content]) => content.text);
+  const link = () => message('Заходите https://chat.whatsapp.com/ZZZZZZZZZZZZZZZZZZZZ');
+  await group.onMessages(sock, { type: 'notify', messages: [link(), link()] }, NOW);
+  assert.equal(why().length, 1, why().join(' | '));
+  assert.match(why()[0], /ссылки на чужие группы/i);
+  assert.match(why()[0], /шилтеме/i, 'и по-кыргызски');
+  await group.onMessages(sock, { type: 'notify', messages: [link()] }, NOW + 5 * HOUR);
+  assert.equal(why().length, 1);
+  await group.onMessages(sock, { type: 'notify', messages: [link()] }, NOW + 7 * HOUR);
+  assert.equal(why().length, 2);
+  sent.length = 0;
+  await group.onMessages(sock, { type: 'notify', messages: [message('Мефедрон, закладки')] }, NOW + 20 * HOUR);
+  assert.deepEqual(why(), [], 'с наркоторговцем не разговариваем');
+  await group.onMessages(sock, { type: 'notify', messages: [message('Займ без залога под проценты, деньги за 5 минут', '112@lid')] }, NOW + 20 * HOUR);
+  assert.equal(sent.filter(([, content]) => content.delete).length, 2, 'займ удалён');
+  assert.deepEqual(why(), [], 'за займы удаляем не из-за ссылок — про ссылки и не пишем');
 });

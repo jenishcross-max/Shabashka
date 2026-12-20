@@ -3,6 +3,7 @@ const KNOWN_CITIES = require('../cities');
 const { abroadWork } = require('../abroad');
 const spam = require('../spam');
 const { isSeekerListing } = require('../seekers');
+const { fixWorkers } = require('./workerWords');
 const { forStudents, refused, invites } = require('../students');
 const { normalizePhone, hasPhone, phoneFrom, phonesIn } = require('../phone');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
@@ -124,6 +125,7 @@ function buildSystem(categories) {
     '',
     'Отбор:',
     '- Язык не меняй: кыргызский текст — кыргызские title и description, русский — русские. Правь только опечатки и пунктуацию.',
+    '- «Бала», «балдар» в объявлении о работе — парень, парни, а не ребёнок и не мальчик: «2 бала керек» — «Нужны 2 парня». «Жумуш керек» — человек сам ищет работу, а не зовёт на неё.',
     '- is_listing = false для переписки: приветствия («ассалам алейкум», «salam», «+», «кто свободен?»), благодарности, споры, новости, опросы.',
     '- is_listing = false для запрещённого, даже оформленного объявлением: наркотики и «закладки», мошенничество и лёгкие деньги без объяснения работы, ставки и казино, займы под проценты, обмен валют, сбор денег, документы и дипломы, интим-услуги, оружие, продажа аккаунтов и сим-карт.',
     '- is_listing = false для сетевого маркетинга и «работы в офисе» без профессии — самый частый мусор в этих чатах, и по форме он выглядит как образцовая вакансия: график 5/2 или 6/1, «10:00-17:00», «от 17 до 28 лет», «опыт не важен, всему научим», «өзүбүз үйрөтөбүз», «карьерный рост», «мест ограничено», «требования: ответственность, активдуу». Решающий признак один: НЕ НАЗВАНО, КЕМ РАБОТАТЬ («требуются женщины и мужчины», «жаштар керек», «биз сизди күтөбүз»). Настоящая вакансия называет профессию: повар, сварщик, продавец, водитель, официант, кассир — и тогда график с обучением ей не мешают. Не названа — is_listing = false, в note «не указана должность».',
@@ -1037,9 +1039,9 @@ async function fromText(text, { ad = false, background = false, trusted = false 
   for (const maxTokens of TEXT_STEPS) {
     try {
       const listings = await ask(task, ad ? AD_SUFFIX : undefined, { maxTokens, kind, foreign: ad });
-      return studentsAsSaid(shareSolePhone(listings, text, { foreign: ad }), text).map((l) =>
-        screen(l, { ad: ad || trusted, seekers: !ad })
-      );
+      return studentsAsSaid(shareSolePhone(listings, text, { foreign: ad }), text)
+        .map((l) => ({ ...l, title: fixWorkers(l.title, text), description: fixWorkers(l.description, text) }))
+        .map((l) => screen(l, { ad: ad || trusted, seekers: !ad }));
     } catch (err) {
       // Подвинуться можно только местом, зарезервированным под ответ.
       // Остальные отказы на второй попытке повторятся один в один.

@@ -7,6 +7,7 @@
 //  • модератор — те же правила, что в Telegram-группе (judge в
 //    telegram/groupGuard.js): наркотики, казино, интим, документы, мошенники,
 //    займы, сетевой найм, чужие ссылки, пересылка из чужих каналов, флуд;
+//  • в 9:00 и 14:00 — свежие заказы с сайта (groupOrders в digest.js);
 //  • раз в день — тема для разговора (TOPICS);
 //  • истории группы — их картинки приходят из telegram/stories.js.
 //
@@ -29,6 +30,17 @@ const GROUP_KEY = 'wa:group';
 const MUTED_KEY = 'wa:group:muted';
 const DAY_KEY = 'wa:group:day';
 const TURN_KEY = 'wa:group:n';
+// Свежие заказы: часы по Бишкеку и сколько ждём. Заказы в чатах выходят с 8 до 12, поэтому
+// второй список — сразу после. Показанное помним, чтобы не слать то же самое дважды.
+const ORDERS_HOURS = [9, 14];
+const ORDERS_LATE_HOURS = 2;
+const ORDERS_KEY = 'wa:group:orders';
+const SHOWN_KEY = 'wa:group:orders:shown';
+const SHOWN_MAX = 30;
+// Почему бот удалил сообщение — не чаще раза в шесть часов и только за то, что человек мог
+// сделать по незнанию.
+const WHY_MS = 6 * HOUR_MS;
+const WHY_KINDS = new Set(['link', 'forward', 'flood']);
 // Тема дня: час по Бишкеку и сколько ждём, если Render проспал.
 const TOPIC_HOUR = 11;
 const LATE_HOURS = 3;
@@ -38,20 +50,42 @@ const ADMINS_TTL_MS = 30 * 60 * 1000;
 const MUTED_MAX = 500;
 const SEEN_MAX = 1000;
 
-// Темы — по кругу. Простые вопросы, на которые легко ответить одной строкой.
-// Кыргызские — черновик, их нужно проверить носителю языка.
+// Темы — по кругу. Простые вопросы, на которые легко ответить одной строкой и на которые
+// участники могут ответить друг другу.
+//
+// «Кто сегодня свободен?» здесь больше не спрашиваем (владелец, 20.12.2026: «как будто мне
+// будут писать, что за работа»): в группе почти одни соискатели, люди отвечали «мен бош» и
+// ждали работу, которую им никто не обещал. Кыргызские — черновик, их нужно проверить носителю
+// языка.
 const TOPICS = [
-  '🧰 Кто сегодня свободен на подработку? Напишите, что умеете и в каком вы районе.',
   '💰 Сколько сейчас платят за день — грузчику, повару, уборщице? Напишите, сколько предлагали вам.',
-  '👷 Бүгүн ким бош? Эмне иш кыла аласыз, кайсы райондосуз — жазыңыз.',
+  '📍 Знаете, где сейчас нужны люди? Напишите: что делать, район, оплата и номер. Кому-то сегодня поможет.',
+  '⚠️ Жумушка орношуу үчүн алдын ала акча сураган учур болду беле? Кандай болгонун жазыңыз — башкалар алданып калбасын.',
   '⚠️ Вас обманывали с работой? Расскажите, как это было, чтобы другие не попались. Без имён и номеров.',
-  '🧑‍💼 Работодатели, кого ищете на этой неделе? Напишите работу, район, оплату и время.',
+  '☎️ Что вы спрашиваете у работодателя по телефону, прежде чем ехать? Поделитесь — новичкам пригодится.',
   '🤔 Что удобнее: оплата каждый день или раз в месяц? Почему?',
   '🎓 Кем можно устроиться без опыта? Посоветуйте тем, кто только начинает.',
   '💵 Күнүнө канча төлөп жатышат? Сизге канча сунушташты — жазыңыз.',
   '🚌 Сколько времени вы едете до работы? Согласились бы ехать дольше за зарплату побольше?',
   '🤝 Нашли работу или работника через Шабашку? Расскажите, как всё прошло.',
 ];
+
+// Под темой — кто её задаёт и чего от неё не ждать.
+const KYRGYZ = /[өүң]/i;
+const honest = (topic, orders) => {
+  if (KYRGYZ.test(topic)) {
+    return `🤖 Бул — катышуучулардын баарлашуусу: бот жумуш таап бербейт.${orders ? ' Жаңы заказдарды бул жерге эртең менен жана түштөн кийин жөнөтөт.' : ''}`;
+  }
+  return `🤖 Это разговор участников: бот работу не подбирает.${orders ? ' Свежие заказы он присылает сюда утром и днём.' : ''}`;
+};
+
+// Что ответить на «Админ, почему удаляешь?»: в группе об этом спросили 20.12.2026.
+const WHY = [
+  '🤖 Бот удалил сообщение. Здесь нельзя: ссылки на чужие группы и каналы, пересылки из других каналов, один и тот же текст много раз.',
+  'Знаете о работе — напишите своими словами: что делать, район, оплата, номер. Такое остаётся.',
+  '',
+  'Бот билдирүүнү өчүрдү: башка топтордун шилтемелери жана кайра жөнөтүүлөр болбойт. Жумуш тууралуу өз сөзүңүз менен жазыңыз.',
+].join('\n');
 
 const INVITE_RE = /chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]{15,})/;
 const inviteUrl = (code) => `https://chat.whatsapp.com/${code}`;
@@ -124,7 +158,8 @@ const idsOf = (p) => [p.id, p.phoneNumber, p.lid].filter(Boolean).map(bare);
 // use(fn) — выполнить fn с подключённым сокетом (channel.use), isOpen() — есть ли
 // подключение сейчас, ownChannel() — id нашего канала, channelUrl — ссылка на
 // него, telegramUrl() — на Telegram-группу, report(html, extra) — админам в Telegram,
-// allow() — чьи ссылки t.me можно, load() — сама библиотека Baileys.
+// allow() — чьи ссылки t.me можно, orders({ shown }) — список свежих заказов { text, ids }
+// или null, load() — сама библиотека Baileys.
 function createGroup({
   use,
   isOpen = () => true,
@@ -133,6 +168,7 @@ function createGroup({
   telegramUrl = () => '',
   report = async () => {},
   allow = async () => [],
+  orders = null,
   load: loadLib = () => import('@whiskeysockets/baileys'),
 }) {
   let state = null; // { jid, link }
@@ -142,6 +178,7 @@ function createGroup({
   let admins = { ids: new Set(), until: 0 };
   let seen = new Set();
   let busy = false;
+  let explained = -Infinity;
 
   // Группа и запреты — в базе: у Render нет диска. Не ответила база — пробуем
   // снова на следующем обращении.
@@ -273,7 +310,12 @@ function createGroup({
     console.log(`[whatsapp] группа: убираю сообщение — ${groupGuard.LABELS[verdict.kind] || 'автору запрещено писать'}`);
     await sock.sendMessage(state.jid, { delete: key });
     await feedStats.bump('wag.del');
-    if (!verdict.mute) return;
+    if (!verdict.mute) {
+      if (!WHY_KINDS.has(verdict.kind) || now - explained < WHY_MS) return;
+      explained = now;
+      await sock.sendMessage(state.jid, { text: WHY });
+      return;
+    }
 
     muted = [...muted, author].slice(-MUTED_MAX);
     await feedStats.setSetting(MUTED_KEY, JSON.stringify(muted));
@@ -313,8 +355,36 @@ function createGroup({
     return true;
   }
 
-  // Тема дня. День занимаем до выхода, как у рубрик: перезапуск лучше потеряет
-  // тему, чем выложит её дважды. 'ok' | 'fail' или null — сейчас не время.
+  // Свежие заказы. Час занимаем до выхода; не ответила база — освобождаем, и следующий обход
+  // попробует снова. 'ok' | 'skip' | 'fail' или null — сейчас не время.
+  async function sendOrders(hour, now) {
+    const slot = ORDERS_HOURS.find((h) => h <= hour && hour < h + ORDERS_LATE_HOURS);
+    if (!orders || slot === undefined) return null;
+    if (!(await feedStats.claimSetting(ORDERS_KEY, `${feedStats.today(now)} ${slot}`))) return null;
+    let list;
+    let shown;
+    try {
+      shown = String((await feedStats.getSetting(SHOWN_KEY)) || '').split(',').filter(Boolean).map(Number);
+      list = await orders({ shown, now });
+    } catch (err) {
+      console.error('[whatsapp] заказы для группы:', err.message);
+      await feedStats.setSetting(ORDERS_KEY, '').catch(() => {});
+      return 'fail';
+    }
+    if (!list) return 'skip';
+    try {
+      await use((sock) => sock.sendMessage(state.jid, { text: list.text }));
+    } catch (err) {
+      console.error('[whatsapp] заказы в группу не ушли:', err.message);
+      return 'fail';
+    }
+    await feedStats.setSetting(SHOWN_KEY, [...shown, ...list.ids].slice(-SHOWN_MAX).join(','));
+    return 'ok';
+  }
+
+  // Один обход: свежие заказы или тема дня — их часы не пересекаются. День темы занимаем до
+  // выхода, как у рубрик: перезапуск лучше потеряет тему, чем выложит её дважды.
+  // 'ok' | 'skip' | 'fail' или null — сейчас не время.
   async function tick(now = Date.now()) {
     if (busy) return null;
     busy = true;
@@ -322,6 +392,8 @@ function createGroup({
       await load();
       if (!state) return null;
       const hour = new Date(now + 6 * HOUR_MS).getUTCHours();
+      const sent = await sendOrders(hour, now);
+      if (sent) return sent;
       if (hour < TOPIC_HOUR || hour >= TOPIC_HOUR + LATE_HOURS) return null;
       if (!(await feedStats.claimSetting(DAY_KEY, feedStats.today(now)))) return null;
       const n = Number(await feedStats.getSetting(TURN_KEY)) || 0;
@@ -331,7 +403,8 @@ function createGroup({
         ...(telegramUrl() ? [`✈️ Наша Telegram-группа — вакансии там сразу, как выходят: ${telegramUrl()}`] : []),
         ...(channelUrl ? [`📢 Подборки вакансий — в нашем канале: ${channelUrl}`] : []),
       ];
-      const text = ['*💬 Тема дня*', '', TOPICS[n % TOPICS.length], ...(places.length ? ['', ...places] : [])].join('\n');
+      const topic = TOPICS[n % TOPICS.length];
+      const text = ['*💬 Тема дня*', '', topic, '', honest(topic, orders), ...(places.length ? ['', ...places] : [])].join('\n');
       try {
         await use((sock) => sock.sendMessage(state.jid, { text }));
       } catch (err) {

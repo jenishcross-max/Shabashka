@@ -87,6 +87,34 @@ test('заказ: схему не принимает ни при подаче, �
   assert.match(edit.body.error, /на чужое имя/);
 });
 
+// Владелец, 20 декабря 2026: «убери «Ищу работу» из заказов». Люди подавали «заказ» на самих себя:
+// звонить по нему некому, а подсказать, куда им, форма не умела.
+test('заказ: кто сам ищет работу, того форма отправляет в «Объявления»', async () => {
+  for (const [title, description] of [
+    ['Ищу работу', 'На долгий срок, любую'],
+    ['Стройка', 'Жумуш керек 2 бала любой жумуш'],
+  ]) {
+    const res = await call('/orders', { ...ORDER, title, description });
+    assert.equal(res.status, 400, title);
+    assert.match(res.body.error, /ищете работу.*«Объявления».*«Ищу работу».*«Требуется/);
+  }
+  const ok = await call('/orders', { ...ORDER, title: 'Требуется грузчик', description: 'Нужна работа на два часа, 1000 сом' });
+  assert.equal(ok.status, 201, 'подсказку из ошибки форма принимает');
+
+  const { id } = ok.body.order;
+  const edit = await call(`/orders/${id}`, { title: 'Ищу работу' }, 'PATCH');
+  assert.equal(edit.status, 400, 'и при правке');
+
+  // Закрыть свой старый «Ищу работу» можно, открыть заново — нет.
+  await db.query("UPDATE orders SET title = 'Ищу работу', description = 'Любую' WHERE id = $1", [id]);
+  assert.equal((await call(`/orders/${id}`, { status: 'closed' }, 'PATCH')).status, 200);
+  assert.equal((await call(`/orders/${id}`, { status: 'open' }, 'PATCH')).status, 400);
+  // А переписал в настоящий заказ — открывай.
+  const fixed = await call(`/orders/${id}`, { title: 'Нужен грузчик', description: 'На два часа', status: 'open' }, 'PATCH');
+  assert.equal(fixed.status, 200);
+  assert.equal(fixed.body.order.status, 'open');
+});
+
 test('вакансия: схема в требованиях — тоже схема', async () => {
   const res = await call('/vacancies', { ...VACANCY, requirements: SCAM });
   assert.equal(res.status, 400);

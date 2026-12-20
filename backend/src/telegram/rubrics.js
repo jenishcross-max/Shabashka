@@ -32,7 +32,8 @@ const salaryAndCity = (item) =>
   [payText('vacancy', item.salary.min, item.salary.max), item.parsed.city].filter(Boolean).join(', ');
 
 // Сумма меньше 5 000 сом — оплата за день или смену: месячной зарплаты такой
-// не бывает (см. dailyPay в rubricsRepo.js).
+// не бывает (см. dailyPay в rubricsRepo.js). Это ставка, а не «деньги каждый день»:
+// отдают её бывает и раз в месяц, поэтому выпуск — «Оплата за смену» (20.12.2026).
 const dailyText = (item) => `${money(item.salary.min)} сом в день, ${item.parsed.city}`;
 
 // Рубрики спроса (аудит 12 ноября 2026): эти профессии открывают вдвое-втрое
@@ -109,15 +110,19 @@ const RUBRICS = [
     async make(deps) {
       // За сутки набралось мало — за двое, как утренний топ: пост выходит каждый день.
       let items = await repo.freshOrders();
-      if (items.length < MIN_ITEMS) items = await repo.freshOrders({ hours: 48 });
+      let period = 'за сутки';
+      if (items.length < MIN_ITEMS) {
+        items = await repo.freshOrders({ hours: 48 });
+        period = 'за двое суток';
+      }
       if (items.length < MIN_ITEMS) return null;
       return {
-        head: () => '🧰 Подработка на сегодня — свежие заказы',
+        head: () => `🧰 Свежая подработка — заказы ${period}`,
         lines: numbered(items, ({ parsed }) => [payText('order', parsed.budget), parsed.city].filter(Boolean).join(', ')),
         more: { label: 'Все заказы', url: deps.siteUrl('order') },
         tail: '🔔 Подпишись — свежая подработка каждый день',
         items,
-        collection: () => 'Подработка на сегодня',
+        collection: () => 'Свежая подработка',
         cta: 'все заказы на сайте',
         // Кадр-список первым в ролике, как у «Утра» (см. LOOKS в morning.js).
         morning: (n) => ({
@@ -209,17 +214,17 @@ const RUBRICS = [
       return {
         // Вечерний выпуск — со своей шапкой, как «Утро» (см. LOOKS в morning.js).
         lead: eveningHead(deps.now),
-        head: () => '💵 Оплата за день — свежие вакансии',
+        head: () => '💵 Оплата за смену — свежие вакансии',
         lines: numbered(items, dailyText),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
-        tail: '🔔 Подпишись — работа с оплатой за день каждый вечер',
+        tail: '🔔 Подпишись — вакансии с оплатой за смену каждый вечер',
         items,
-        collection: () => 'Оплата за день',
+        collection: () => 'Оплата за смену',
         cta: 'все вакансии на сайте',
         morning: (n) => ({
           look: 'evening',
           day: dayLabel(deps.now),
-          head: `${n} ${plural(n, ['вакансия', 'вакансии', 'вакансий'])} с оплатой за день`,
+          head: `${n} ${plural(n, ['вакансия', 'вакансии', 'вакансий'])} с оплатой за смену`,
           rows: items
             .slice(0, n)
             .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),

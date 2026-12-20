@@ -62,6 +62,7 @@ const requireSrc = install({
     HOURS: [9, 12, 15, 18, 21],
     ORDERS_HOUR: 15,
     start: () => {},
+    groupOrders: async (deps, options) => ({ text: typeof deps.siteUrl, ids: options.shown }),
     publish: async (deps) => {
       published.push(deps);
       await deps.post('подборка');
@@ -174,6 +175,10 @@ test('группа работает на подключении канала, с
     throw new Error('база не ответила');
   };
   assert.equal(await published[0].groupUrl(), '', 'база не ответила — подборка выходит без строки про группу');
+});
+
+test('свежие заказы для группы собирает та же подборка, что и для канала', async () => {
+  assert.deepEqual(await fake.groupOptions.orders({ shown: [1] }), { text: 'function', ids: [1] });
 });
 
 test('кнопка «Разрешить писать» под отчётом модератора', async () => {

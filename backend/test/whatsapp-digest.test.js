@@ -1,7 +1,7 @@
 // Подборки в WhatsApp-канал по расписанию (см. src/whatsapp/digest.js): пять раз
 // в день, и у каждого выпуска своё лицо (16 декабря 2026): 9:00 — топ по
 // зарплате, 12:00 и 18:00 — свежие вакансии, 15:00 — подработка, 21:00 — оплата
-// за день, в воскресенье в 12:00 — сколько платят. Номеров в посте нет, у каждой
+// за смену, в воскресенье в 12:00 — сколько платят. Номеров в посте нет, у каждой
 // строки — ссылка на сайт с меткой WhatsApp.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -140,10 +140,16 @@ test('12:00 — свежие вакансии, без тех, что уже бы
   assert.equal(settings.get('wa:last_vacancy_id'), '13', 'курсор — по вышедшим');
 });
 
-test('в 15:00 — подработка на сегодня', async () => {
+// «На сегодня» было неправдой: в списке — заказы за сутки, и вчерашний мог быть уже занят
+// (владелец, 20.12.2026). Теперь у строки видно, когда заказ вышел.
+test('в 15:00 — свежая подработка, и видно, когда вышел заказ', async () => {
   posted.length = 0;
+  const saved = data.orders;
+  data.orders = [{ ...saved[0], at: new Date(bishkek(10, 8, 40)) }, saved[1], { ...saved[2], at: new Date(bishkek(9, 18, 5)) }];
   assert.equal(await digest.tick(deps, bishkek(10, 15, 5)), 'ok');
-  assert.match(posted[0], /^\*🧰 Подработка на сегодня\*\n\n1\. \*3 000 сом\* — Покрасить забор, Ош\n👉 шабашка\.com\/orders\/7\?s=w\n/);
+  data.orders = saved;
+  assert.match(posted[0], /\n3\. \*1 500 сом\* — Перевезти диван, Ош · вчера 18:05\n/);
+  assert.match(posted[0], /^\*🧰 Свежая подработка\*\nЗаказы за сутки\n\n1\. \*3 000 сом\* — Покрасить забор, Ош · сегодня 08:40\n👉 шабашка\.com\/orders\/7\?s=w\n/);
   assert.match(posted[0], /\n2\. Собрать шкаф, Ош\n/, 'без бюджета — только город');
   assert.match(posted[0], /\nВсе заказы: шабашка\.com\/orders\?s=w\n/);
 });
@@ -155,17 +161,24 @@ test('заказов за сутки мало — подработка за дв
   data.ordersTwoDays = saved;
   assert.equal(await digest.tick(deps, bishkek(11, 15, 5)), 'ok');
   assert.ok(posted[0].includes('3. *1 500 сом* — Перевезти диван'));
+  assert.match(posted[0], /\nЗаказы за двое суток\n/, 'за сколько собрали — так и сказано');
   data.orders = saved;
   data.ordersTwoDays = [];
 });
 
-test('21:00 — «Вечер на Шабашке»: оплата за день', async () => {
+// Под «Оплатой за день» стояли вакансии, где деньги дают раз в месяц.
+test('21:00 — «Вечер на Шабашке»: оплата за смену, и сказано, где платят каждый день', async () => {
   posted.length = 0;
+  const saved = data.daily;
+  data.daily = [{ ...saved[0], payout: 'daily' }, saved[1], { ...saved[2], payout: 'later' }];
   assert.equal(await digest.tick(deps, bishkek(11, 21, 5)), 'ok');
   assert.match(
     posted[0],
-    /^\*🌙 Вечер на Шабашке · 11 ноября\*\n💵 Оплата за день\n\n1\. \*от 2 500 сом в день\* — Грузчик на день, Бишкек\n/
+    /^\*🌙 Вечер на Шабашке · 11 ноября\*\n💵 Оплата за смену\n\n1\. \*от 2 500 сом в день\* — Грузчик на день, Бишкек · деньги каждый день\n/
   );
+  assert.match(posted[0], /Уборка офиса, Бишкек\n/, 'не сказано — молчим');
+  assert.match(posted[0], /Посудомойщица, Бишкек · деньги не каждый день\n/);
+  data.daily = saved;
 });
 
 test('воскресенье, 12:00 — сколько платят в Бишкеке', async () => {
@@ -198,7 +211,7 @@ test('данных на особый выпуск нет — вместо нег
 // когда известен адрес сайта.
 const rotating = (text) => text.split('\n').pop();
 
-test('строка в конце — по кругу: переслать, бот, реакция', async () => {
+test('строка в конце — по кругу: переслать, бот, реакция, предупреждение', async () => {
   posted.length = 0;
   const full = { ...deps, groupUrl: () => 'https://chat.whatsapp.com/ABC', botUrl: 'https://xn--80aaac0cyed.com/s/menu/whatsapp' };
   for (const hour of [9, 12, 15, 18]) {
@@ -206,7 +219,8 @@ test('строка в конце — по кругу: переслать, бот
     await digest.tick(full, bishkek(24, hour, 5));
   }
   const tails = posted.map(rotating);
-  assert.equal(new Set(tails).size, 3, tails.join(' | '));
+  assert.equal(new Set(tails).size, 4, tails.join(' | '));
+  assert.ok(tails.some((t) => /не проверяем.*[Нн]е платите/.test(t)), tails.join(' | '));
   assert.ok(tails.some((t) => /шабашка\.com\/s\/menu\/whatsapp$/.test(t)));
 
   posted.length = 0;
@@ -241,7 +255,7 @@ test('группа есть — ссылка на неё в каждом пос�
 });
 
 // Владелец, 17.12.2026: «чтобы люди знали, что у нас есть Telegram-группа». Строк по
-// кругу четыре, выпусков в день пять — без сдвига каждая прилипла бы к своему часу.
+// кругу столько же, сколько выпусков в день, — без сдвига каждая прилипла бы к своему часу.
 test('Telegram-группа — своя строка, и в один и тот же час строки каждый день разные', async () => {
   const full = {
     ...deps,
@@ -260,7 +274,7 @@ test('Telegram-группа — своя строка, и в один и тот 
   };
   const monday = await tailsOf(23);
   const tuesday = await tailsOf(24);
-  assert.equal(new Set(monday).size, 4, monday.join(' | '));
+  assert.equal(new Set(monday).size, 5, monday.join(' | '));
   assert.ok(monday.some((t) => /Telegram-групп.*шабашка\.com\/g\/whatsapp$/.test(t)), monday.join(' | '));
   monday.forEach((tail, i) => assert.notEqual(tail, tuesday[i], `выпуск ${i}`));
 });
@@ -315,4 +329,22 @@ test('часы из WA_HOURS', () => {
   assert.deepEqual(digest.parseHours(undefined), [9, 12, 15, 18, 21]);
   assert.deepEqual(digest.parseHours('off'), []);
   assert.deepEqual(digest.parseHours('21, 9,x,25,9'), [9, 21]);
+});
+
+// В группе 20 декабря 2026 весь день спрашивали «жумуш барбы?», а бот отвечал вопросом «кто
+// свободен?». Настоящие заказы он туда не слал — теперь шлёт (см. tick в whatsapp/group.js).
+test('список заказов для WhatsApp-группы: без уже показанных, с предупреждением', async () => {
+  const now = bishkek(10, 9, 5);
+  const saved = data.orders;
+  data.orders = saved.map((item, i) => ({ ...item, at: new Date(now - (i + 1) * HOUR) }));
+  const first = await digest.groupOrders(deps, { now });
+  assert.deepEqual(first.ids, [7, 6, 5]);
+  assert.match(
+    first.text,
+    /^\*🧰 Свежие заказы за сутки\*\n📞 Номер — по ссылке · Номери шилтемеде\n\n1\. \*3 000 сом\* — Покрасить забор, Ош · сегодня 08:05\n👉 шабашка\.com\/orders\/7\?s=w\n/
+  );
+  assert.match(first.text, /\nВсе заказы: шабашка\.com\/orders\?s=w\n⚠️ .*не проверяем.*[Нн]е платите/);
+  assert.doesNotMatch(first.text, /996|chat\.whatsapp/, 'номеров в группе нет, и в себя группа не зовёт');
+  assert.equal(await digest.groupOrders(deps, { now, shown: [7] }), null, 'новых меньше трёх — молчим');
+  data.orders = saved;
 });

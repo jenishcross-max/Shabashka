@@ -14,10 +14,17 @@ const { forStudents } = require('../students');
 const bump = require('../bump');
 const spam = require('../spam');
 const { formPhone } = require('../phone');
+const { isSeekerListing } = require('../seekers');
 
 const router = express.Router();
 
 const WORK_FORMATS = ['online', 'offline'];
+
+// Заказ на самого себя (владелец, 20 декабря 2026: «убери «Ищу работу» из заказов»). Фильтр
+// может ошибиться, поэтому в ответе сказано и как подать настоящий заказ: с «Требуется» он
+// пропускает всегда (см. seekers.js).
+const SEEKER_ERROR =
+  'Похоже, вы сами ищете работу, а заказ — это когда нужен работник. Подайте в раздел «Объявления», вид «Ищу работу». Нужен работник — начните со слова «Требуется»';
 
 const SORTS = {
   new: 'orders.pinned DESC, COALESCE(orders.bumped_at, orders.created_at) DESC',
@@ -323,6 +330,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { errors, result } = await validateOrderFields(req.body || {}, { partial: false });
     if (errors.length) return res.status(400).json({ error: errors[0] });
+    if (isSeekerListing(result)) return res.status(400).json({ error: SEEKER_ERROR });
 
     const inserted = await db.query(
       `INSERT INTO orders (user_id, title, description, category, city, address, work_format, budget, whatsapp_phone, for_students)
@@ -405,12 +413,18 @@ router.patch(
       'for_students',
     ];
     const hasEditableField = editableKeys.some((k) => req.body?.[k] !== undefined);
+    let next = order;
     if (hasEditableField) {
       const { errors, result } = await validateOrderFields(req.body, { partial: true });
       if (errors.length) return res.status(400).json({ error: errors[0] });
       for (const key of editableKeys) {
         if (result[key] !== undefined) addUpdate(key, result[key]);
       }
+      next = { ...order, ...result };
+    }
+    // Закрыть «Ищу работу» можно, оставить или открыть заново — нет.
+    if ((req.body?.status ?? order.status) === 'open' && isSeekerListing(next)) {
+      return res.status(400).json({ error: SEEKER_ERROR });
     }
 
     if (updates.length === 0) return res.status(400).json({ error: 'Нечего обновлять' });

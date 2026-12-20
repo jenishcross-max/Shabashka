@@ -15,7 +15,9 @@ test('строка — у каждого четвёртого поста, а в�
 
 test('число за сутки — круглое и с плюсом, маленькое не называем', () => {
   follow.setDaily(67);
-  assert.match(follow.line(), /60\+/);
+  const lines = [follow.line(), follow.line(), follow.line()];
+  // Это счёт за сутки, а не обещание на каждый день: в воскресенье выходит вдвое меньше.
+  for (const line of lines) assert.match(line, /60\+.* за сутки|за сутки.*60\+/, line);
   follow.setDaily(12);
   assert.doesNotMatch(follow.line(), /\d/);
   follow.setDaily(null);

@@ -31,14 +31,15 @@ async function vacancy({
   example = false,
   salary = 30000,
   category = 'Общепит',
+  text = 'Описание',
 }) {
   const { rows } = await db.query(
     `INSERT INTO vacancies (user_id, title, description, category, employment_type, city, salary_min,
                             whatsapp_phone, status, is_example, created_at)
-     VALUES ($1, $2, 'Описание', $8, 'full_time', 'Бишкек', $3, $4, $5, $6,
+     VALUES ($1, $2, $9, $8, 'full_time', 'Бишкек', $3, $4, $5, $6,
              NOW() - make_interval(hours => $7::int))
      RETURNING id`,
-    [userId, title, salary, phone, status, example, hours, category]
+    [userId, title, salary, phone, status, example, hours, category, text]
   );
   return rows[0].id;
 }
@@ -154,4 +155,58 @@ test('поднятый сегодня заказ — свежий', async () => 
     [userId]
   );
   assert.deepEqual((await repo.freshOrders()).map((o) => o.id), [rows[0].id]);
+});
+
+// 20 декабря 2026, владелец: «как сделать так, чтобы меньше обманывать людей».
+const clean = async () => {
+  await db.query("UPDATE vacancies SET status = 'closed'");
+  await db.query("UPDATE orders SET status = 'closed'");
+};
+const idsOf = (items) => items.map((item) => item.id);
+
+test('топ по зарплате — без сдельной «в среднем 100 000»; мало твёрдых сумм — тогда с ней', async () => {
+  await clean();
+  const loud = await vacancy({ title: 'Каменщик', phone: '+996700000401', salary: 100000, text: 'Оплата сдельная, в среднем выше 100 000' });
+  const cook = await vacancy({ title: 'Повар', phone: '+996700000402', salary: 50000 });
+  const cashier = await vacancy({ title: 'Кассир', phone: '+996700000403', salary: 40000 });
+  assert.deepEqual(idsOf(await repo.topSalary({})), [loud, cook, cashier], 'твёрдых две — выпуск всё равно выходит');
+  const guard = await vacancy({ title: 'Охранник', phone: '+996700000404', salary: 30000 });
+  await vacancy({ title: 'Официант на смену', phone: '+996700000405', salary: 2500 });
+  assert.deepEqual(idsOf(await repo.topSalary({})), [cook, cashier, guard], 'и ставка за день — не рядом с окладами');
+});
+
+test('оплата за смену: где деньги дают раз в месяц — в конце, а выплата каждый день подписана', async () => {
+  await clean();
+  const monthly = await vacancy({ title: 'Уборщица', phone: '+996700000411', salary: 2500, text: 'Зарплата выдаётся раз в месяц' });
+  const daily = await vacancy({ title: 'Грузчик', phone: '+996700000412', salary: 2000, text: 'Выплата ежедневно' });
+  const unknown = await vacancy({ title: 'Официант', phone: '+996700000413', salary: 1500 });
+  const items = await repo.dailyPay({});
+  assert.deepEqual(idsOf(items), [daily, unknown, monthly]);
+  assert.deepEqual(items.map((v) => v.payout), ['daily', null, 'later']);
+});
+
+test('одно объявление под разными номерами — одна строка', async () => {
+  await clean();
+  const text = 'Бытовая техника дүкөнүнө сатуучу керек, график 6/1, Джал 23, стажировка бар';
+  await vacancy({ title: 'Сатуучу керек', phone: '+996700000421', hours: 3, text });
+  const last = await vacancy({ title: 'Сатуучу балдар керек', phone: '+996700000422', hours: 2, text: `${text}!` });
+  const other = await vacancy({ title: 'Повар', phone: '+996700000423', hours: 1 });
+  const another = await vacancy({ title: 'Бариста', phone: '+996700000424', hours: 1 });
+  assert.deepEqual(idsOf(await repo.freshVacancies({})), [another, other, last]);
+});
+
+test('новое за сутки — по карточкам на сайте: повтор из чата старую карточку новой не делает', async () => {
+  await clean();
+  await vacancy({ title: 'Повар', phone: '+996700000431' });
+  await vacancy({ title: 'Бариста', phone: '+996700000432', hours: 30 });
+  await db.query(
+    `INSERT INTO orders (user_id, title, description, category, city, created_at, bumped_at)
+     VALUES ($1, 'Разгрузить машину', 'Описание', 'Другое', 'Бишкек', NOW() - INTERVAL '3 days', NOW()),
+            ($1, 'Покрасить забор', 'Описание', 'Другое', 'Бишкек', NOW() - INTERVAL '2 hours', NULL)`,
+    [userId]
+  );
+  assert.deepEqual(await repo.freshCounts({ hours: 24 }), { vacancy: 1, order: 1 });
+  const orders = await repo.freshOrders({});
+  assert.equal(orders.length, 2, 'поднятый заказ — в списке свежих');
+  assert.ok(orders.every((o) => o.at instanceof Date), 'когда вышел — для строки списка');
 });

@@ -107,3 +107,37 @@ test('номер без +996 приводится к нему, чужой и н�
     assert.equal((await get('orders', o)).whatsapp_phone, expected[phone], `заказ ${phone}`);
   }
 });
+
+// 20 декабря 2026: «бала» — парень, а на сайте стояло «ребенка» и «мальчик»; двое соискателей
+// вышли заказом и вакансией. Правим ровно эти карточки и только пока заголовок прежний.
+test('неверные заголовки из чата правятся, «Ищу работу» закрывается — только по списку', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const put = (table, id, title, description = 'Срочно нужен мальчик, рядом', fromChat = true) =>
+    db.query(
+      table === 'vacancies'
+        ? `INSERT INTO vacancies (id, user_id, title, description, category, employment_type, city, is_imported)
+           VALUES ($1, $2, $3, $4, 'Другое', 'gig', 'Бишкек', $5)`
+        : `INSERT INTO orders (id, user_id, title, description, category, city, is_imported)
+           VALUES ($1, $2, $3, $4, 'Другое', 'Бишкек', $5)`,
+      [id, admin, title, description, fromChat]
+    );
+  await put('vacancies', 9528, 'Нужны 1-2 ребенка для приготовления еды');
+  await put('vacancies', 9524, 'Автомойка: нужен мойщик');
+  await put('vacancies', 9527, 'Подработка', 'Мага жумуж керек');
+  await put('orders', 1563, 'Срочно нужен мальчик (старый толчок)');
+  await put('orders', 1567, 'Срочно нужен сантехник', 'Ассаламу алейкум, срочно жумуш керек');
+  // Поданные людьми на сайте (владелец: «убери «Ищу работу» из заказов»).
+  await put('orders', 1446, 'Ищу работу', 'На долгий срок', false);
+  await put('orders', 1433, 'Нужна швея', 'Автор переписал в настоящий заказ', false);
+  await put('orders', 7001, 'Ищу работу', 'Не из списка — решает форма, а не правка при старте', false);
+  await run();
+  assert.equal((await get('vacancies', 9528)).title, 'Нужны 1–2 парня разгрузить товар');
+  assert.equal((await get('vacancies', 9524)).title, 'Автомойка: нужен мойщик', 'заголовок уже другой — не наше дело');
+  assert.equal((await get('orders', 1563)).title, 'Срочно нужен парень (старый толчок)');
+  assert.equal((await get('orders', 1563)).description, 'Срочно нужен парень, рядом');
+  assert.equal((await get('vacancies', 9527)).status, 'closed');
+  assert.equal((await get('orders', 1567)).status, 'closed');
+  assert.equal((await get('orders', 1446)).status, 'closed');
+  assert.equal((await get('orders', 1433)).status, 'open');
+  assert.equal((await get('orders', 7001)).status, 'open');
+});

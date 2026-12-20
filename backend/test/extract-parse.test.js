@@ -161,6 +161,14 @@ test('ответ без обёртки listings читается как одно
   assert.equal(list[0].title, 'Один');
 });
 
+// 20 декабря 2026 на сайте висело «Нужны 1-2 ребенка для приготовления еды».
+test('«бала керек» модель перевела как «ребёнок» — на сайт выходит «парень»', async () => {
+  answer = { listings: [{ is_listing: true, listing_type: 'order', title: 'Нужны 1-2 ребенка', description: 'Нужны 1-2 ребенка разгрузить товар', phone: '0700111222' }] };
+  const [listing] = await extract.fromText('Эртенкиге 1,2 бала керек товар тушургону 0700111222');
+  assert.equal(listing.title, 'Нужны 1-2 парня');
+  assert.equal(listing.description, 'Нужны 1-2 парня разгрузить товар');
+});
+
 test('пояснение вокруг JSON и неэкранированные слэши не ломают разбор', async () => {
   answer =
     'Вот разбор:\n```json\n{"listings":[{"is_listing":true,"listing_type":"order","title":"График 5\\2","phone":"0700111222"}]}\n```\nГотово.';

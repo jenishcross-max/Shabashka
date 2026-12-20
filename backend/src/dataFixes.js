@@ -1,3 +1,5 @@
+const { isSeekerListing } = require('./seekers');
+
 // Правки данных при каждом старте (зовёт init в db/index.js). Все запросы можно
 // повторять сколько угодно раз: второй проход ничего не меняет.
 //
@@ -64,10 +66,46 @@ async function fixPhones(query) {
   }
 }
 
+// Карточки из чата, где модель ошиблась (20 декабря 2026): «бала» — парень, а вышло «ребенка» и
+// «мальчик». Дальше это держит workerWords.js, а уже вышедшее правим здесь — только пока заголовок
+// прежний.
+const TITLES = [
+  ['vacancies', 9528, 'Нужны 1-2 ребенка для приготовления еды', 'Нужны 1–2 парня разгрузить товар'],
+  ['vacancies', 9524, 'Автомойка – нужен 1 мальчик', 'Автомойка – нужен 1 парень'],
+  ['orders', 1563, 'Срочно нужен мальчик (старый толчок)', 'Срочно нужен парень (старый толчок)'],
+];
+// «Ищу работу» среди вакансий и заказов: два из чата, остальные люди подали на сайте (владелец:
+// «убери «Ищу работу» из заказов»). Новые не пускает форма (routes/orders.js). Переписал автор
+// карточку в настоящий заказ — не трогаем.
+const SEEKERS = {
+  vacancies: [9527],
+  orders: [1567, 1506, 1481, 1457, 1453, 1446, 1433, 1408, 1398, 1101, 857, 355],
+};
+async function fixChatCards(query) {
+  for (const [table, id, was, now] of TITLES) {
+    await query(
+      `UPDATE ${table} SET title = $3, description = replace(description, 'нужен мальчик', 'нужен парень')
+        WHERE id = $1 AND title = $2 AND is_imported`,
+      [id, was, now]
+    );
+  }
+  for (const [table, ids] of Object.entries(SEEKERS)) {
+    const { rows } = await query(
+      `SELECT id, title, description FROM ${table} WHERE id = ANY($1::int[]) AND status = 'open'`,
+      [ids]
+    );
+    const closing = rows.filter(isSeekerListing).map((row) => row.id);
+    if (!closing.length) continue;
+    await query(`UPDATE ${table} SET status = 'closed' WHERE id = ANY($1::int[])`, [closing]);
+    console.log(`[db] ${table}: закрыл «Ищу работу» — ${closing.length}`);
+  }
+}
+
 async function run(query) {
   await closeExamples(query);
   await markImported(query);
   await fixPhones(query);
+  await fixChatCards(query);
 }
 
 module.exports = { run };

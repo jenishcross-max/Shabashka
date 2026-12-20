@@ -28,6 +28,7 @@ const subscriptions = require('./subscriptions');
 const commands = require('./commands');
 const throttle = require('./throttle');
 const rubrics = require('./rubrics');
+const rubricsRepo = require('../rubricsRepo');
 const stories = require('./stories');
 const adRaises = require('./adRaises');
 const taskShare = require('./taskShare');
@@ -3237,8 +3238,8 @@ function startWatchers() {
   // Числа за сутки для строк «подпишись» и «все N за сутки» (см.
   // social/follow.js и social/more.js).
   const countDaily = () =>
-    imports
-      .countPublishedByType(24)
+    rubricsRepo
+      .freshCounts({ hours: 24 })
       .then((counts) => {
         follow.setDaily(counts.vacancy + counts.order);
         more.setCounts(counts);
