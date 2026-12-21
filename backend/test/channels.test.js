@@ -59,15 +59,22 @@ test('Threads: ссылка на WhatsApp-канал — через сайт, с
   assert.match(lines, /Telegram.*t\.me\/Shabashkacom$/);
 });
 
-// Группа для общения (владелец, 17.12.2026). Адрес знает только бэкенд, поэтому
-// строка есть, лишь когда можно сослаться через сайт. С 18.12.2026 — первой и через раз:
-// счёт начинается заново после каждого перезапуска, и до третьей строки доходило редко.
-test('Threads: WhatsApp-группа — первой и каждым вторым зовом', () => {
+// Группа для общения (владелец, 17.12.2026). С 18.12.2026 — первой и через раз: счёт начинается
+// заново после каждого перезапуска, и до третьей строки доходило редко. Ссылку даёт бот — прямую:
+// адрес через шабашка.com в Threads не нажимается, и люди писали, что не могут зайти (22.12.2026).
+test('Threads: WhatsApp-группа — первой и каждым вторым зовом, ссылка нажимается', () => {
   const all = channels.create({ waChannel: process.env.WA_CHANNEL, telegram: 't.me/Shabashkacom', every: 1 });
-  const lines = Array.from({ length: 5 }, () => all.next('шабашка.com/vacancies/12'));
-  assert.match(lines[0], /WhatsApp-групп.*шабашка\.com\/chat\/threads$/);
+  const lines = Array.from({ length: 5 }, () => all.next('шабашка.com/vacancies/12', 'chat.whatsapp.com/ABC'));
+  assert.match(lines[0], /WhatsApp-групп.*: chat\.whatsapp\.com\/ABC$/);
   assert.equal(lines[2], lines[0]);
   assert.match(lines[1], /WhatsApp-канале/);
   assert.match(lines[3], /Telegram-группе/);
   assert.equal(lines[4], lines[0]);
+});
+
+test('Threads: группы нет — зовём только в канал и в Telegram', () => {
+  const all = channels.create({ waChannel: process.env.WA_CHANNEL, telegram: 't.me/Shabashkacom', every: 1 });
+  const lines = Array.from({ length: 4 }, () => all.next('шабашка.com/vacancies/12'));
+  assert.ok(lines.every(Boolean));
+  assert.doesNotMatch(lines.join('\n'), /WhatsApp-групп/);
 });

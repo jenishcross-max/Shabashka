@@ -1035,7 +1035,8 @@ async function shareStory(image) {
 // repeat — строка «🔁 Снова ищут · впервые …» у повтора (см. publish в
 // telegram/imports.js). Повтор идёт в Threads с этой пометкой, а в очередь
 // Instagram не встаёт: там суточная норма, и место займёт новое объявление.
-async function shareListing(parsed, listingType, siteLink, ctx, { priority = false, repeat = '' } = {}) {
+// chat — прямая ссылка на WhatsApp-группу для зова под постом (см. channels.js).
+async function shareListing(parsed, listingType, siteLink, ctx, { priority = false, repeat = '', chat = '' } = {}) {
   const skipped = [];
   const result = { threads: null, skipped, batchSize: BATCH_SIZE };
 
@@ -1047,7 +1048,7 @@ async function shareListing(parsed, listingType, siteLink, ctx, { priority = fal
     const subscribe = priority || followLine ? '' : subLine.line(listingType, parsed, siteLink);
     // Где нет ни «подпишись», ни подписки в бота, — иногда зов в WhatsApp-канал и
     // Telegram-группу (см. channels.js) вместо «Все N за сутки».
-    const channelLine = priority || followLine || subscribe ? '' : channels.next(siteLink);
+    const channelLine = priority || followLine || subscribe ? '' : channels.next(siteLink, chat);
     const text = video.threadsText(priority ? parsed : forPost(parsed), listingType, tag(siteLink, 'threads'), {
       ad: priority,
       follow: followLine,

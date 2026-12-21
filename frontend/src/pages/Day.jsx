@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import ChannelButton from '../components/ChannelButton';
+import { ChatButton } from '../components/GroupButtons';
 import DigestList from '../components/DigestList';
 import OrderCard from '../components/OrderCard';
 import { SkeletonOrderCard } from '../components/Skeleton';
@@ -104,6 +105,7 @@ export default function Day() {
       <div className="detail-subscribe">
         <SubscribeButton />
         <ChannelButton />
+        <ChatButton />
       </div>
     </div>
   );

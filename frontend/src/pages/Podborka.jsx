@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { waLink } from '../ads';
 import ChannelButton from '../components/ChannelButton';
+import { ChatButton } from '../components/GroupButtons';
 import Icon from '../components/Icon';
 import OrderCard from '../components/OrderCard';
 import { SkeletonOrderCard } from '../components/Skeleton';
@@ -66,6 +67,7 @@ export default function Podborka() {
       <div className="detail-subscribe">
         {!orders && <SubscribeButton />}
         <ChannelButton />
+        <ChatButton />
       </div>
     </div>
   );

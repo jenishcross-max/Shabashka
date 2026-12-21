@@ -336,6 +336,22 @@ test('часть постов-объявлений зовёт в Telegram-гру
   assert.ok(!mine().find((p) => /orders\/73/.test(p.text)).text.includes('✈️'), 'у рекламы строки нет');
 });
 
+// Люди писали, что не могут зайти в WhatsApp-группу (22.12.2026): адрес в посте не нажимался.
+// Прямую ссылку знает бот и передаёт с каждым объявлением.
+test('зов в WhatsApp-группу — с прямой ссылкой, которую дал бот', async () => {
+  posted.length = 0;
+  const chat = 'chat.whatsapp.com/ABCdef1234567890GHIjkl';
+  // Повторы — чтобы не занимать суточную норму Instagram у тестов ниже.
+  const ids = Array.from({ length: 24 }, (_, i) => 101 + i);
+  for (const n of ids) social.shareListing(parsed, 'order', `шабашка.com/orders/${n}`, { chatId: 1 }, { chat, repeat: '🔁 Снова ищут' });
+  const mine = () => posted.filter((p) => /orders\/1(0[1-9]|1\d|2[0-4])\b/.test(p.text));
+  for (let i = 0; i < 240 && mine().length < 24; i += 1) await settle();
+  assert.equal(mine().length, 24);
+  const calls = mine().filter((p) => p.text.includes('👥'));
+  assert.ok(calls.length >= 1, 'хотя бы один из двадцати четырёх');
+  for (const p of calls) assert.ok(p.text.endsWith(`в нашей WhatsApp-группе: ${chat}`), p.text);
+});
+
 // Повод зайти на сайт (исследование 18 октября 2026, см. docs/research): пост
 // с номером самодостаточен, и из сотен просмотров на сайт переходили единицы.
 // Последняя строка зовёт не на одну карточку, а ко всем вакансиям за сутки.

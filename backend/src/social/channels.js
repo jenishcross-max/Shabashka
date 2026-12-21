@@ -31,10 +31,9 @@ function create({ waChannel, telegram, every }) {
   // поста: переход посчитается в сводке (см. routes/go.js), как переходы в группу.
   const toChannel = wa && ((host) => `💬 Свежая работа каждый день — в нашем WhatsApp-канале: ${host ? `${host}/w` : wa}`);
   const toTelegram = tg && (() => `✈️ Вакансии каждый день — в нашей Telegram-группе: ${tg}`);
-  // Ссылку на WhatsApp-группу знает только бот (см. whatsapp/group.js), поэтому — через сайт.
-  // Группы нет — /chat ведёт в канал. Группа — первой: счёт с нуля после каждого перезапуска.
-  const toChat =
-    wa && ((host) => host && `👥 Спросить о работе и посоветоваться — в нашей WhatsApp-группе: ${host}/chat/threads`);
+  // Ссылку на WhatsApp-группу знает только бот и передаёт с каждым постом (см. waChat.js); нет
+  // её — в группу не зовём. Группа — первой: счёт с нуля после каждого перезапуска.
+  const toChat = (host, chat) => chat && `👥 Спросить о работе и посоветоваться — в нашей WhatsApp-группе: ${chat}`;
   const threadsLines = [toChat, toChannel, ...(tg ? [toChat, toTelegram] : [])].filter(Boolean);
   const where = [wa && 'в WhatsApp-канале', tg && 'в Telegram-группе'].filter(Boolean);
   const instagramLine = where.length
@@ -45,12 +44,14 @@ function create({ waChannel, telegram, every }) {
   let turn = 0;
   let reels = 0;
 
-  // Для потока постов Threads. siteLink — ссылка поста («шабашка.com/vacancies/12»).
-  function next(siteLink = '') {
-    if (!each || !threadsLines.length) return '';
+  // Для потока постов Threads. siteLink — ссылка поста («шабашка.com/vacancies/12»), chat —
+  // прямая ссылка на WhatsApp-группу.
+  function next(siteLink = '', chat = '') {
+    if (!each) return '';
     posts += 1;
     if (posts % each !== 0) return '';
-    const lines = threadsLines.map((line) => line(hostOf(siteLink))).filter(Boolean);
+    const lines = threadsLines.map((line) => line(hostOf(siteLink), chat)).filter(Boolean);
+    if (!lines.length) return '';
     turn += 1;
     return lines[(turn - 1) % lines.length];
   }

@@ -11,7 +11,7 @@ import { TopBadge } from '../components/ListingCard';
 import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
 import ClosedNotice from '../components/ClosedNotice';
-import GroupButtons, { GROUPS_HINT, fromWhatsapp } from '../components/GroupButtons';
+import GroupButtons, { ChatButton, GROUPS_HINT, fromWhatsapp } from '../components/GroupButtons';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { useMeta } from '../useMeta';
 import { viewWord } from '../plural';
@@ -243,10 +243,10 @@ export default function OrderDetail() {
           </>
         )}
 
-        {!order.is_example && fromWhatsapp() && (
+        {!order.is_example && (
           <div className="detail-subscribe">
-            <GroupButtons />
-            <span>{GROUPS_HINT}</span>
+            {fromWhatsapp() ? <GroupButtons /> : <ChatButton />}
+            <span>{fromWhatsapp() ? GROUPS_HINT : 'В группе можно спросить, посоветоваться и поискать напарника.'}</span>
           </div>
         )}
 

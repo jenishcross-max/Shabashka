@@ -97,15 +97,17 @@ const channel = [];
 const extras = [];
 const deps = {
   siteUrl: (type) => `https://xn--80aaac0cyed.com/${type === 'order' ? 'orders' : 'vacancies'}`,
-  pretty: (url) => url.replace('https://xn--80aaac0cyed.com', 'шабашка.com'),
+  pretty: (url) => url.replace('https://xn--80aaac0cyed.com', 'шабашка.com').replace('https://', ''),
   channel: async (html, extra) => {
     channel.push(html);
     extras.push(extra);
   },
 };
 
-// Ссылка на WhatsApp-группу: откуда зовём, то и в адресе (см. waChat в telegram/bot.js).
-const waChat = async (from) => `https://xn--80aaac0cyed.com/chat${from ? `/${from}` : ''}`;
+// Ссылка на WhatsApp-группу: в Threads — прямая, остальным — через сайт (см. src/waChat.js).
+const { chatUrl } = require('../src/waChat');
+const WA_GROUP = 'https://chat.whatsapp.com/ABCdef1234567890GHIjkl';
+const waChat = async (from) => chatUrl('https://xn--80aaac0cyed.com', WA_GROUP, from);
 
 // Время по Бишкеку (UTC+6). 6 октября 2026 — вторник, 7-е — среда, 11-е — воскресенье.
 const bishkek = (day, hh, mm) => Date.UTC(2026, 9, day, hh - 6, mm);
@@ -166,7 +168,7 @@ test('в Threads рубрика зовёт в WhatsApp-группу, в Instagra
   shared.length = 0;
   assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(27, 13, 5)), 'ok');
   const [post] = shared;
-  assert.match(post.text, /\n\n📞 Номера и условия — [^\n]+\n👥 [^\n]*WhatsApp-групп[^\n]* шабашка\.com\/chat\/threads\n🔔 Подпишись/);
+  assert.match(post.text, /\n\n📞 Номера и условия — [^\n]+\n👥 [^\n]*WhatsApp-групп[^\n]* chat\.whatsapp\.com\/ABCdef1234567890GHIjkl\n🔔 Подпишись/);
   assert.equal(post.chat, 'шабашка.com/chat');
   assert.equal(await rubrics.tick({ ...deps, waChat: async () => '' }, bishkek(28, 13, 5)), 'ok');
   assert.doesNotMatch(shared[1].text, /WhatsApp/, 'группы нет — и строки нет');
@@ -185,7 +187,7 @@ test('не влезает — уступает число за сутки, а н
   assert.ok(weight(text) <= 500, `вес ${weight(text)}`);
   assert.equal(items.length, 5);
   assert.match(text, /\n5\. /);
-  assert.match(text, /шабашка\.com\/chat\/threads/);
+  assert.match(text, /chat\.whatsapp\.com\/ABCdef/);
   assert.doesNotMatch(text, /За сутки/);
 });
 

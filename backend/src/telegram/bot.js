@@ -39,6 +39,7 @@ const findListing = require('./findListing');
 const closeListing = require('./closeListing');
 const { isBroken, failText } = require('../connection');
 const whatsapp = require('../whatsapp');
+const { chatUrl } = require('../waChat');
 const { channelLink } = require('../whatsapp/channel');
 const { telegramGroup, telegramGroupLink } = require('../telegramGroup');
 const groupPromo = require('./groupPromo');
@@ -194,10 +195,8 @@ const siteShareDeps = {
 
 // Списки сайта и Telegram-группа — для рубрик, WhatsApp и историй (см. stories.js).
 const listUrl = (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : '');
-// WhatsApp-группа — через шабашка.com/chat/<откуда>: переход виден в сводке. Без «откуда» —
-// короткий адрес, который набирают руками из Instagram. Группы нет — пусто, и нигде не зовём.
-const waChat = async (from = '') =>
-  SITE_URL && (await whatsapp.groupUrl()) ? `${SITE_URL}/chat${from ? `/${from}` : ''}` : '';
+// WhatsApp-группа: откуда зовём, такая и ссылка (см. waChat.js). Группы нет — пусто, и нигде не зовём.
+const waChat = async (from = '') => chatUrl(SITE_URL, await whatsapp.groupUrl(), from);
 const storyDeps = {
   siteUrl: listUrl,
   pretty: prettyLink,
@@ -451,7 +450,7 @@ async function shareToSocial(
       listingType,
       siteLink,
       { chatId, importId, ...(quiet ? { quiet: true } : {}), ...(dmChatId ? { dmChatId, dmLink: siteLink } : {}) },
-      { priority, repeat }
+      { priority, repeat, chat: prettyLink(await waChat('threads')) }
     );
     if (quiet) return;
     const lines = [];

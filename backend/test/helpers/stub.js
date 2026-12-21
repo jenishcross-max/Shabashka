@@ -368,6 +368,7 @@ function exchangeStubs() {
       },
       onCallback: async () => false,
       groupLines: async () => [],
+      groupUrl: async () => 'https://chat.whatsapp.com/ABCdef',
     },
   };
 }

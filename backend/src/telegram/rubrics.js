@@ -273,7 +273,8 @@ function cardUrl(list, rows) {
 // слова вокруг ссылки на WhatsApp-группу, строка про группу. Вакансии — последними, и не меньше трёх.
 const CHAT_LONG = 'Обсудить — в нашей WhatsApp-группе';
 const CHAT_SHORT = 'WhatsApp-группа';
-const STEPS = [{ note: true, chat: CHAT_LONG }, { chat: CHAT_LONG }, { chat: CHAT_SHORT }, {}];
+const CHAT_TINY = 'Чат';
+const STEPS = [{ note: true, chat: CHAT_LONG }, { chat: CHAT_LONG }, { chat: CHAT_SHORT }, { chat: CHAT_TINY }, {}];
 
 // Текст для Threads и HTML для Telegram. В Telegram строки «подпишись» нет (его читают уже
 // вступившие), а ссылки — тегом: кириллический адрес Telegram сам не подсвечивает. Там каждое

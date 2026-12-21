@@ -111,8 +111,8 @@ const requireSrc = install({
     syncQuota: async () => {},
     collectionTitle: () => 'Объявления дня',
     quota: { used: () => 0, dailyLimit: () => 8, hardLimit: () => 10, RESERVE: 2, adLimit: () => 100 },
-    shareListing: async (parsed, listingType, siteLink, ctx) => {
-      shared.push({ parsed, ctx });
+    shareListing: async (parsed, listingType, siteLink, ctx, opts) => {
+      shared.push({ parsed, ctx, opts });
       return { skipped: [], threadsQueued: true, threadsWaiting: 1, queued: true, collection: 'Объявления дня', waiting: 1, releaseInMin: 150 };
     },
     unpublish: async () => unpublished,
@@ -163,6 +163,7 @@ test('пост из группы уходит на сайт, в канал и н
   assert.match(toChannel()[0].text, /<a href="https:\/\/xn--80aaac0cyed\.com\/ads\/\d+\?s=tg">шабашка\.com\/ads\/\d+<\/a>$/);
   assert.equal(shared.length, 1);
   assert.equal(shared[0].ctx.quiet, true, 'площадки знают, что отчитываться не надо');
+  assert.equal(shared[0].opts.chat, 'chat.whatsapp.com/ABCdef', 'в Threads — прямая ссылка на WhatsApp-группу');
   assert.equal(stats.counters['grp.ok.board'], 1, 'вышедшее посчитано для сводки');
 });
 

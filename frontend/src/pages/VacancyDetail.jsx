@@ -15,7 +15,7 @@ import SafetyNote from '../components/SafetyNote';
 import ClosedNotice from '../components/ClosedNotice';
 import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
-import GroupButtons, { GROUPS_HINT, fromWhatsapp } from '../components/GroupButtons';
+import GroupButtons, { ChatButton, GROUPS_HINT, fromWhatsapp } from '../components/GroupButtons';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { useMeta, useJsonLd } from '../useMeta';
 import { viewWord } from '../plural';
@@ -318,11 +318,18 @@ export default function VacancyDetail() {
         {!vacancy.is_example && (
           <div className="detail-subscribe">
             <SubscribeButton category={vacancy.category} />
-            {fromWhatsapp() ? <GroupButtons /> : <ChannelButton />}
+            {fromWhatsapp() ? (
+              <GroupButtons />
+            ) : (
+              <>
+                <ChannelButton />
+                <ChatButton />
+              </>
+            )}
             <span>
               {fromWhatsapp()
                 ? GROUPS_HINT
-                : 'Без регистрации. В Telegram — по вашей профессии, в WhatsApp — подборки пять раз в день.'}
+                : 'Без регистрации. В Telegram — по вашей профессии, в канале WhatsApp — подборки пять раз в день, в группе можно писать самим.'}
             </span>
           </div>
         )}
