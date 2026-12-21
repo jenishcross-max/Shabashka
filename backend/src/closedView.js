@@ -1,0 +1,22 @@
+// Закрытое объявление для читателя. Карточка живёт дальше — на неё ведут посты в Threads и
+// Instagram, — но номера в ней уже нет: ни в поле, ни в тексте. «Уберите мой номер» решается
+// закрытием, и удалять ролик с просмотрами не надо (владелец, 21 декабря 2026).
+//
+// Автор и админ видят всё: форма правки сохраняет то, что получила, и без номера стёрла бы его.
+const { withoutPhones } = require('./phone');
+
+const TEXTS = ['title', 'description', 'requirements', 'conditions', 'schedule', 'address'];
+
+const seesAll = (row, user) => Boolean(user && (user.role === 'admin' || user.id === row.user_id));
+
+function forReader(row, user = null) {
+  if (row.status !== 'closed' || seesAll(row, user)) return row;
+  const view = { ...row, whatsapp_phone: null };
+  for (const key of TEXTS) if (view[key]) view[key] = withoutPhones(view[key]);
+  return view;
+}
+
+// Закрыть чужое на сайте может и админ — но только закрыть: текст правит автор.
+const onlyCloses = (body) => Boolean(body) && body.status === 'closed' && Object.keys(body).length === 1;
+
+module.exports = { forReader, onlyCloses };

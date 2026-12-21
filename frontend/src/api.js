@@ -86,6 +86,8 @@ export const api = {
   googleLogin: (credential) => request('/auth/google', { method: 'POST', body: { credential } }),
 
   home: () => request('/home'),
+  // «Вакансии дня»: что вышло в Threads и Instagram (backend/src/dayFeed.js).
+  day: () => request('/day'),
   categories: (format) => request(`/orders/categories${format ? `?format=${format}` : ''}`),
   // students — числа у категорий только по объявлениям для студентов.
   categoryCounts: (students = false) => request(`/orders/category-counts${students ? '?students=1' : ''}`),
@@ -93,7 +95,8 @@ export const api = {
   publicStats: () => request('/orders/public-stats'),
   cities: () => request('/orders/cities'),
   orders: (params = {}) => request(`/orders${toQueryString(params)}`),
-  order: (id) => request(`/orders/${id}`),
+  // С входом: у закрытого номер видят только автор и админ (backend/src/closedView.js).
+  order: (id, token) => request(`/orders/${id}`, { token }),
   similarOrders: (id) => request(`/orders/${id}/similar`),
   ordersBatch: (ids) => request(`/orders/batch?ids=${ids.join(',')}`),
   myOrders: (token) => request('/orders/mine', { token }),
@@ -110,7 +113,7 @@ export const api = {
   vacancyCategoryCounts: (students = false) =>
     request(`/vacancies/category-counts${students ? '?students=1' : ''}`),
   vacancies: (params = {}) => request(`/vacancies${toQueryString(params)}`),
-  vacancy: (id) => request(`/vacancies/${id}`),
+  vacancy: (id, token) => request(`/vacancies/${id}`, { token }),
   similarVacancies: (id) => request(`/vacancies/${id}/similar`),
   // Не запрос, а адрес для кнопки: бэкенд посчитает переход и перенаправит в
   // Telegram-бота (см. routes/subscribe.js). Без профессии — в меню бота.

@@ -390,6 +390,40 @@ test('карточку не приняли — пост выходит без н
   assert.deepEqual(creates().map((c) => c.params.link_attachment), [card, undefined]);
 });
 
+// 21.12.2026 выпуск в 13:00 в Threads не вышел: контейнер с карточкой создаётся, а отказ приходит
+// уже при подготовке или публикации. Пост важнее карточки.
+test('карточка сорвала уже созданный пост — он выходит без неё', async () => {
+  const refuse = { status: 400, body: { error: { code: 100, message: 'Link preview failed' } } };
+  const withCardFails = (where) => (p, params) => {
+    if (p.endsWith('/111/threads')) return { body: { id: params.link_attachment ? 'bad' : 'good' } };
+    if (p.endsWith('/bad')) return where === 'подготовка' ? { body: { status: 'ERROR', error_message: 'link' } } : { body: { status: 'FINISHED' } };
+    if (p.endsWith('/good')) return { body: { status: 'FINISHED' } };
+    if (p.endsWith('/threads_publish')) return params.creation_id === 'bad' ? refuse : { body: { id: 'post-good' } };
+    return {};
+  };
+  for (const where of ['подготовка', 'публикация']) {
+    calls.length = 0;
+    respond = withCardFails(where);
+    assert.equal(await threads.publishText('список', { link: card }), 'post-good', where);
+    assert.deepEqual(creates().map((c) => c.params.link_attachment), [card, undefined], where);
+  }
+});
+
+// Лимит площадки и непонятный обрыв без карточки не лечатся: второй пост мог бы выйти копией.
+test('упор в лимит и обрыв на публикации — второй раз не выкладываем', async () => {
+  for (const error of [{ code: 4, error_subcode: 2207051, message: 'Blocked' }, { code: 2, message: 'Unknown error' }]) {
+    calls.length = 0;
+    respond = (p) => {
+      if (p.endsWith('/111/threads')) return { body: { id: 'c9' } };
+      if (p.endsWith('/c9')) return { body: { status: 'FINISHED' } };
+      if (p.endsWith('/threads_publish')) return { status: 400, body: { error } };
+      return {};
+    };
+    await assert.rejects(threads.publishText('список', { link: card }), new RegExp(error.message));
+    assert.equal(creates().length, 1);
+  }
+});
+
 test('историю не приняли — карточка у поста остаётся', async () => {
   calls.length = 0;
   respond = toStory({ code: 100, message: 'No linked Instagram account' });
@@ -409,6 +443,18 @@ test('нет разрешения — пост выходит, и до пере�
     { shared: false, denied: true },
     { shared: false, denied: true },
   ]);
+});
+
+// «🔒 Закрыть» (closeListing.js) смотрит, стоит ли в старом посте номер.
+test('что сейчас написано в посте — и ссылка на него', async () => {
+  calls.length = 0;
+  respond = (p) =>
+    p.endsWith('/901')
+      ? { body: { text: 'Повар, 0700 123 456', permalink: 'https://www.threads.com/post/a' } }
+      : { body: { caption: 'Повар', permalink: 'https://www.instagram.com/reel/b' } };
+  assert.deepEqual(await threads.postText('901'), { text: 'Повар, 0700 123 456', link: 'https://www.threads.com/post/a' });
+  assert.deepEqual(await instagram.postText('801'), { text: 'Повар', link: 'https://www.instagram.com/reel/b' });
+  assert.deepEqual(calls.map((c) => c.params.fields), ['text,permalink', 'caption,permalink']);
 });
 
 test('сам пост не прошёл — ошибка уходит наверх, а не прячется за историей', async () => {

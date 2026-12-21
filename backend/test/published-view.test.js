@@ -20,6 +20,7 @@ const row = (n, extra = {}) => ({
   type: 'vacancy',
   url: `https://xn--80aaac0cyed.com/vacancies/${n}`,
   live: true,
+  closeId: `vacancy:${n}`,
   ...extra,
 });
 
@@ -34,6 +35,9 @@ test('вторая страница: сквозная нумерация и ст
   assert.match(view.text, /^20\. /m);
   const data = buttons(view).map((b) => b.callback_data);
   assert.ok(data.includes('ldel:11') && data.includes('lspm:20'));
+  // Закрыть, не удаляя постов, — первой (владелец, 21.12.2026).
+  assert.equal(data[0], 'cl:vacancy:11');
+  assert.match(view.text, /🔒 — закрыть/);
   assert.ok(data.includes('lp:groups:0'), '⬅️ Новее — на первую');
   assert.ok(data.includes('lp:groups:2'), 'Старее ➡️');
   assert.ok(!buttons(view).some((b) => /Свежие/.test(b.text)), 'со второй страницы до первой и так одна кнопка');
@@ -58,6 +62,7 @@ test('сошедшее с сайта — с пометкой и без ссыл�
   assert.match(view.text, /^1\. 📌 Объявление 1 · .* · ⌛ уже не на сайте$/m);
   assert.match(view.text, /^2\. 📣 <a .*>Объявление 2<\/a> · .* · ✍️ ваше$/m);
   const data = buttons(view).map((b) => b.callback_data);
+  assert.ok(!data.includes('cl:vacancy:1') && data.includes('cl:vacancy:2'), 'закрытое второй раз не закрыть');
   assert.ok(data.includes('lspm:1'));
   assert.ok(!data.includes('lspm:2'), 'чёрный список — только для постов из групп');
   assert.ok(!buttons(view).some((b) => /Новее|Старее/.test(b.text)), 'одна страница — без стрелок');

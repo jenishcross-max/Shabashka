@@ -7,6 +7,7 @@
 // «в 9:00» за потоком из групп стало бы «к обеду». Итог — в счётчиках сводки.
 const tg = require('./api');
 const feedStats = require('./feedStats');
+const rubricPosts = require('./rubricPosts');
 const repo = require('../rubricsRepo');
 const social = require('../social');
 const { weight, THREADS_LIMIT } = require('../social/video');
@@ -14,8 +15,8 @@ const { money } = require('../money');
 const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { clamp, plural } = require('./format');
-const { localPhone } = require('../phone');
-const { morningHead, eveningHead, dayLabel } = require('../morning');
+const { withoutPhones } = require('../phone');
+const { morningHead, eveningHead, dayLabel, dayUrl } = require('../morning');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -25,17 +26,10 @@ const LATE_HOURS = 3;
 // Меньше трёх — не подборка: рубрика в этот день пропускается.
 const MIN_ITEMS = 3;
 const TITLE_MAX = 40;
-// Пост с пятью номерами в 500 знаков не влез — названия короче, ровно насколько нужно (см. STEPS).
-const TIGHT = [40, 36, 32, 28];
 
 // Обрыв — на слове со смыслом: «Продавец-консультант…», а не «Продавец-консультант в…».
-const shortTitle = (title, max) =>
-  clamp(title, max).replace(/(?:[\s:,;(–—-]+(?:в|во|на|с|со|и|или|для|по|от|до|к|у|за|без)?)+…$/i, '…');
-// «Требуется продавец» → «Продавец»: в тесноте это слово съедало саму профессию.
-const bareTitle = (title) => {
-  const bare = String(title || '').replace(/^(?:срочно[\s!,]+)?(?:требу[ею]тся|нуж(?:ен|на|но|ны))[\s:]+(?=\S)/i, '');
-  return bare.charAt(0).toUpperCase() + bare.slice(1);
-};
+const shortTitle = (title) =>
+  clamp(title, TITLE_MAX).replace(/(?:[\s:,;(–—-]+(?:в|во|на|с|со|и|или|для|по|от|до|к|у|за|без)?)+…$/i, '…');
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 // У студентов зарплата не обязательна (топ берёт только с ней): без неё — город,
@@ -62,16 +56,13 @@ const onStory = ({ shared, denied }) => {
   else if (!denied) feedStats.bump('story.th.no');
 };
 
-// Строки подборки: название, «сумма, город» и номер. Номера — с 20 декабря 2026: владельцу
-// «стали очень много писать: можете отправить номер этой вакансии» (см. README, «Рубрики»).
+// Номеров в выпусках нет нигде (владелец, 21.12.2026, см. forPost в phone.js), и название из
+// чата их тоже иногда содержит.
+const titleOf = (item) => withoutPhones(item.parsed.title);
+
+// Строки подборки: название и «сумма, город».
 const numbered = (items, describe) =>
-  items.map((item) => ({
-    id: item.id,
-    type: item.listingType,
-    title: item.parsed.title,
-    what: describe(item),
-    phone: localPhone(item.parsed.phone),
-  }));
+  items.map((item) => ({ id: item.id, type: item.listingType, title: titleOf(item), what: describe(item) }));
 
 // Что выходит и когда. hour — час по Бишкеку, days — дни недели (0 — воскресенье).
 // make(deps) отдаёт пост или null, если данных на подборку мало. head и
@@ -117,7 +108,7 @@ const RUBRICS = [
           head: topHead(n),
           rows: items
             .slice(0, n)
-            .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
+            .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: titleOf(item) })),
           note: fresh ? `+${fresh} ${plural(fresh, ['новая вакансия', 'новые вакансии', 'новых вакансий'])} за сутки` : '',
         }),
       };
@@ -151,7 +142,7 @@ const RUBRICS = [
           head: `${n} ${plural(n, ['свежий заказ', 'свежих заказа', 'свежих заказов'])}`,
           rows: items
             .slice(0, n)
-            .map(({ parsed }) => ({ pay: payText('order', parsed.budget) || 'По договорённости', title: parsed.title })),
+            .map((item) => ({ pay: payText('order', item.parsed.budget) || 'По договорённости', title: titleOf(item) })),
           note: '',
         }),
       };
@@ -247,7 +238,7 @@ const RUBRICS = [
           head: `${n} ${plural(n, ['вакансия', 'вакансии', 'вакансий'])} с оплатой за смену`,
           rows: items
             .slice(0, n)
-            .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
+            .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: titleOf(item) })),
           note: '',
         }),
       };
@@ -279,26 +270,18 @@ function cardUrl(list, rows) {
 }
 
 // Что уступает, когда пост не влезает в 500 знаков Threads, — по порядку: число за сутки (spare),
-// адрес списка (под постом и так карточка), слова вокруг ссылки на WhatsApp-группу, город «Бишкек»
-// и длина названий, строка про группу. Вакансии — последними, и не меньше трёх.
+// слова вокруг ссылки на WhatsApp-группу, строка про группу. Вакансии — последними, и не меньше трёх.
 const CHAT_LONG = 'Обсудить — в нашей WhatsApp-группе';
 const CHAT_SHORT = 'WhatsApp-группа';
-const STEPS = [
-  { note: true, address: true, chat: CHAT_LONG },
-  { address: true, chat: CHAT_LONG },
-  { address: true, chat: CHAT_SHORT },
-  { chat: CHAT_SHORT },
-  ...TIGHT.map((max) => ({ chat: CHAT_SHORT, max })),
-  ...TIGHT.map((max) => ({ max })),
-];
-const noBishkek = (what) => what.replace(/(^|, )Бишкек$/, '');
+const STEPS = [{ note: true, chat: CHAT_LONG }, { chat: CHAT_LONG }, { chat: CHAT_SHORT }, {}];
 
 // Текст для Threads и HTML для Telegram. В Telegram строки «подпишись» нет (его читают уже
 // вступившие), а ссылки — тегом: кириллический адрес Telegram сам не подсвечивает. Там каждое
 // название ведёт на свою карточку; в Threads адрес шабашка.com не нажимается вовсе (см. publish в
-// social/threads.js), поэтому под строкой — номер, а под постом — карточка (link). Метка площадки —
-// см. sourceTag.js; в адрес, который набирают руками, её не ставим. chat — ссылка на WhatsApp-группу
-// для Threads (владелец, 18.12.2026: «пусть в Threads знают, что у нас есть WhatsApp-группа»).
+// social/threads.js), поэтому под постом — карточка (link), а в тексте — короткий адрес «Вакансий
+// дня», который можно набрать руками. Метка площадки — см. sourceTag.js. chat — ссылка на
+// WhatsApp-группу для Threads (владелец, 18.12.2026: «пусть в Threads знают, что у нас есть
+// WhatsApp-группа»).
 function render(post, pretty = (url) => url, chat = '') {
   const url = post.more && post.more.url;
   const rows = post.rows || [];
@@ -306,20 +289,15 @@ function render(post, pretty = (url) => url, chat = '') {
   // lead — строка над заголовком: «☕ Утро на Шабашке · дата» у утреннего топа.
   const head = (n) => [...(post.lead ? [post.lead] : []), post.head(n), ''];
   const line = (title, what) => [title, what].filter(Boolean).join(' — ');
+  const address = rows.length ? `📞 Номера и условия — ${pretty(dayUrl(url))}` : url && `${post.more.label} — ${pretty(url)}`;
 
-  const threadsRow = (row, i, max) => [
-    max
-      ? line(`${i + 1}. ${shortTitle(bareTitle(row.title), max)}`, noBishkek(row.what))
-      : line(`${i + 1}. ${shortTitle(row.title, TITLE_MAX)}`, row.what),
-    ...(row.phone ? [`📞 ${row.phone}`] : []),
-  ];
   const text = (n, step) =>
     [
       ...head(n),
-      ...(post.rows ? rows.slice(0, n).flatMap((row, i) => threadsRow(row, i, step.max)) : post.lines.slice(0, n)),
+      ...(rows.length ? rows.slice(0, n).map((row, i) => line(`${i + 1}. ${shortTitle(row.title)}`, row.what)) : post.lines.slice(0, n)),
       ...(post.note && (step.note || !post.spare) ? [post.note] : []),
       '',
-      ...(url && step.address ? [`${post.more.label} — ${pretty(url)}`] : []),
+      ...(url ? [address] : []),
       ...(chat && step.chat ? [`👥 ${step.chat}: ${pretty(chat)}`] : []),
       post.tail,
     ].join('\n');
@@ -334,12 +312,12 @@ function render(post, pretty = (url) => url, chat = '') {
   const { n, text: forThreads } = fit();
 
   const telegramRow = (row, i) => {
-    const title = tg.esc(shortTitle(row.title, TITLE_MAX));
+    const title = tg.esc(shortTitle(row.title));
     return `${i + 1}. ${line(url ? `<a href="${tag(`${url}/${row.id}`, 'telegram')}">${title}</a>` : title, tg.esc(row.what))}`;
   };
   const html = [
     ...head(n).map(tg.esc),
-    ...(post.rows ? rows.slice(0, n).map(telegramRow) : post.lines.slice(0, n).map(tg.esc)),
+    ...(rows.length ? rows.slice(0, n).map(telegramRow) : post.lines.slice(0, n).map(tg.esc)),
     ...(post.note ? [tg.esc(post.note)] : []),
     ...(url ? ['', `<a href="${tag(url, 'telegram')}">${tg.esc(pretty(url))}</a>`] : []),
   ].join('\n');
@@ -354,41 +332,13 @@ function render(post, pretty = (url) => url, chat = '') {
   };
 }
 
-// В каких постах Threads стоит объявление: в них теперь номер, и когда человек просит убрать
-// объявление, о выпуске надо сказать админу (см. unpublishLines в bot.js). Помним последние
-// тридцать — дней пять.
-const POSTS_KEY = 'rubric:threads';
-const POSTS_MAX = 30;
-
-async function threadsPosts() {
-  try {
-    const list = JSON.parse((await feedStats.getSetting(POSTS_KEY)) || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-async function rememberPost(id, title, items) {
-  const entry = { id: String(id), title, items: items.map((item) => `${item.listingType}:${item.id}`) };
-  await feedStats.setSetting(POSTS_KEY, JSON.stringify([...(await threadsPosts()), entry].slice(-POSTS_MAX)));
-}
-
-// [{ id, title, others }] — others: сколько ещё объявлений в том же посте.
-async function postsWith(listingType, listingId) {
-  const key = `${listingType}:${listingId}`;
-  return (await threadsPosts())
-    .filter((post) => post.items.includes(key))
-    .map(({ id, title, items }) => ({ id, title, others: items.length - 1 }));
-}
-
 // Под выпуском в Telegram-группе — кнопка в WhatsApp-группу для общения (владелец, 18.12.2026:
 // «если это Telegram — пусть даёт ссылку в WhatsApp»).
 const CHAT_BUTTON = '👥 Общаться в WhatsApp-группе';
 const chatButton = (url) => (url ? { reply_markup: { inline_keyboard: [[{ text: CHAT_BUTTON, url }]] } } : undefined);
 
 // waChat(from) — ссылка на WhatsApp-группу с пометкой, откуда зовём, или пусто: группы нет.
-async function publish(post, deps) {
+async function publish(post, deps, key, now) {
   const chat = async (from) => (deps.waChat ? deps.waChat(from).catch(() => '') : '');
   const [forTelegram, forThreads, short] = await Promise.all(['telegram', 'threads', ''].map(chat));
   const { text, html, link, items, collection, morning } = render(post, deps.pretty, forThreads);
@@ -416,12 +366,18 @@ async function publish(post, deps) {
           })
       : false,
   ]);
-  if (result.threads && result.threads.posted && items.length) {
-    await rememberPost(result.threads.id, post.lead || post.head(items.length), items).catch((err) =>
-      console.error('[рубрики] пост не запомнен:', err.message)
-    );
+  const out = inChannel || [result.threads, result.instagram].some((r) => r && r.posted);
+  if (out && items.length) {
+    // Для «Вакансий дня» на сайте (dayFeed.js).
+    await rubricPosts.remember({
+      key,
+      id: result.threads && result.threads.posted ? String(result.threads.id) : '',
+      title: post.lead || post.head(items.length),
+      at: now,
+      items: items.map((item) => `${item.listingType}:${item.id}`),
+    }).catch((err) => console.error('[рубрики] выпуск не запомнен:', err.message));
   }
-  return inChannel || [result.threads, result.instagram].some((r) => r && r.posted);
+  return out;
 }
 
 // Один обход: первая рубрика, чьё окно сейчас открыто и которая сегодня ещё не
@@ -459,7 +415,7 @@ async function tick(deps, now = Date.now()) {
       }
       // Отметка уже стоит: упади выход молча — рубрика пропала бы без следа в
       // сводке. Повтора нет — часть площадок могла и выйти.
-      const ok = await publish(post, deps).catch((err) => {
+      const ok = await publish(post, deps, rubric.key, now).catch((err) => {
         console.error(`[рубрики] ${rubric.key}: выход не удался:`, err.message);
         return false;
       });
@@ -482,4 +438,4 @@ function start(deps) {
   console.log(`[рубрики] ${ENABLED.join(', ')}`);
 }
 
-module.exports = { tick, start, parseList, render, postsWith, RUBRICS, STORIES_ON };
+module.exports = { tick, start, parseList, render, titleOf, RUBRICS, STORIES_ON };

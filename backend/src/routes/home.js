@@ -8,6 +8,7 @@ const instagram = require('../social/instagram');
 const tasksRepo = require('../tasksRepo');
 const adsRepo = require('../adsRepo');
 const { withPhotoUrls } = require('../adsView');
+const dayFeed = require('../dayFeed');
 
 const router = express.Router();
 
@@ -26,7 +27,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     // Общей статистики здесь нет: главная её не показывает, а это был полный
     // проход по users на каждое истечение кэша.
-    const [cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts] = await Promise.all([
+    const [cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digest] = await Promise.all([
       cached('home:city-counts', REFERENCE_TTL, async () => {
         const { rows } = await db.query(
           "SELECT city, COUNT(*)::int AS count FROM orders WHERE status = 'open' GROUP BY city ORDER BY count DESC LIMIT 8"
@@ -102,9 +103,18 @@ router.get(
         );
         return Object.fromEntries(rows.map((r) => [r.category, r.count]));
       }),
+
+      // Последний выпуск — блок «Вакансии дня». Не собрался — главная живёт без него.
+      dayFeed
+        .current()
+        .then((day) => day.digests[0] || null)
+        .catch((err) => {
+          console.error('Вакансии дня:', err.message);
+          return null;
+        }),
     ]);
 
-    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts });
+    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digest });
   })
 );
 

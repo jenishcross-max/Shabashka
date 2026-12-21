@@ -16,7 +16,7 @@
 // счётчиках сводки. STORIES=off — не выпускать.
 const feedStats = require('./feedStats');
 const { esc } = require('./api');
-const { RUBRICS, STORIES_ON } = require('./rubrics');
+const { RUBRICS, STORIES_ON, titleOf } = require('./rubrics');
 const card = require('../social/card');
 const social = require('../social');
 const whatsapp = require('../whatsapp');
@@ -24,8 +24,7 @@ const repo = require('../rubricsRepo');
 const { tag } = require('../sourceTag');
 const { payText } = require('../salaryUnit');
 const { plural } = require('./format');
-const { dayLabel } = require('../morning');
-const { localPhone } = require('../phone');
+const { dayLabel, dayUrl } = require('../morning');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -40,20 +39,10 @@ async function render(deps, morning) {
   return card.renderStory(chat ? { ...morning, note: `WhatsApp-группа: ${deps.pretty(chat)}` } : morning);
 }
 
-// Номер у каждой строки: в истории Instagram ни подписи, ни ссылок, и люди писали владельцу
-// «можете дать номер этой вакансии» (20.12.2026).
-const withPhones = (rows, items) =>
-  rows.map((row, i) => {
-    const phone = localPhone(items[i].parsed.phone);
-    return phone ? { ...row, phone } : row;
-  });
-
 // Список из рубрики; null — данных мало. siteUrl рубрике нужен для ссылок в тексте.
 async function list(key, deps, now) {
   const post = await RUBRICS.find((rubric) => rubric.key === key).make({ ...deps, now });
-  if (!post) return null;
-  const morning = post.morning(Math.min(ROWS, post.items.length));
-  return render(deps, { ...morning, rows: withPhones(morning.rows, post.items) });
+  return post && render(deps, post.morning(Math.min(ROWS, post.items.length)));
 }
 
 // «День на Шабашке»: самые свежие вакансии с зарплатой. Без суммы строка на картинке пустая,
@@ -68,30 +57,29 @@ async function day(deps, now) {
     look: 'day',
     day: dayLabel(now),
     head: `${n} ${plural(n, ['свежая вакансия', 'свежие вакансии', 'свежих вакансий'])}`,
-    rows: withPhones(
-      items
-        .slice(0, n)
-        .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: item.parsed.title })),
-      items
-    ),
+    rows: items
+      .slice(0, n)
+      .map((item) => ({ pay: payText('vacancy', item.salary.min, item.salary.max), title: titleOf(item) })),
     note: '',
   });
 }
 
-const phones = (type) => ({ siteUrl, pretty }) => `📞 Позвонить и узнать условия — на сайте: ${pretty(tag(siteUrl(type), 'whatsapp'))}`;
+// Номера с картинок — на странице «Вакансии дня»: там те же вакансии, что на картинке.
+const caption = ({ siteUrl, pretty }) =>
+  `📞 Позвонить и узнать условия — на сайте: ${pretty(tag(dayUrl(siteUrl('vacancy')), 'whatsapp'))}`;
 
-// hour — по Бишкеку, через час после рубрики с тем же списком. caption(deps) — первая строка
-// подписи в WhatsApp (в Instagram подписи нет), вторую добавляет площадка (см. PLACES).
+// hour — по Бишкеку, через час после рубрики с тем же списком. Под подписью — вторая строка от
+// площадки (см. PLACES); в Instagram подписи нет.
 const STORIES = [
-  { key: 'top', hour: 10, draw: (deps, now) => list('top', deps, now), caption: phones('vacancy') },
-  { key: 'orders', hour: 14, draw: (deps, now) => list('orders', deps, now), caption: phones('order') },
-  { key: 'day', hour: 17, draw: day, caption: phones('vacancy') },
-  { key: 'daily', hour: 21, draw: (deps, now) => list('daily', deps, now), caption: phones('vacancy') },
+  { key: 'top', hour: 10, draw: (deps, now) => list('top', deps, now) },
+  { key: 'orders', hour: 14, draw: (deps, now) => list('orders', deps, now) },
+  { key: 'day', hour: 17, draw: day },
+  { key: 'daily', hour: 21, draw: (deps, now) => list('daily', deps, now) },
 ];
 
 // Куда ещё зайти — под подписью. Владелец, 18.12.2026: из канала — в WhatsApp-группу для
 // общения, из группы — в Telegram-группу. Ссылки нет — строки нет.
-const withLine = (caption, line) => [caption, ...(line ? [line] : [])].join('\n');
+const withLine = (deps, line) => [caption(deps), ...(line ? [line] : [])].join('\n');
 const chatLine = (url) => url && `💬 Пишите и общайтесь в нашей WhatsApp-группе: ${url}`;
 const telegramLine = (url) => url && `✈️ Наша Telegram-группа — вакансии там сразу, как выходят: ${url}`;
 
@@ -113,14 +101,14 @@ const PLACES = [
     label: 'WhatsApp-канал',
     none: '— канал выключен',
     send: async (story, picture, deps) =>
-      whatsapp.channelStory({ ...picture, caption: withLine(story.caption(deps), chatLine(await whatsapp.groupUrl())) }),
+      whatsapp.channelStory({ ...picture, caption: withLine(deps, chatLine(await whatsapp.groupUrl())) }),
   },
   {
     key: 'wag',
     label: 'WhatsApp-группа',
     none: '— группы нет',
     send: (story, picture, deps) =>
-      whatsapp.groupStory({ ...picture, caption: withLine(story.caption(deps), telegramLine(deps.telegramUrl)) }),
+      whatsapp.groupStory({ ...picture, caption: withLine(deps, telegramLine(deps.telegramUrl)) }),
   },
 ];
 

@@ -23,7 +23,7 @@ export default function EditOrder() {
 
   useEffect(() => {
     api
-      .order(id)
+      .order(id, token)
       .then(({ order }) => {
         if (order.user_id !== user?.id) {
           setNotFound(true);

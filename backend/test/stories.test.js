@@ -142,7 +142,7 @@ test('на картинке — те же суммы, что в утреннем
   const [story] = toChannel;
   assert.equal(story.image, picture.image);
   assert.equal(story.thumbnail, picture.thumbnail);
-  assert.match(story.caption, /^📞 .*шабашка\.com\/vacancies\?s=w\n/, 'в WhatsApp ссылка нажимается');
+  assert.match(story.caption, /^📞 .*шабашка\.com\/day\?s=w\n/, 'в WhatsApp ссылка нажимается');
   assert.equal(toGroup[0].image, picture.image);
 });
 
@@ -150,8 +150,8 @@ test('на картинке — те же суммы, что в утреннем
 // (803 подписчика) — в WhatsApp-группу для общения, из неё — в Telegram-группу.
 test('подпись: из канала зовём в WhatsApp-группу, из группы — в Telegram-группу', async () => {
   await stories.tick(deps, bishkek(18, 14, 5));
-  assert.match(toChannel[0].caption, /^📞 .*шабашка\.com\/orders\?s=w\n💬 .*WhatsApp-групп.*: https:\/\/chat\.whatsapp\.com\/ABC$/);
-  assert.match(toGroup[0].caption, /^📞 .*шабашка\.com\/orders\?s=w\n✈️ .*Telegram-групп.*: шабашка\.com\/g\/whatsapp$/);
+  assert.match(toChannel[0].caption, /^📞 .*шабашка\.com\/day\?s=w\n💬 .*WhatsApp-групп.*: https:\/\/chat\.whatsapp\.com\/ABC$/);
+  assert.match(toGroup[0].caption, /^📞 .*шабашка\.com\/day\?s=w\n✈️ .*Telegram-групп.*: шабашка\.com\/g\/whatsapp$/);
 });
 
 // Владелец, 18.12.2026: «пусть в Instagram знают, что у нас есть WhatsApp-группа». Подписи у
@@ -222,20 +222,17 @@ test('/story — история сейчас и ответ по каждой п�
   assert.match(await stories.command('чепуха', deps), /\/story top/);
 });
 
-// Владелец, 20.12.2026: «пишут: можете дать номер этой вакансии». В истории Instagram ссылок и
-// подписи нет, поэтому номер — прямо на картинке.
-test('на картинке у каждой вакансии — номер', async () => {
+// Владелец, 21.12.2026: номеров в Instagram нет. История живёт сутки, но удалять её из-за одной
+// вакансии тоже жалко; номера — на странице «Вакансии дня».
+test('на картинке номеров нет', async () => {
   const saved = { ...data };
-  const call = (items) => items.map((item, i) => ({ ...item, parsed: { ...item.parsed, phone: `+99670011122${i}` } }));
+  const call = (items) => items.map((item, i) => ({ ...item, parsed: { ...item.parsed, title: `${item.parsed.title} 070011122${i}`, phone: `+99670011122${i}` } }));
   Object.assign(data, { top: call(data.top), fresh: call(data.fresh) });
   await stories.tick(deps, bishkek(18, 10, 5));
   await stories.tick(deps, bishkek(18, 17, 5));
   Object.assign(data, saved);
-  assert.deepEqual(drawn[0].rows[0], { pay: 'от 60 000 сом', title: 'Водитель', phone: '0700 111 220' });
-  // Вакансия без зарплаты пропущена — номера не съезжают на соседа.
-  assert.deepEqual(drawn[1].rows.map((row) => [row.title, row.phone]), [
-    ['Электрик', '0700 111 220'],
-    ['Кассир', '0700 111 222'],
-    ['Охранник', '0700 111 223'],
-  ]);
+  assert.deepEqual(drawn[0].rows[0], { pay: 'от 60 000 сом', title: 'Водитель' });
+  // Вакансия без зарплаты пропущена.
+  assert.deepEqual(drawn[1].rows.map((row) => row.title), ['Электрик', 'Кассир', 'Охранник']);
+  assert.ok(drawn.every(({ rows }) => rows.every((row) => !row.phone)));
 });

@@ -65,6 +65,7 @@ const data = {
 };
 
 const shared = [];
+let threadsFails = false;
 const requireSrc = install({
   [at('rubricsRepo.js')]: {
     topSalary: async () => {
@@ -81,7 +82,7 @@ const requireSrc = install({
   [at('social/index.js')]: {
     shareRubric: async (post) => {
       shared.push(post);
-      return { threads: { posted: true, id: 't' }, instagram: post.items.length ? { posted: true, id: 'i' } : null };
+      return { threads: threadsFails ? { posted: false, reason: 'нет' } : { posted: true, id: 't' }, instagram: post.items.length ? { posted: true, id: 'i' } : null };
     },
   },
   [at('telegram/feedStats.js')]: stats.feedStats,
@@ -90,6 +91,7 @@ const requireSrc = install({
 
 const rubrics = requireSrc('telegram/rubrics.js');
 const { weight } = require('../src/social/video');
+const { phonesIn } = require('../src/phone');
 
 const channel = [];
 const extras = [];
@@ -122,7 +124,7 @@ test('утренний топ выходит с 9:00 и один раз в де�
   );
   assert.match(post.text, /\nЗа сутки на сайте — 104 новые вакансии\.\n/);
   // Адрес набирают руками (в Threads он не нажимается), поэтому без метки: она — в карточке.
-  assert.match(post.text, /Все вакансии — шабашка\.com\/vacancies\n🔔 Подпишись — топ по зарплате каждое утро$/);
+  assert.match(post.text, /📞 Номера и условия — шабашка\.com\/day\n🔔 Подпишись — топ по зарплате каждое утро$/);
   assert.ok(weight(post.text) <= 500, `вес ${weight(post.text)}`);
   assert.equal(post.items.length, 5, 'в ролик — все пять');
   assert.equal(post.collection, 'Топ-5 по зарплате');
@@ -164,7 +166,7 @@ test('в Threads рубрика зовёт в WhatsApp-группу, в Instagra
   shared.length = 0;
   assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(27, 13, 5)), 'ok');
   const [post] = shared;
-  assert.match(post.text, /\n\nВсе заказы — [^\n]+\n👥 [^\n]*WhatsApp-групп[^\n]* шабашка\.com\/chat\/threads\n🔔 Подпишись/);
+  assert.match(post.text, /\n\n📞 Номера и условия — [^\n]+\n👥 [^\n]*WhatsApp-групп[^\n]* шабашка\.com\/chat\/threads\n🔔 Подпишись/);
   assert.equal(post.chat, 'шабашка.com/chat');
   assert.equal(await rubrics.tick({ ...deps, waChat: async () => '' }, bishkek(28, 13, 5)), 'ok');
   assert.doesNotMatch(shared[1].text, /WhatsApp/, 'группы нет — и строки нет');
@@ -212,7 +214,7 @@ test('подработка — с 13:00, студенты — по понеде�
     note: '',
   });
   assert.match(shared[0].text, /1\. Покрасить забор — 3 000 сом, Бишкек\n2\. Грузчик на 2 часа — Бишкек/);
-  assert.match(shared[0].text, /Все заказы — шабашка\.com\/orders/);
+  assert.match(shared[0].text, /📞 Номера и условия — шабашка\.com\/day/);
   assert.equal(await rubrics.tick(deps, bishkek(6, 17, 5)), null, 'вторник — студентов нет');
 
   assert.equal(await rubrics.tick(deps, bishkek(7, 17, 5)), 'ok');
@@ -379,22 +381,26 @@ test('в историю Instagram просится один пост Threads в 
   assert.equal(stats.counters['story.th.no'], 1, 'нет разрешения — не сбой: каждый день «не вышло» было бы шумом');
 });
 
-// Владелец, 20.12.2026: «мне очень много стали писать: можете отправить номер этой вакансии».
-// В выпусках номеров не было, а адрес сайта в Threads не нажимается. Теперь номер — под каждой
-// строкой, а под постом — карточка на страницу ровно с этими вакансиями.
+// Владелец, 21.12.2026: «писать номер в рекламах не нужно… можно делать ссылки на вакансии». День
+// номера стояли под каждой строкой — и по просьбе «уберите объявление» удалять пришлось бы весь пост.
+// Теперь номер — на сайте: под постом карточка на страницу ровно с этими вакансиями.
 const withPhones = (items) =>
   items.map((item, i) => ({ ...item, parsed: { ...item.parsed, phone: `+99655512345${i}` } }));
 
-test('в Threads под каждой строкой — номер, под постом — карточка с этими же вакансиями', async () => {
+test('в выпуске номеров нет, под ним — карточка с этими же вакансиями', async () => {
   shared.length = 0;
+  const before = channel.length;
   const saved = data.daily;
   data.daily = withPhones(saved);
+  data.daily[1].parsed.title = 'Официант 0555 123 451';
   assert.equal(await rubrics.tick(deps, bishkek(21, 21, 5)), 'ok');
   data.daily = saved;
   const [post] = shared;
-  assert.match(post.text, /\n1\. Грузчик на день — 2 000 сом в день, Бишкек\n📞 0555 123 450\n2\. Официант на банкет — [^\n]+\n📞 0555 123 451\n3\. /);
+  assert.match(post.text, /\n1\. Грузчик на день — 2 000 сом в день, Бишкек\n2\. Официант — [^\n]+\n3\. /);
+  assert.deepEqual(phonesIn(post.text), []);
+  assert.deepEqual(phonesIn(JSON.stringify(post.morning)), [], 'и на кадре ролика');
+  assert.deepEqual(phonesIn(channel[before]), []);
   assert.equal(post.link, 'https://xn--80aaac0cyed.com/podborka?v=23,24,25&s=t');
-  assert.ok(weight(post.text) <= 500, `вес ${weight(post.text)}`);
 });
 
 test('у заказов карточка — со своими заказами, у сводки зарплат — на все вакансии', async () => {
@@ -402,59 +408,22 @@ test('у заказов карточка — со своими заказами,
   data.orders = [order(9, 'Покрасить забор', 3000), order(10, 'Грузчик на 2 часа', null), order(11, 'Собрать шкаф', 1500)];
   assert.equal(await rubrics.tick(deps, bishkek(21, 13, 5)), 'ok');
   assert.equal(shared[0].link, 'https://xn--80aaac0cyed.com/podborka?o=9,10,11&s=t');
-  assert.doesNotMatch(shared[0].text, /📞/, 'номера в объявлении нет — и строки нет');
   // 18 октября 2026 — воскресенье.
   assert.equal(await rubrics.tick(deps, bishkek(18, 12, 5)), 'ok');
   assert.equal(shared[1].link, 'https://xn--80aaac0cyed.com/vacancies?s=t');
 });
 
-// Пять вакансий с номерами важнее всего остального: сначала уступают число за сутки и адрес
-// списка, потом город «Бишкек» и длина названий, и только затем — сами вакансии.
-test('длинные названия с номерами — все пять вакансий на месте', async () => {
+test('длинное название обрывается на слове со смыслом', async () => {
   shared.length = 0;
   const saved = data.top;
-  data.top = withPhones([1, 2, 3, 4, 5].map((id) => vacancy(id, 'Продавец-консультант в магазин одежды на Ошском', 60000)));
-  assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(21, 9, 5)), 'ok');
-  data.top = saved;
-  const { text, items, link } = shared[0];
-  assert.ok(weight(text) <= 500, `вес ${weight(text)}`);
-  assert.equal(items.length, 5);
-  assert.equal(text.match(/📞 0555 123 45\d/g).length, 5);
-  assert.match(link, /\?v=1,2,3,4,5&s=t$/);
-  assert.match(text, /🔔 Подпишись/);
-});
-
-// На живых вакансиях 20.12.2026 «Требуется продавец-консультант в…» ужалось до «Требуется…».
-test('в тесноте название остаётся понятным: без «требуется» и без хвоста «в…»', async () => {
-  shared.length = 0;
-  const saved = data.top;
-  const titles = [
-    'Требуется продавец-консультант в магазин бытовой техники',
-    'Срочно требуются официанты и повара в кафе на Ошском',
-    'Строительные работы: газоблок, кирпич, стяжка и монолит',
-    'Продавец-консультант в магазин одежды на Ошском рынке',
-    'Нужна уборщица в офис на полдня, центр города',
-  ];
-  data.top = withPhones(titles.map((title, i) => vacancy(i + 1, title, 60000)));
+  data.top = saved.map((item) => ({ ...item, parsed: { ...item.parsed, title: 'Продавец-консультант одежды в магазин на Ошском' } }));
   assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(26, 9, 5)), 'ok');
   data.top = saved;
-  const { text } = shared[0];
+  const { text, items } = shared[0];
   assert.ok(weight(text) <= 500, `вес ${weight(text)}`);
-  assert.match(text, /\n1\. Продавец-консультант/);
-  assert.match(text, /\n2\. Официанты и повара/);
-  assert.match(text, /\n5\. Уборщица/);
-  assert.doesNotMatch(text, /[\s:,](в|на|и)?…/, 'обрыв — на слове со смыслом');
-});
-
-test('другой город в тесноте не пропадает', async () => {
-  shared.length = 0;
-  const saved = data.top;
-  const long = [1, 2, 3, 4, 5].map((id) => vacancy(id, 'Продавец-консультант в магазин одежды на Ошском', 60000));
-  long[1].parsed.city = 'Ош';
-  data.top = withPhones(long);
-  assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(22, 9, 5)), 'ok');
-  data.top = saved;
-  assert.match(shared[0].text, /\n2\. [^\n]+, Ош\n/);
+  assert.equal(items.length, 5);
+  assert.match(text, /\n1\. Продавец-консультант[^\n]*…/);
+  assert.doesNotMatch(text, /[\s:,](в|на|и)?…/);
 });
 
 test('в Telegram название — ссылка на саму вакансию, знаки в названии не ломают разметку', async () => {
@@ -470,16 +439,22 @@ test('в Telegram название — ссылка на саму ваканси
   );
 });
 
-// Человек просит убрать объявление — номер его остаётся ещё и в выпуске Threads.
-test('помним, в каких выпусках Threads стоит объявление', async () => {
+// Страница «Вакансии дня» на сайте показывает выпуски за сутки в том же порядке, что в посте.
+test('помним выпуски: что в них было и когда вышли', async () => {
   settings.delete('rubric:threads');
+  assert.equal(await rubrics.tick(deps, bishkek(23, 13, 5)), 'ok');
   assert.equal(await rubrics.tick(deps, bishkek(23, 21, 5)), 'ok');
-  assert.equal(await rubrics.tick(deps, bishkek(24, 21, 5)), 'ok');
-  assert.deepEqual(await rubrics.postsWith('vacancy', 24), [
-    { id: 't', title: '🌙 Вечер на Шабашке · 23 октября', others: 2 },
-    { id: 't', title: '🌙 Вечер на Шабашке · 24 октября', others: 2 },
+  assert.deepEqual(JSON.parse(settings.get('rubric:threads')), [
+    { key: 'orders', id: 't', title: '🧰 Свежая подработка — заказы за сутки', at: bishkek(23, 13, 5), items: ['order:9', 'order:10', 'order:11'] },
+    { key: 'daily', id: 't', title: '🌙 Вечер на Шабашке · 23 октября', at: bishkek(23, 21, 5), items: ['vacancy:23', 'vacancy:24', 'vacancy:25'] },
   ]);
-  assert.deepEqual(await rubrics.postsWith('order', 24), [], 'номер карточки тот же, а объявление — другое');
+});
+
+// Не вышел в Threads — вышел роликом или в Telegram-группе, и на сайте его тоже ищут.
+test('выпуск без Threads на сайте всё равно виден', async () => {
   settings.set('rubric:threads', 'мусор');
-  assert.deepEqual(await rubrics.postsWith('vacancy', 24), []);
+  threadsFails = true;
+  assert.equal(await rubrics.tick(deps, bishkek(24, 21, 5)), 'ok');
+  threadsFails = false;
+  assert.deepEqual(JSON.parse(settings.get('rubric:threads')).map((post) => [post.key, post.id]), [['daily', '']]);
 });

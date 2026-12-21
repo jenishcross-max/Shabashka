@@ -250,7 +250,16 @@ async function permalink(mediaId) {
   return link || '';
 }
 
+// Подпись к ролику на сейчас: в старых стоит номер (см. closeListing.js). Админ мог её уже поправить.
+async function postText(mediaId) {
+  const { caption, permalink: link } = await safeCall('подпись к ролику', 'GET', String(mediaId), {
+    fields: 'caption,permalink',
+  });
+  return { text: caption || '', link: link || '' };
+}
+
 module.exports = {
+  postText,
   isConfigured,
   publishReel,
   trialRejected: () => trialRejected,

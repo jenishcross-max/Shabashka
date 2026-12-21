@@ -27,7 +27,7 @@ export default function EditVacancy() {
     api.employmentTypes().then(({ employmentTypes }) => setEmploymentTypes(employmentTypes));
     api.experienceLevels().then(({ experienceLevels }) => setExperienceLevels(experienceLevels));
     api
-      .vacancy(id)
+      .vacancy(id, token)
       .then(({ vacancy }) => {
         if (vacancy.user_id !== user?.id) {
           setNotFound(true);

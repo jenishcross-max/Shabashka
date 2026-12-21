@@ -558,8 +558,24 @@ async function channelPostsOf(type, ids) {
   return rows;
 }
 
+// Все посты одного объявления, сначала новое: повтор поднимает старую карточку, но в канал и
+// соцсети уходит своим постом, — у вакансии их бывает несколько.
+async function postsOf(type, listingId) {
+  const link = { vacancy: 'vacancy_id', order: 'order_id', ad: 'ad_id' }[type];
+  if (!link) return [];
+  const { rows } = await db.query(
+    `SELECT id, parsed, is_ad, channel_message_id, threads_post_id, instagram_media_id FROM imported_listings
+      WHERE ${link} = $1 AND status = 'published'
+        AND COALESCE(channel_message_id::text, threads_post_id, instagram_media_id) IS NOT NULL
+      ORDER BY id DESC`,
+    [listingId]
+  );
+  return rows;
+}
+
 module.exports = {
   channelPostsOf,
+  postsOf,
   earlierParse,
   othersInReel,
   bump,

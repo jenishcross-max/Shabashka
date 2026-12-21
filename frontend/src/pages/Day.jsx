@@ -1,0 +1,123 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api';
+import ChannelButton from '../components/ChannelButton';
+import DigestList from '../components/DigestList';
+import OrderCard from '../components/OrderCard';
+import { SkeletonOrderCard } from '../components/Skeleton';
+import SubscribeButton from '../components/SubscribeButton';
+import VacancyCard from '../components/VacancyCard';
+import { DAY_META, allPosts, digestTitle, findPosts, groupByDay } from '../day';
+import { useMeta, useNoIndex } from '../useMeta';
+
+// «Вакансии дня»: человек видел пост в Threads или ролик в Instagram и ищет то самое объявление
+// (см. day.js). Сверху — последний выпуск строка в строку, ниже — всё, что вышло вчера и сегодня.
+export default function Day() {
+  const [feed, setFeed] = useState(null);
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+
+  useMeta(`${DAY_META.title} — Шабашка`, DAY_META.description);
+  useNoIndex();
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .day()
+      .then((data) => alive && setFeed(data))
+      .catch((e) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const posts = useMemo(() => (feed ? allPosts(feed) : []), [feed]);
+  const found = findPosts(posts, query);
+  const searching = query.trim() !== '';
+  const [latest, ...earlier] = feed?.digests || [];
+
+  return (
+    <div className="landing post-page">
+      <header className="landing-head">
+        <h1>{DAY_META.h1}</h1>
+        <p className="landing-intro">{DAY_META.intro}</p>
+      </header>
+
+      <input
+        className="day-search"
+        type="search"
+        aria-label="Что было в посте"
+        placeholder="Что было в посте? Например: повар"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+
+      {error && <p className="status-msg error">{error}</p>}
+      {!feed && !error && (
+        <div className="post-list">
+          {Array.from({ length: 4 }, (_, i) => <SkeletonOrderCard key={i} />)}
+        </div>
+      )}
+
+      {!searching && latest && (
+        <section className="day-section">
+          <h2>{digestTitle(latest.title)}</h2>
+          <DigestList rows={latest.rows} />
+          {earlier.length > 0 && (
+            <details className="day-earlier">
+              <summary>Прошлые выпуски: {earlier.length}</summary>
+              {earlier.map((digest) => (
+                <div key={digest.at}>
+                  <h3>{digestTitle(digest.title)}</h3>
+                  <DigestList rows={digest.rows} />
+                </div>
+              ))}
+            </details>
+          )}
+        </section>
+      )}
+
+      {groupByDay(found).map(({ label, posts: list }) => (
+        <section key={label} className="day-section">
+          <h2>
+            {label} <span className="section-count">{list.length}</span>
+          </h2>
+          <div className="post-list">
+            {list.map((post) => <Posted key={`${post.type}:${post.item.id}`} {...post} />)}
+          </div>
+        </section>
+      ))}
+
+      {feed && !found.length && (
+        <p className="status-msg">
+          {searching
+            ? 'Среди вчерашних и сегодняшних такого нет. Поищите во всех открытых.'
+            : 'Сегодня постов ещё не было. Все открытые — в общем списке.'}
+        </p>
+      )}
+
+      <div className="landing-more">
+        <Link to={searching ? `/vacancies?q=${encodeURIComponent(query.trim())}` : '/vacancies'} className="cta">
+          {searching ? 'Искать во всех вакансиях' : 'Все вакансии'}
+        </Link>
+      </div>
+      <div className="detail-subscribe">
+        <SubscribeButton />
+        <ChannelButton />
+      </div>
+    </div>
+  );
+}
+
+function Posted({ type, item }) {
+  const order = type === 'order';
+  if (item.status !== 'open') {
+    return (
+      <p className="post-item post-item-closed">
+        <Link to={`/${order ? 'orders' : 'vacancies'}/${item.id}`}>{item.title}</Link> —{' '}
+        {order ? 'заказ закрыт' : 'вакансия закрыта'}.
+      </p>
+    );
+  }
+  return <div className="post-item">{order ? <OrderCard order={item} /> : <VacancyCard vacancy={item} />}</div>;
+}

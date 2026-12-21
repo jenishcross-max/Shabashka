@@ -75,8 +75,22 @@ async function removeWithLog({ listingType, listingId, actor, reason = null }) {
   return true;
 }
 
+// Закрыть, а не удалить: карточка остаётся по ссылке из постов — «Вакансия закрыта», без номера
+// (см. closedView.js). Возвращает строку, какой она была, или null: закрыто раньше либо удалено.
+async function closeWithLog({ listingType, listingId, actor, reason = null }) {
+  const snap = await snapshot(listingType, listingId);
+  if (!snap) return null;
+  const { rowCount, rows } = await db.query(
+    `UPDATE ${tableFor(listingType)} SET status = 'closed' WHERE id = $1 AND status = 'open' RETURNING id`,
+    [snap.id]
+  );
+  if (!(rowCount || rows.length)) return null;
+  await log({ listingType, listingId: snap.id, action: 'closed', actor, reason, snapshot: snap });
+  return snap;
+}
+
 function labelFor(listingType) {
   return SOURCES[listingType] ? SOURCES[listingType].label : listingType;
 }
 
-module.exports = { snapshot, describe, log, removeWithLog, labelFor, LISTING_TYPES };
+module.exports = { snapshot, describe, log, removeWithLog, closeWithLog, labelFor, LISTING_TYPES };

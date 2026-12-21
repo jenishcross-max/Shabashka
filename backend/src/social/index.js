@@ -15,6 +15,7 @@ const subLine = require('./subLine');
 const channels = require('./channels');
 const trial = require('./trial');
 const { tag } = require('../sourceTag');
+const { forPost } = require('../phone');
 
 // Публичный адрес самого бэкенда — по нему площадки придут за роликом. Отдельной
 // переменной не заводим: адрес уже известен из настроек вебхука, а на Render его
@@ -509,13 +510,26 @@ async function retry(id) {
   return { ...job, ...result, retryId: failed.length ? id : null };
 }
 
+// Номеров в постах и роликах нет (владелец, 21.12.2026): попросят убрать объявление — закрываем
+// его на сайте, а пост с просмотрами остаётся. Платная реклама — с номером: за звонки и платят.
+const bare = (item) => ({ ...item, parsed: forPost(item.parsed) });
+
+// Карточка под постом Threads — страница самого объявления: адрес в тексте там не нажимается.
+function cardLink(siteLink) {
+  try {
+    return new URL(`https://${tag(siteLink, 'threads').replace(/^https?:\/\//, '')}`).href;
+  } catch {
+    return '';
+  }
+}
+
 // Собирает и выкладывает ролик по забранной из очереди пачке. Вызывается не из ответа
 // на сообщение, а сама по себе, — поэтому отчитывается через reelHandler.
 // opts подменяет название выпуска (см. createRenderer в card.js): пусто —
 // обычные «Заказы дня», у дайджеста с сайта — свои заголовок, число и концовка.
 async function runBatch(entries, opts = {}) {
   const job = {
-    items: entries.map(({ ctx, priority, ...item }) => item),
+    items: entries.map(({ ctx, priority, ...item }) => (priority ? item : bare(item))),
     listingType: entries[0].listingType,
     collection:
       opts.collection ||
@@ -975,7 +989,7 @@ async function shareRubric({ text, items = [], collection, cta, morning, onStory
   const toInstagram = async () => {
     if (!instagram.isConfigured() || !items.length) return null;
     const job = {
-      items,
+      items: items.map(bare),
       listingType: items[0].listingType,
       collection,
       cta,
@@ -1034,7 +1048,7 @@ async function shareListing(parsed, listingType, siteLink, ctx, { priority = fal
     // Где нет ни «подпишись», ни подписки в бота, — иногда зов в WhatsApp-канал и
     // Telegram-группу (см. channels.js) вместо «Все N за сутки».
     const channelLine = priority || followLine || subscribe ? '' : channels.next(siteLink);
-    const text = video.threadsText(parsed, listingType, tag(siteLink, 'threads'), {
+    const text = video.threadsText(priority ? parsed : forPost(parsed), listingType, tag(siteLink, 'threads'), {
       ad: priority,
       follow: followLine,
       more: priority ? '' : subscribe || channelLine || more.line(listingType, siteLink),
@@ -1043,7 +1057,7 @@ async function shareListing(parsed, listingType, siteLink, ctx, { priority = fal
     const withCard = THREADS_CARDS === 'all' || (THREADS_CARDS === 'ads' && priority);
     result.threadsQueued = true;
     result.threadsWaiting = scheduleThreads(
-      { text, card: withCard ? { parsed, listingType } : null },
+      { text, card: withCard ? { parsed: priority ? parsed : forPost(parsed), listingType } : null, link: cardLink(siteLink) },
       parsed.title,
       // card в ctx — чтобы повтор рекламы (кнопка «поднять») вышел таким же
       // постом, как первый: с той же карточкой или тем же текстом.
@@ -1170,7 +1184,16 @@ async function unpublish({ threadsPostId, instagramMediaId }) {
   return result;
 }
 
+// Что написано в постах сейчас: { threads, instagram }, у каждого { text, link }. null — не спросить
+// (площадка не настроена, поста нет) или не ответила.
+async function postTexts({ threadsPostId, instagramMediaId }) {
+  const read = async (site, id) => (id && site.isConfigured() ? site.postText(id).catch(() => null) : null);
+  const [forThreads, forInstagram] = await Promise.all([read(threads, threadsPostId), read(instagram, instagramMediaId)]);
+  return { threads: forThreads, instagram: forInstagram };
+}
+
 module.exports = {
+  postTexts,
   queueKey,
   shareListing,
   shareMedia,

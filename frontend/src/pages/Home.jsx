@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { api } from '../api';
+import DigestList from '../components/DigestList';
 import OrderCard from '../components/OrderCard';
 import VacancyCard from '../components/VacancyCard';
 import SubscribeButton from '../components/SubscribeButton';
@@ -15,6 +16,7 @@ import ProfessionArt from '../components/ProfessionArt';
 import heroArt from '../art/hero.svg';
 import { useFavorites } from '../context/FavoritesContext';
 import { followerWord, orderWord, vacancyWord } from '../plural';
+import { digestTitle } from '../day';
 import { HOME_PROFESSIONS } from '../professions';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
 import { SkeletonOrderCard, SkeletonCityPills } from '../components/Skeleton';
@@ -61,6 +63,7 @@ export default function Home() {
   const [vacancies, setVacancies] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [ads, setAds] = useState([]);
+  const [digest, setDigest] = useState(null);
   const [counts, setCounts] = useState(null);
   const [categoryCounts, setCategoryCounts] = useState({});
   const [cityCounts, setCityCounts] = useState([]);
@@ -82,6 +85,7 @@ export default function Home() {
         setVacancies(data.vacancies);
         setTasks(data.tasks || []);
         setAds(data.ads || []);
+        setDigest(data.digest || null);
         setCounts(data.counts || null);
         setCategoryCounts(data.categoryCounts || {});
         setCities(data.cities);
@@ -127,6 +131,25 @@ export default function Home() {
           <button type="submit">Найти</button>
         </form>
       </section>
+
+      {/* Последний выпуск из Threads строка в строку: человек видел пост, набрал шабашка.com и ищет
+          то самое объявление (владелец, 21 декабря 2026). Место держим, пока грузится. */}
+      {(loading || digest) && (
+        <section className="section home-day">
+          <div className="section-head">
+            <h2>Вакансии дня</h2>
+            <Link to="/day">Все из постов</Link>
+          </div>
+          {digest ? (
+            <>
+              <p className="home-day-title">{digestTitle(digest.title)}</p>
+              <DigestList rows={digest.rows} />
+            </>
+          ) : (
+            <div className="digest-skeleton skeleton-box" aria-hidden="true" />
+          )}
+        </section>
+      )}
 
       <section className="section home-professions">
         <div className="section-head">

@@ -170,4 +170,73 @@ function localPhone(value) {
   return kg ? `0${kg.slice(4, 7)} ${kg.slice(7, 10)} ${kg.slice(10)}` : displayPhone(value);
 }
 
-module.exports = { normalizePhone, formPhone, hasPhone, phoneFrom, phonesIn, contactPhone, displayPhone, localPhone };
+// Текст без номеров — для Threads и Instagram (владелец, 21.12.2026). По просьбе «уберите моё
+// объявление» пост с номером приходилось удалять вместе с просмотрами. Теперь номер — только на
+// сайте: карточку закрыли — и он пропал, а пост остаётся.
+//
+// Вместе с номером уходит его подпись («Тел.:», «звоните по номеру», «WhatsApp»), а фраза, в
+// которой кроме неё осталось разве что имя («Байланыш: 0555… Айнура»), — целиком.
+const LABEL = `(?:[📞☎📱📲✆]\\uFE0F?|(?<!\\p{L})(?:(?:(?:на)?пиш(?:ите|и)|писать|жаз\\p{L}*)\\s+(?:в|на)\\s+(?:${WHATSAPP.source})\\p{L}*|(?:${WHATSAPP.source})\\p{L}*|(?:для\\s+)?связ[ьи]|связаться|(?:по\\s+|на\\s+)?(?:тел(?:ефон\\p{L}*)?|номер\\p{L}*|моб(?:ильный)?|сот(?:овый)?|конт(?:акт\\p{L}*)?)|(?:по)?звон(?:ите|ить|ок)|чал(?:ыңыз|ыныз|гыла|ыңыздар|ып)|байланыш\\p{L}*|tel|phone)(?!\\p{L}))`;
+const GAP = '[\\s:.,;/()–—-]*';
+const OR = '(?:(?:и|или|же|либо)\\s+)?';
+const MARK = '\u0000';
+const re = (source) => new RegExp(source, 'giu');
+const LABELS = re(LABEL);
+const LINK = re(`(?:https?://)?(?:wa\\.me/|api\\.whatsapp\\.com/send/?\\?phone=)\\+?${MARK}\\S*`);
+const IN_BRACKETS = re(`\\(\\s*(?:${LABEL}${GAP})*${MARK}[^()]*\\)`);
+const SEVERAL = re(`${MARK}(?:[\\s,;/–—-]*${OR}${MARK})+`);
+const LABELLED = re(`(?:${LABEL}${GAP}${OR})*${MARK}(?:[\\s,(–—-]*(?:только\\s+)?${LABEL}(?:\\s+только)?\\)?)?`);
+const FILLERS = re('(?<!\\p{L})(?:обращаться|обращайтесь|подробн\\p{L}*|только|(?:на)?пиш(?:ите|и)|писать|или|и|в|на|по|не|сюда)(?!\\p{L})');
+const wordsOf = (text) => text.replace(LABELS, ' ').replace(FILLERS, ' ').match(/[\p{L}\p{N}]+/gu) || [];
+
+function withoutPhones(text) {
+  let src = String(text ?? '');
+  const hits = scan(src, { foreign: true });
+  if (!hits.length) return src;
+  for (const { start, end } of hits.reverse()) {
+    // «(0771) 888-539» — скобка открылась до номера, а закрылась внутри него.
+    const from = src[start - 1] === '(' && /^[^(]*\)/.test(src.slice(start, end)) ? start - 1 : start;
+    src = src.slice(0, from) + MARK + src.slice(end);
+  }
+  const strip = (part) =>
+    part
+      .replace(IN_BRACKETS, MARK)
+      .replace(SEVERAL, MARK)
+      .replace(LABELLED, ' ')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/ +([.,;:!?)])/g, '$1')
+      .replace(/^[\s:.,;–—-]+|[\s:,;–—-]+$/g, '');
+
+  const lines = [];
+  for (const line of src.replace(LINK, MARK).split('\n')) {
+    if (!line.includes(MARK)) {
+      lines.push(line);
+      continue;
+    }
+    const parts = [];
+    for (const part of line.split(/(?<=[.!?…])\s+/)) {
+      const rest = part.includes(MARK) ? strip(part) : part;
+      if (rest === part || wordsOf(rest).length > 1) parts.push(rest);
+      // «Тел. 0555…» — подпись осталась в соседней фразе.
+      else if (parts.length && !wordsOf(parts.at(-1)).length) parts.pop();
+    }
+    if (parts.length) lines.push(parts.join(' '));
+    // «Телефон:» строкой выше — подпись к этому номеру.
+    else if (lines.length && lines.at(-1).trim() && !wordsOf(lines.at(-1)).length) lines.pop();
+  }
+  const clean = lines.join('\n').trim();
+  // Название из одного слова и номера («Повар 0555…») — слово оставляем.
+  return clean || strip(src.replace(LINK, MARK)).trim();
+}
+
+// Объявление таким, каким оно идёт в посты: без номера ни в поле, ни в тексте. hasPhone — чтобы
+// пост сказал, где номер взять.
+const forPost = (parsed) => ({
+  ...parsed,
+  title: withoutPhones(parsed.title),
+  description: withoutPhones(parsed.description),
+  phone: null,
+  hasPhone: Boolean(parsed.phone || parsed.hasPhone),
+});
+
+module.exports = { normalizePhone, formPhone, hasPhone, phoneFrom, phonesIn, contactPhone, displayPhone, localPhone, withoutPhones, forPost };

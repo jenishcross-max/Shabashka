@@ -2,7 +2,7 @@
 // статистика постов для отчёта рекламодателю, ответы под постами.
 // API отдельное от инстаграмного: свой хост, свой идентификатор профиля и свой
 // токен, даже если аккаунт Threads заведён на том же Instagram.
-const { sleep, isRetryable, withRetry, TIMEOUT_MS } = require('./net');
+const { sleep, isRetryable, isHardLimit, withRetry, TIMEOUT_MS } = require('./net');
 const tokens = require('./tokens');
 
 const USER_ID = process.env.THREADS_USER_ID || '';
@@ -153,7 +153,7 @@ async function publishContainer(creationId, onAnswer = () => {}) {
 // текстовых постов. Нужна потому, что адрес в тексте у нас не нажимается: шабашка.com
 // написан кириллицей, и Threads считает его обычными словами (проверено на живых постах
 // 20 декабря 2026; латинские адреса у других нажимаются). В 500 знаков карточка не входит.
-// Не приняла Meta — пост выходит без неё.
+// Не приняла Meta — сразу или уже при публикации — пост выходит без неё.
 let storyDenied = false;
 
 async function publish(mediaType, fields, { topicTag, onStory, link } = {}) {
@@ -166,6 +166,11 @@ async function publish(mediaType, fields, { topicTag, onStory, link } = {}) {
       ...(tag ? { topic_tag: tag } : {}),
       ...extra,
     });
+  let answer = {};
+  const release = async ({ id }) => {
+    const ready = await waitReady(id, STATUS_ATTEMPTS[mediaType]);
+    return ready === 'PUBLISHED' ? id : publishContainer(id, (data) => (answer = data));
+  };
   let container = null;
   let toStory = Boolean(onStory) && !storyDenied;
   if (toStory) {
@@ -183,10 +188,14 @@ async function publish(mediaType, fields, { topicTag, onStory, link } = {}) {
       return null;
     });
   }
-  const { id } = container || (await create());
-  let answer = {};
-  const ready = await waitReady(id, STATUS_ATTEMPTS[mediaType]);
-  const postId = ready === 'PUBLISHED' ? id : await publishContainer(id, (data) => (answer = data));
+  const postId = await release(container || (await create())).catch(async (err) => {
+    // Контейнер с карточкой или историей Meta взяла, а выложить отказалась. Пост важнее: пробуем
+    // голым. Не пробуем, если это лимит (вторая попытка его продлит) или обрыв — пост мог выйти.
+    if (!container || isRetryable(err) || isHardLimit(err)) throw err;
+    console.log(`[threads] с карточкой не вышло (${err.message}) — публикую без неё`);
+    toStory = false;
+    return release(await create());
+  });
   if (onStory) onStory({ shared: toStory && answer.crossreshare_to_ig_status === 'SUCCESS', denied: storyDenied });
   return postId;
 }
@@ -282,6 +291,12 @@ async function permalink(mediaId) {
   return link || '';
 }
 
+// Что сейчас написано в посте: в вышедших до 21 декабря 2026 стоит номер (см. closeListing.js).
+async function postText(mediaId) {
+  const { text, permalink: link } = await safeCall('текст поста', 'GET', String(mediaId), { fields: 'text,permalink' });
+  return { text: text || '', link: link || '' };
+}
+
 // Подписчики на сейчас. За период Meta их не отдаёт — только число на сейчас,
 // отдельным запросом без дат.
 async function followers() {
@@ -358,6 +373,7 @@ module.exports = {
   remove,
   insights,
   permalink,
+  postText,
   accountInsights,
   followers,
   recentPosts,

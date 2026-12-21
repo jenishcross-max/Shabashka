@@ -353,6 +353,8 @@ function exchangeStubs() {
       looksLikeQuery: (text) => /^[\d+() -]{3,}$/.test(String(text || '')),
       onCallback: async (query) => String(query.data || '').startsWith('fd:'),
     },
+    // «🔒 Закрыть» (closeListing.js) — тоже база и свой тест.
+    [at('telegram/closeListing.js')]: { onCallback: async (query) => String(query.data || '').startsWith('cl:') },
     [at('tasksRepo.js')]: { get: async () => null },
     // Вакансии с сайта — в группу и соцсети (siteShare.js) — ходит в базу; у него свой тест.
     [at('telegram/siteShare.js')]: { share: async () => false, onCallback: async () => false, DAILY_LIMIT: 3 },

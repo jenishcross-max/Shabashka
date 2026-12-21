@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, optionalAuth } = require('../middleware/auth');
 const categoriesRepo = require('../categoriesRepo');
 const KNOWN_CITIES = require('../cities');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
@@ -11,6 +11,9 @@ const { LIMITS, asText, MAX_PAGE } = require('../listingFields');
 const reportsRepo = require('../reportsRepo');
 const { VACANCY_FIELDS } = require('../sqlFields');
 const { invalidate } = require('../cache');
+const moderation = require('../moderation');
+const { forReader, onlyCloses } = require('../closedView');
+const { closedOnSite } = require('../staleListings');
 const { abroadWork } = require('../abroad');
 const { forStudents } = require('../students');
 const bump = require('../bump');
@@ -157,6 +160,7 @@ router.get(
 // Пакетная выборка по id (для избранного) — не увеличивает счётчик просмотров
 router.get(
   '/batch',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const ids = String(req.query.ids || '')
       .split(',')
@@ -170,12 +174,13 @@ router.get(
       `SELECT ${VACANCY_FIELDS} FROM vacancies JOIN users ON users.id = vacancies.user_id WHERE vacancies.id IN (${placeholders})`,
       ids
     );
-    res.json({ vacancies: rows });
+    res.json({ vacancies: rows.map((row) => forReader(row, req.user)) });
   })
 );
 
 router.get(
   '/:id',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const id = toId(req.params.id);
     if (id === null) return res.status(404).json({ error: 'Вакансия не найдена' });
@@ -187,7 +192,7 @@ router.get(
     );
     const row = rows[0];
     if (!row) return res.status(404).json({ error: 'Вакансия не найдена' });
-    res.json({ vacancy: row });
+    res.json({ vacancy: forReader(row, req.user) });
   })
 );
 
@@ -382,7 +387,7 @@ router.post(
   })
 );
 
-async function loadOwnedVacancy(req, res) {
+async function loadOwnedVacancy(req, res, { allow = false } = {}) {
   const id = toId(req.params.id);
   if (id === null) {
     res.status(404).json({ error: 'Вакансия не найдена' });
@@ -394,7 +399,7 @@ async function loadOwnedVacancy(req, res) {
     res.status(404).json({ error: 'Вакансия не найдена' });
     return null;
   }
-  if (vacancy.user_id !== req.user.id) {
+  if (vacancy.user_id !== req.user.id && !allow) {
     res.status(403).json({ error: 'Это не ваша вакансия' });
     return null;
   }
@@ -405,7 +410,9 @@ router.patch(
   '/:id',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const vacancy = await loadOwnedVacancy(req, res);
+    const vacancy = await loadOwnedVacancy(req, res, {
+      allow: req.user.role === 'admin' && onlyCloses(req.body),
+    });
     if (!vacancy) return;
 
     const values = [];
@@ -452,6 +459,12 @@ router.patch(
 
     values.push(vacancy.id);
     await db.query(`UPDATE vacancies SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    invalidate('home:');
+    if (req.body.status === 'closed' && vacancy.status === 'open') {
+      const actor = vacancy.user_id === req.user.id ? 'author' : `admin:${req.user.id}`;
+      await moderation.log({ listingType: 'vacancy', listingId: vacancy.id, action: 'closed', actor, reason: 'закрыто на сайте', snapshot: vacancy });
+      closedOnSite('vacancy', vacancy.id);
+    }
 
     const { rows } = await db.query(
       `SELECT ${VACANCY_FIELDS} FROM vacancies JOIN users ON users.id = vacancies.user_id WHERE vacancies.id = $1`,

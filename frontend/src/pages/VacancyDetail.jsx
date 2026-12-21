@@ -12,6 +12,7 @@ import ProfessionArt from '../components/ProfessionArt';
 import { TopBadge } from '../components/ListingCard';
 import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
+import ClosedNotice from '../components/ClosedNotice';
 import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
 import GroupButtons, { GROUPS_HINT, fromWhatsapp } from '../components/GroupButtons';
@@ -44,7 +45,7 @@ const IMPORTED_EMPLOYER = 'Частный работодатель';
 const salaryOf = (value) => (Number(value) >= JUNK_BELOW ? Number(value) : null);
 
 // Столько живёт вакансия из чата: как VACANCY_DAYS в backend/src/staleListings.js.
-const IMPORTED_DAYS = 21;
+const IMPORTED_DAYS = 14;
 const expiresAt = (vacancy) =>
   new Date(new Date(vacancy.bumped_at || vacancy.created_at).getTime() + IMPORTED_DAYS * 24 * 3600 * 1000).toISOString();
 
@@ -63,6 +64,7 @@ export default function VacancyDetail() {
   const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
   const [reportMsg, setReportMsg] = useState('');
+  const [closeError, setCloseError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
@@ -75,7 +77,7 @@ export default function VacancyDetail() {
     setError(null);
     setSimilar([]);
     api
-      .vacancy(id)
+      .vacancy(id, token)
       .then(({ vacancy }) => alive && setVacancy(vacancy))
       .catch((e) => alive && setError(e));
     // С одной вакансии раньше некуда было идти дальше — человек уходил с сайта.
@@ -86,6 +88,8 @@ export default function VacancyDetail() {
     return () => {
       alive = false;
     };
+    // Вход известен с первого кадра (AuthContext), а повтор запроса накрутил бы просмотры.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   async function handleShare() {
@@ -115,6 +119,18 @@ export default function VacancyDetail() {
       setReportMsg(err.message);
     }
     setTimeout(() => setReportMsg(''), 4000);
+  }
+
+  // «Уберите объявление» — закрываем, а не удаляем: пост или ролик с этой ссылкой остаётся.
+  async function handleClose() {
+    if (!window.confirm('Закрыть вакансию? Номер пропадёт с сайта, карточка и посты останутся.')) return;
+    try {
+      const data = await api.setVacancyStatus(vacancy.id, 'closed', token);
+      setVacancy(data.vacancy);
+      window.scrollTo(0, 0);
+    } catch (err) {
+      setCloseError(err.message);
+    }
   }
 
   async function handleSendMessage(e) {
@@ -150,7 +166,7 @@ export default function VacancyDetail() {
       title: vacancy.title,
       description: vacancy.description,
       datePosted: vacancy.created_at,
-      // Вакансию из чата бэкенд закрывает сам через три недели после выхода или
+      // Вакансию из чата бэкенд закрывает сам через две недели после выхода или
       // поднятия, кроме закреплённой (см. backend/src/staleListings.js) — Google
       // должен знать срок, иначе показывает в поиске давно занятые места.
       ...(vacancy.is_imported && !vacancy.pinned ? { validThrough: expiresAt(vacancy) } : {}),
@@ -197,6 +213,8 @@ export default function VacancyDetail() {
   if (!vacancy) return <SkeletonOrderDetail />;
 
   const isOwner = user?.id === vacancy.user_id;
+  const closed = vacancy.status === 'closed';
+  const canClose = !closed && !vacancy.is_example && (isOwner || user?.role === 'admin');
   const views = shownViews(vacancy, isOwner);
   const categoryLanding = landingForCategory(vacancy.category);
   // Вакансию из чата публикует бот от имени админа: переписка на сайте ушла бы
@@ -209,6 +227,7 @@ export default function VacancyDetail() {
         ← Ко всем вакансиям
       </Link>
       <div className="order-detail">
+        {closed && !vacancy.is_example && <ClosedNotice similar={similar.length > 0} />}
         <div className="badges-row">
           <ProfessionArt category={vacancy.category} />
           <div className="badges-list">
@@ -269,9 +288,8 @@ export default function VacancyDetail() {
             Это пример вакансии — он показывает, как выглядит реальное объявление. Откликнуться
             нельзя, отклики на него никто не увидит.
           </p>
-        ) : vacancy.status === 'closed' ? (
-          <p className="status-msg">Эта вакансия уже закрыта.</p>
         ) : (
+          !closed &&
           vacancy.whatsapp_phone && (
             // Панель контакта прилипает к низу экрана: кнопка WhatsApp стояла ниже
             // первого экрана (959 px при 746 видимых), а «Позвонить» не было вовсе —
@@ -309,7 +327,7 @@ export default function VacancyDetail() {
           </div>
         )}
 
-        {!vacancy.is_example && vacancy.status !== 'closed' && (
+        {!vacancy.is_example && !closed && (
           <>
             {!isOwner && chatHere && (
               <div className="apply-box">
@@ -342,7 +360,7 @@ export default function VacancyDetail() {
           </>
         )}
 
-        {!vacancy.is_example && <SafetyNote isImported={vacancy.is_imported} />}
+        {!vacancy.is_example && !closed && <SafetyNote isImported={vacancy.is_imported} />}
 
         {/* single — когда рядом с «Поделиться» никого нет: у примера вакансии
             нет ни кнопки правки, ни жалобы. */}
@@ -363,7 +381,13 @@ export default function VacancyDetail() {
           )}
         </div>
 
-        {!vacancy.is_example && (
+        {canClose && (
+          <button type="button" className="close-listing" onClick={handleClose}>
+            {closeError || 'Закрыть вакансию'}
+          </button>
+        )}
+
+        {!vacancy.is_example && !closed && (
           <p className="hint">
             {!chatHere
               ? 'Звоните или пишите в WhatsApp — регистрация не нужна.'

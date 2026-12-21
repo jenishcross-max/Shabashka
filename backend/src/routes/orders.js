@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, optionalAuth } = require('../middleware/auth');
 const categoriesRepo = require('../categoriesRepo');
 const KNOWN_CITIES = require('../cities');
 const { reportLimiter, listingLimiter } = require('../rateLimit');
@@ -9,6 +9,9 @@ const reportsRepo = require('../reportsRepo');
 const asyncHandler = require('../asyncHandler');
 const { ORDER_FIELDS } = require('../sqlFields');
 const { invalidate } = require('../cache');
+const moderation = require('../moderation');
+const { forReader, onlyCloses } = require('../closedView');
+const { closedOnSite } = require('../staleListings');
 const { abroadWork } = require('../abroad');
 const { forStudents } = require('../students');
 const bump = require('../bump');
@@ -193,6 +196,7 @@ router.get(
 // Пакетная выборка по id (для избранного) — не увеличивает счётчик просмотров
 router.get(
   '/batch',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const ids = String(req.query.ids || '')
       .split(',')
@@ -206,12 +210,13 @@ router.get(
       `SELECT ${ORDER_FIELDS} FROM orders JOIN users ON users.id = orders.user_id WHERE orders.id IN (${placeholders})`,
       ids
     );
-    res.json({ orders: rows });
+    res.json({ orders: rows.map((row) => forReader(row, req.user)) });
   })
 );
 
 router.get(
   '/:id',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const id = toId(req.params.id);
     if (id === null) return res.status(404).json({ error: 'Заказ не найден' });
@@ -223,7 +228,7 @@ router.get(
     );
     const row = rows[0];
     if (!row) return res.status(404).json({ error: 'Заказ не найден' });
-    res.json({ order: row });
+    res.json({ order: forReader(row, req.user) });
   })
 );
 
@@ -360,7 +365,7 @@ router.post(
   })
 );
 
-async function loadOwnedOrder(req, res) {
+async function loadOwnedOrder(req, res, { allow = false } = {}) {
   const id = toId(req.params.id);
   if (id === null) {
     res.status(404).json({ error: 'Заказ не найден' });
@@ -372,7 +377,7 @@ async function loadOwnedOrder(req, res) {
     res.status(404).json({ error: 'Заказ не найден' });
     return null;
   }
-  if (order.user_id !== req.user.id) {
+  if (order.user_id !== req.user.id && !allow) {
     res.status(403).json({ error: 'Это не ваш заказ' });
     return null;
   }
@@ -384,7 +389,9 @@ router.patch(
   '/:id',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const order = await loadOwnedOrder(req, res);
+    const order = await loadOwnedOrder(req, res, {
+      allow: req.user.role === 'admin' && onlyCloses(req.body),
+    });
     if (!order) return;
 
     const values = [];
@@ -431,6 +438,12 @@ router.patch(
 
     values.push(order.id);
     await db.query(`UPDATE orders SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    invalidate('home:');
+    if (req.body.status === 'closed' && order.status === 'open') {
+      const actor = order.user_id === req.user.id ? 'author' : `admin:${req.user.id}`;
+      await moderation.log({ listingType: 'order', listingId: order.id, action: 'closed', actor, reason: 'закрыто на сайте', snapshot: order });
+      closedOnSite('order', order.id);
+    }
 
     const { rows } = await db.query(
       `SELECT ${ORDER_FIELDS} FROM orders JOIN users ON users.id = orders.user_id WHERE orders.id = $1`,

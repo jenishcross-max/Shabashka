@@ -448,7 +448,7 @@ const rowsOf = (buttons, size = 5) => {
 };
 
 // rows — из imports.listPublished; type и url (только у того, что ещё на
-// сайте) добавляет бот. Кнопки 🗑 и 🚫 — ldel и lspm: отчёт о снятии приходит
+// сайте) добавляет бот. 🔒 — закрыть, посты остаются (closeListing.js); 🗑 и 🚫 — ldel и lspm: отчёт о снятии приходит
 // отдельным сообщением, а список остаётся как был — по нему снимают дальше.
 function publishedView({ rows, from = 'groups', page = 0, pages = 1, total = 0, blockDays = 30, now = Date.now() }) {
   const tab = PUBLISHED_TABS[from] || PUBLISHED_TABS.groups;
@@ -461,6 +461,7 @@ function publishedView({ rows, from = 'groups', page = 0, pages = 1, total = 0, 
   const lines = [`${tab.title} — сначала новое · всего ${num(total)}`];
   if (pages > 1) lines.push(`Страница ${page + 1} из ${pages}`);
   lines.push('');
+  const close = [];
   const del = [];
   const junk = [];
   rows.forEach((row, i) => {
@@ -474,13 +475,15 @@ function publishedView({ rows, from = 'groups', page = 0, pages = 1, total = 0, 
     if (from === 'all' && row.source !== 'channel') parts.push('✍️ ваше');
     if (!row.live) parts.push('⌛ уже не на сайте');
     lines.push(parts.join(' · '));
+    if (row.live && row.closeId) close.push({ text: `🔒 ${n}`, callback_data: `cl:${row.closeId}` });
     del.push({ text: `🗑 ${n}`, callback_data: `ldel:${row.id}` });
     // Чёрный список — против спама из групп; своё так не отсеивают.
     if (p.phone && row.source === 'channel') junk.push({ text: `🚫 ${n}`, callback_data: `lspm:${row.id}` });
   });
   lines.push(
     '',
-    `🗑 — снять отовсюду.${junk.length ? ` 🚫 — снять и ${blockDays} дней не брать из групп посты с этим номером.` : ''}`
+    ...(close.length ? ['🔒 — закрыть: на сайте «Вакансия закрыта» без номера, посты и просмотры остаются.'] : []),
+    `🗑 — снять отовсюду вместе с постами.${junk.length ? ` 🚫 — снять и ${blockDays} дней не брать из групп посты с этим номером.` : ''}`
   );
   const nav = [];
   if (page > 1) nav.push({ text: '⏮ Свежие', callback_data: `lp:${from}:0` });
@@ -488,7 +491,7 @@ function publishedView({ rows, from = 'groups', page = 0, pages = 1, total = 0, 
   if (page < pages - 1) nav.push({ text: 'Старее ➡️', callback_data: `lp:${from}:${page + 1}` });
   return {
     text: lines.join('\n'),
-    extra: keyboard([...rowsOf(del), ...rowsOf(junk), ...(nav.length ? [nav] : []), tabs, [BACK]]),
+    extra: keyboard([...rowsOf(close), ...rowsOf(del), ...rowsOf(junk), ...(nav.length ? [nav] : []), tabs, [BACK]]),
   };
 }
 

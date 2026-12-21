@@ -7,6 +7,7 @@ const { invalidate } = require('../cache');
 const bump = require('../bump');
 const storage = require('../photoStorage');
 const { withPhotoUrls } = require('../adsView');
+const { forReader } = require('../closedView');
 const repo = require('../adsRepo');
 const rules = require('../adsRules');
 
@@ -90,7 +91,7 @@ router.get(
       .map((s) => parseInt(s, 10))
       .filter((n) => Number.isInteger(n) && n > 0)
       .slice(0, 100);
-    res.json({ ads: (await repo.batch(ids)).map(withPhotoUrls) });
+    res.json({ ads: (await repo.batch(ids)).map((ad) => withPhotoUrls(forReader(ad, req.user))) });
   })
 );
 
@@ -122,7 +123,7 @@ router.get(
     const isOwner = req.user?.id === ad.user_id;
     if (ad.status === 'removed' && !isOwner) return res.status(404).json(NOT_FOUND);
     if (!isOwner) await repo.addView(ad.id);
-    res.json({ ad: withPhotoUrls(ad) });
+    res.json({ ad: withPhotoUrls(forReader(ad, req.user)) });
   })
 );
 

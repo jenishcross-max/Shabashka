@@ -1,7 +1,7 @@
 // Подписи к постам (см. src/social/video.js).
 //
 // Два разных ограничения. В Instagram подпись длинная, но ссылки в ней не
-// кликабельны — поэтому там телефон и зов в шапку профиля. В Threads пост не
+// кликабельны — поэтому там адрес объявления и зов в шапку профиля. В Threads пост не
 // длиннее 500 знаков, причём эмодзи считаются байтами UTF-8, то есть за четыре;
 // зато ссылка работает, и адрес объявления идёт прямо в тексте.
 //
@@ -12,6 +12,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const video = require('../src/social/video');
+const { forPost, phonesIn } = require('../src/phone');
 
 const parsed = {
   title: 'Нужен сантехник',
@@ -28,10 +29,32 @@ test('в подписи есть всё, по чему на объявление
   assert.match(text, /Нужен сантехник/);
   assert.match(text, /Сантехника · Бишкек/);
   assert.match(text, /2 000 сом/, 'цена с разрядами, а не «2000»');
-  assert.match(text, /\+996700111222/, 'телефон обязателен: ссылки в Instagram не кликаются');
   assert.match(text, /шабашка\.com\/orders\/12/);
   assert.match(text, /#шабашка/);
   assert.doesNotMatch(text, /🧵/, 'в обычном ролике в Threads не зовём');
+});
+
+// Владелец, 21.12.2026: «писать номер не нужно… я удаляю видео, которое может в будущем набирать
+// просмотры». Номер — на сайте, там его закрывают вместе с вакансией.
+test('номер в постах — на сайте, а у платной рекламы — прямо в тексте', () => {
+  const noPhone = { ...parsed, ...forPost({ ...parsed, description: 'Инструмент свой. Тел.: 0700 111 222' }) };
+  const plain = { ...item, parsed: noPhone };
+  for (let i = 0; i < 30; i += 1) {
+    const text = video.caption([plain], null, {});
+    assert.deepEqual(phonesIn(text), [], text);
+    assert.match(text, /\nИнструмент свой\.\n📞 Номер — на сайте: шабашка\.com\/orders\/12\n/);
+    assert.doesNotMatch(text, /номеру выше/);
+  }
+  const post = video.threadsText(noPhone, 'order', 'шабашка.com/orders/12');
+  assert.deepEqual(phonesIn(post), [], post);
+  assert.match(post, /\n📞 Номер — по ссылке ниже\n\nИнструмент свой\.\n\nшабашка\.com\/orders\/12$/);
+
+  assert.match(video.caption([item], null, { ad: true }), /📞 \+996700111222/);
+  assert.match(video.threadsText(parsed, 'order', 'шабашка.com/orders/12', { ad: true }), /📞 \+996700111222/);
+  // Номера в объявлении не было — и обещать его нечего.
+  const none = forPost({ ...parsed, phone: null });
+  assert.doesNotMatch(video.threadsText(none, 'order', 'шабашка.com/orders/12'), /📞/);
+  assert.match(video.caption([{ ...item, parsed: none }], null, {}), /\nшабашка\.com\/orders\/12\n/);
 });
 
 test('рубрика зовёт в Threads сразу после сайта', () => {
@@ -88,8 +111,7 @@ test('пост в Threads укладывается в 500 знаков, счит
   let weight = 0;
   for (const ch of text) weight += ch.codePointAt(0) > 0xffff ? Buffer.byteLength(ch) : 1;
   assert.ok(weight <= 500, `вес поста ${weight}`);
-  assert.match(text, /шабашка\.com\/orders\/12/, 'ссылка в Threads кликается — она обязана остаться');
-  assert.match(text, /\+996700111222/, 'и телефон тоже');
+  assert.match(text, /шабашка\.com\/orders\/12/, 'адрес обязан остаться');
   assert.match(text, /…/, 'обрезанное описание кончается многоточием, а не обрубком');
 });
 

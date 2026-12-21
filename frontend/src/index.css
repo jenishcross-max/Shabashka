@@ -4249,6 +4249,142 @@ label.admin-table-spam {
     font-size: 14px;
   }
 }
+/* «Вакансии дня» — /day и блок на главной (см. pages/Day.jsx, components/DigestList.jsx). Выпуск —
+   плотным списком, как сам пост: пять строк на экране телефона видны сразу. */
+.digest-list {
+  margin: 0;
+  padding: 4px 16px;
+  list-style: none;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(80, 30, 25, 0.09);
+}
+.digest-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+}
+.digest-list li + li {
+  border-top: 1px solid var(--border);
+}
+.digest-n {
+  flex: none;
+  width: 1.1em;
+  text-align: center;
+  font-family: 'Rubik', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--red);
+}
+.digest-list a {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  color: var(--text);
+}
+.digest-title,
+.digest-meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.digest-title {
+  font-weight: 600;
+  font-size: 16px;
+}
+.digest-meta {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.digest-meta b {
+  font-weight: 600;
+  color: var(--text);
+}
+.digest-closed {
+  color: var(--muted);
+}
+.home-day-title {
+  margin: -10px 0 12px;
+  color: var(--muted);
+}
+.digest-skeleton {
+  height: 353px;
+  border-radius: 16px;
+}
+.day-search {
+  width: 100%;
+  margin-bottom: 26px;
+  padding: 14px 16px;
+  border: 1px solid #e3d6d4;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.day-section {
+  margin-bottom: 32px;
+}
+.day-section h2 {
+  margin: 0 0 14px;
+  font-weight: 700;
+  font-size: 22px;
+}
+.day-earlier {
+  margin-top: 12px;
+}
+.day-earlier summary {
+  padding: 8px 0;
+  color: var(--red-dark);
+  font-weight: 600;
+  cursor: pointer;
+}
+.day-earlier h3 {
+  margin: 14px 0 10px;
+  font-size: 17px;
+}
+p.post-item-closed {
+  margin: 0;
+}
+
+/* Закрытое объявление (см. ClosedNotice.jsx) и кнопка «Закрыть» у автора и админа. */
+.closed-notice {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--red-status-bg);
+  color: var(--red-status-text);
+}
+.closed-notice .icon {
+  flex: none;
+}
+.closed-notice strong {
+  font-size: 18px;
+}
+.closed-notice p {
+  margin: 4px 0 0;
+  line-height: 1.45;
+  color: var(--text);
+}
+.close-listing {
+  width: 100%;
+  margin-top: 12px;
+  padding: 13px;
+  border: 1px solid var(--red-status-text);
+  border-radius: 11px;
+  background: #fff;
+  color: var(--red-status-text);
+  font: inherit;
+  font-weight: 600;
+  font-size: 15px;
+  cursor: pointer;
+}
+
 @media (max-width: 720px) {
   .landing-head h1 {
     font-size: 26px;

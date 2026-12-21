@@ -137,6 +137,12 @@
   to = "/index.html"
   status = 200
 
+# «Вакансии дня» — всё, что вышло в Threads и Instagram (см. frontend/src/day.js).
+[[redirects]]
+  from = "/day"
+  to = "/index.html"
+  status = 200
+
 [[redirects]]
   from = "/messages"
   to = "/index.html"

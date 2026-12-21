@@ -13,6 +13,7 @@ const orderRoutes = require('./routes/orders');
 const vacancyRoutes = require('./routes/vacancies');
 const boardRoutes = require('./routes/board');
 const homeRoutes = require('./routes/home');
+const dayRoutes = require('./routes/day');
 const conversationRoutes = require('./routes/conversations');
 const taskRoutes = require('./routes/tasks');
 const adRoutes = require('./routes/ads');
@@ -68,6 +69,7 @@ app.use('/api/social', social.router);
 
 app.use('/api', apiLimiter);
 app.use('/api/home', homeRoutes);
+app.use('/api/day', dayRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/vacancies', vacancyRoutes);

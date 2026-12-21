@@ -123,10 +123,10 @@ test('вакансия из чата — со сроком, как её закр
   };
 
   const fresh = await ldOf({ ...VACANCY, is_imported: true, pinned: 0 });
-  assert.equal(fresh.validThrough, '2026-08-26T10:00:00.000Z', '21 день от выхода');
+  assert.equal(fresh.validThrough, '2026-08-19T10:00:00.000Z', '14 дней от выхода');
 
   const bumped = await ldOf({ ...VACANCY, is_imported: true, pinned: 0, bumped_at: '2026-08-20T10:00:00Z' });
-  assert.equal(bumped.validThrough, '2026-09-10T10:00:00.000Z', 'после поднятия — от поднятия');
+  assert.equal(bumped.validThrough, '2026-09-03T10:00:00.000Z', 'после поднятия — от поднятия');
 
   const pinned = await ldOf({ ...VACANCY, is_imported: true, pinned: 1 });
   assert.equal(pinned.validThrough, undefined, 'закреплённую staleListings не закрывает');
@@ -151,8 +151,9 @@ test('закрытое объявление — превью остаётся, �
   assert.match(html, /og:title" content="Нужен сантехник — Шабашка"/);
   assert.match(html, /2 000 сом/);
 
-  rows.vacancies = [{ ...VACANCY, status: 'closed' }];
+  rows.vacancies = [{ ...VACANCY, status: 'closed', description: 'Нужна официантка. Тел: 0700 123 456' }];
   const closed = await (await get('/vacancies/131')).text();
+  assert.doesNotMatch(closed, /0700 123 456/, 'номер закрытой не показываем и роботам');
   assert.doesNotMatch(closed, /JobPosting/, 'закрытую вакансию Google не покажет в блоке вакансий как открытую');
   rows.vacancies = [{ ...VACANCY, is_example: true }];
   assert.doesNotMatch(await (await get('/vacancies/131')).text(), /JobPosting/, 'пример — не вакансия');

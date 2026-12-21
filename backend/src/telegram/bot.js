@@ -28,6 +28,7 @@ const subscriptions = require('./subscriptions');
 const commands = require('./commands');
 const throttle = require('./throttle');
 const rubrics = require('./rubrics');
+const rubricPosts = require('./rubricPosts');
 const rubricsRepo = require('../rubricsRepo');
 const stories = require('./stories');
 const adRaises = require('./adRaises');
@@ -35,6 +36,7 @@ const taskShare = require('./taskShare');
 const outreach = require('./outreach');
 const groupPost = require('./groupPost');
 const findListing = require('./findListing');
+const closeListing = require('./closeListing');
 const { isBroken, failText } = require('../connection');
 const whatsapp = require('../whatsapp');
 const { channelLink } = require('../whatsapp/channel');
@@ -218,12 +220,22 @@ const findDeps = {
   ...subscriptionDeps,
   esc: tg.esc,
   url: (type, id) => listingUrl(type === 'ad' ? 'board' : type, id),
-  // Снять пришедшее через бота отовсюду — та же дорога, что у «🗑» (ldel).
-  removeImport: async (id) => {
-    const row = await imports.get(id);
-    if (!row || row.status !== 'published') return [];
-    await imports.remove(id);
-    return unpublishLines(row);
+  // «🔒 Закрыть» (см. closeListing.js): посты остаются, пост в группе — «⛔ Набор закрыт».
+  editPost: (messageId, parsed) => markPostClosed(messageId, parsed),
+  postLink: (messageId) => channelPostLink(messageId),
+  postTexts: (ids) => social.postTexts(ids),
+  digests: async (type, id) =>
+    Promise.all(
+      (await rubricPosts.withPhoneOf(type, id)).map(async (post) => ({
+        ...post,
+        link: await social.threadsPermalink(post.id).catch(() => ''),
+      }))
+    ),
+  cancelAd: (importId) => adRaises.cancel(importId),
+  removeThreads: async (importId) => {
+    const row = await imports.get(importId);
+    const away = row ? await social.unpublish({ threadsPostId: row.threads_post_id }) : {};
+    return away.threads ? threadsLine(away.threads) : '🧵 Поста в Threads уже нет.';
   },
   // «t.me/Shabashkacom/123» — наш пост? Тогда его номер.
   ownPost: (post) => {
@@ -1040,7 +1052,7 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
 
   // «🚫 Спам» — снять и больше не брать из групп посты с этим номером (см.
   // blocklist.js). У рекламы такой кнопки нет: её прислали сами.
-  const buttons = [{ text: '🗑 Удалить', callback_data: `del:${id}` }];
+  const buttons = [closeButton(result), { text: '🗑 Удалить', callback_data: `del:${id}` }];
   if (!priority && ready.phone) buttons.push({ text: '🚫 Спам', callback_data: `spm:${id}` });
   const sent = await tg.sendMessage(chatId, lines.join('\n'), {
     reply_markup: { inline_keyboard: [buttons] },
@@ -1054,6 +1066,9 @@ async function publishOne(chatId, id, parsed, priority = false, { quiet = false 
   );
   return result.type;
 }
+
+// «🔒 Закрыть» под карточкой: result — из imports.publish, где «Объявления» зовутся board.
+const closeButton = ({ type, id }) => ({ text: '🔒 Закрыть', callback_data: `cl:${type === 'board' ? 'ad' : type}:${id}` });
 
 // Что в сообщении есть, кроме текста. Нужно только рекламе: обычное объявление
 // бот берёт со скриншота, а видео и гифку разобрать нечем в принципе.
@@ -2293,6 +2308,7 @@ async function onCallback(query) {
   if (await outreach.onCallback(query, subscriptionDeps)) return;
   if (await groupPost.onCallback(query, groupPostDeps)) return;
   if (await findListing.onCallback(query, findDeps)) return;
+  if (await closeListing.onCallback(query, findDeps)) return;
 
   const [action, rawId, arg2, arg3] = String(query.data || '').split(':');
   const chatId = query.message.chat.id;
@@ -2720,6 +2736,8 @@ async function publishedView(from = 'groups', page = 0) {
       ...row,
       type: row.vacancy_id ? 'vacancy' : row.order_id ? 'order' : row.ad_id || row.board_post_id ? 'board' : null,
       url: row.live ? adSiteUrl(row) : '',
+      // Для «🔒»; у записок старой доски закрывать нечего — только снять.
+      closeId: row.vacancy_id ? `vacancy:${row.vacancy_id}` : row.order_id ? `order:${row.order_id}` : row.ad_id ? `ad:${row.ad_id}` : '',
     })),
     from: tab,
     page: current,
@@ -2727,6 +2745,18 @@ async function publishedView(from = 'groups', page = 0) {
     total,
     blockDays: blocklist.DEFAULT_DAYS,
   });
+}
+
+// Чем кончилось удаление поста в Threads (away.threads из social.unpublish).
+function threadsLine(t) {
+  if (t.removed) return '🧵 Пост в Threads удалён.';
+  const open = t.link ? `<a href="${t.link}">откройте пост</a>` : 'найдите пост в профиле';
+  // Отказ по правам — не сбой: у токена нет threads_delete. Говорим, что
+  // сделать с постом сейчас и как сделать, чтобы дальше бот удалял сам.
+  if (t.permission) {
+    return `🧵 Threads: ${open} и удалите. Сам удалить не могу — у ключа Threads нет разрешения threads_delete (как его добавить — в README, «Снятие объявления»).`;
+  }
+  return `⚠️ Threads не отдал пост (${tg.esc(t.reason)}) — ${open} и удалите вручную.`;
 }
 
 // Куда объявление ушло, оттуда его и снимаем. Автор пишет «нашли людей» — и
@@ -2771,23 +2801,12 @@ async function unpublishLines(row) {
     instagramMediaId: row.instagram_media_id,
   });
 
-  if (away.threads) {
-    const t = away.threads;
-    const open = t.link ? `<a href="${t.link}">откройте пост</a>` : 'найдите пост в профиле';
-    if (t.removed) lines.push('🧵 Пост в Threads удалён.');
-    // Отказ по правам — не сбой: у токена нет threads_delete. Говорим, что
-    // сделать с постом сейчас и как сделать, чтобы дальше бот удалял сам.
-    else if (t.permission) {
-      lines.push(
-        `🧵 Threads: ${open} и удалите. Сам удалить не могу — у ключа Threads нет разрешения threads_delete (как его добавить — в README, «Снятие объявления»).`
-      );
-    } else lines.push(`⚠️ Threads не отдал пост (${tg.esc(t.reason)}) — ${open} и удалите вручную.`);
-  }
+  if (away.threads) lines.push(threadsLine(away.threads));
 
-  // Выпуски «Утро», «Вечер» и другие: с 20 декабря 2026 номер стоит и в них. Сами не удаляем —
+  // Выпуски «Утро», «Вечер» и другие: 20 и 21 декабря 2026 номер стоял и в них. Сами не удаляем —
   // в посте ещё четыре чужих объявления, — а говорим, где он остался.
   const listing = row.vacancy_id ? ['vacancy', row.vacancy_id] : ['order', row.order_id];
-  for (const post of await rubrics.postsWith(...listing).catch(() => [])) {
+  for (const post of await rubricPosts.withPhoneOf(...listing).catch(() => [])) {
     const link = await social.threadsPermalink(post.id).catch(() => '');
     lines.push(
       `🧵 Номер есть ещё в выпуске «${tg.esc(post.title)}»${link ? `: <a href="${link}">откройте пост</a>` : ' в Threads'}. ` +

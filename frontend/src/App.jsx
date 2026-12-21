@@ -15,6 +15,7 @@ import Vacancies from './pages/Vacancies';
 import VacancyDetail from './pages/VacancyDetail';
 import Landing from './pages/Landing';
 import Podborka from './pages/Podborka';
+import Day from './pages/Day';
 import NotFound from './pages/NotFound';
 import { SkeletonPage } from './components/Skeleton';
 
@@ -102,6 +103,7 @@ function PublicSite() {
             <Route path="/vacancies/:id" element={<VacancyDetail />} />
             <Route path="/rabota/:slug" element={<Landing />} />
             <Route path="/podborka" element={<Podborka />} />
+            <Route path="/day" element={<Day />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/favorites" element={<Favorites />} />

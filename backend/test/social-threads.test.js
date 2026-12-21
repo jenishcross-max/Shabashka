@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { install, at } = require('./helpers/stub');
+const { phonesIn } = require('../src/phone');
 
 process.env.RENDER_EXTERNAL_URL = 'https://shabashka.test';
 process.env.INSTAGRAM_DAILY_LIMIT = '100';
@@ -107,7 +108,7 @@ const parsed = {
   category: 'Другое',
   city: 'Бишкек',
   budget: 1500,
-  phone: '+996500160633',
+  phone: '+996500000633',
 };
 
 test('обычное объявление уходит в Threads текстом, с тегом «шабашка» и без решёток', async () => {
@@ -466,4 +467,31 @@ test('рубрика отдаёт Threads ссылку для карточки, 
   await social.shareRubric({ text: 'без ссылки' });
   assert.equal(posted[0].opts.link, 'https://x.test/podborka?v=1');
   assert.equal('link' in posted[1].opts, false);
+});
+
+// Владелец, 21.12.2026: номеров в Threads и Instagram нет, вместо них — ссылка на вакансию.
+// Адрес шабашка.com в тексте Threads не нажимается (кириллица), нажимается карточка под постом.
+test('в посте нет номера — ни отдельной строкой, ни из описания, а под ним карточка на вакансию', async () => {
+  posted.length = 0;
+  const withPhone = { ...parsed, title: 'Бариста 0500000633', description: 'Смена 12 часов. Звоните: +996 500 000 633' };
+  await social.shareListing(withPhone, 'vacancy', 'шабашка.com/vacancies/81', { chatId: 1 }, {});
+  await settle();
+  const [post] = posted;
+  assert.deepEqual(phonesIn(post.text), [], post.text);
+  assert.match(post.text, /Вакансия: Бариста\n[^]*📞 Номер — по ссылке ниже\n\nСмена 12 часов\.\n/);
+  assert.equal(post.opts.link, 'https://xn--80aaac0cyed.com/vacancies/81?s=t');
+
+  posted.length = 0;
+  await social.shareListing(parsed, 'vacancy', 'шабашка.com/vacancies/82', { chatId: 1 }, { priority: true });
+  await settle();
+  assert.match(posted.find((p) => p.kind === 'image').text, /📞 \+996500000633/, 'в платной рекламе номер остаётся');
+});
+
+test('в подписи ролика рубрики номеров нет', async () => {
+  reels.length = 0;
+  const item = { id: 7, listingType: 'vacancy', parsed: { ...parsed, description: 'WhatsApp 0500000633' }, siteLink: 'шабашка.com/vacancies/7' };
+  await social.shareRubric({ text: 'Топ', items: [item, item, item], collection: 'Топ-3', cta: 'все вакансии на сайте' });
+  assert.equal(reels.length, 1);
+  assert.deepEqual(phonesIn(reels[0]), [], reels[0]);
+  assert.match(reels[0], /📞 Номер — на сайте: шабашка\.com\/vacancies\/7\n/);
 });

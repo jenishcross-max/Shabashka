@@ -1,5 +1,5 @@
-// «🔎 Найти» — объявление по номеру, ссылке, телефону или словам, и кнопка «🗑»
-// под ним.
+// «🔎 Найти» — объявление по номеру, ссылке, телефону или словам, и под ним кнопки
+// «🔒» (закрыть, посты остаются — closeListing.js) и «🗑» (снять отовсюду).
 //
 // Кнопка стоит внизу экрана (menu.js): нажал — и следующим сообщением написал,
 // что искать. Номер, телефон и ссылку бот узнаёт и без кнопки (looksLikeQuery).
@@ -20,12 +20,13 @@ const db = require('../db');
 const moderation = require('../moderation');
 const { invalidate } = require('../cache');
 const blocklist = require('./blocklist');
+const closeListing = require('./closeListing');
 const { phonesIn, normalizePhone, displayPhone } = require('../phone');
 const { plural, agoText, whenText } = require('./format');
 
 const TTL_MS = 15 * 60 * 1000;
 const LIMIT = 8;
-// Сколько снимаем за раз по «Снять всё с номера».
+// Сколько закрываем за раз по «Закрыть всё с номера».
 const BAN_LIMIT = 30;
 // Длиннее — уже не запрос, а новое объявление (см. onMessage).
 const RETRY_MAX = 60;
@@ -198,7 +199,7 @@ const AGAIN = [
 // Девять цифр кыргызского номера; чужой (+7 в рекламе) — пусто: список ведём по +996.
 const tailOf = (phone) => (normalizePhone(phone) || '').slice(-9);
 
-// Список найденного. Под каждым — «🗑 N»: пришедшее через бота снимает дорога
+// Список найденного. Под каждым — «🔒 N» (закрыть, см. closeListing.js) и «🗑 N»: пришедшее через бота снимает дорога
 // ldel (bot.js) — отовсюду; поданное на сайте — fd:del, только с сайта.
 function resultsView(rows, query, { esc, url }) {
   if (!rows.length) {
@@ -212,6 +213,7 @@ function resultsView(rows, query, { esc, url }) {
     };
   }
   const lines = [`🔎 <b>Нашёл: ${rows.length}</b>${rows.length === LIMIT ? ' (показываю первые)' : ''}`, ''];
+  const close = [];
   const buttons = [];
   rows.forEach((row, i) => {
     const t = TYPES[row.type];
@@ -235,18 +237,21 @@ function resultsView(rows, query, { esc, url }) {
         .join(' · '),
       [ageOf(row.created_at), sourceText(row, esc)].filter(Boolean).join(' · ')
     );
+    if (row.status === 'open') close.push({ text: `🔒 ${n}`, callback_data: `cl:${row.type}:${row.id}` });
     buttons.push({
       text: `🗑 ${n}`,
       callback_data: row.import_id ? `ldel:${row.import_id}` : `fd:del:${row.type}:${row.id}`,
     });
   });
-  lines.push('', '🗑 — снять отовсюду, где висит: сайт, канал, Threads; на ролик в Instagram дам ссылку.');
+  lines.push('');
+  if (close.length) lines.push('🔒 — закрыть: на сайте «Вакансия закрыта» без номера, посты и просмотры остаются.');
+  lines.push('🗑 — снять отовсюду вместе с постами: сайт, канал, Threads; на ролик в Instagram дам ссылку.');
   const rows5 = [];
-  for (let i = 0; i < buttons.length; i += 4) rows5.push(buttons.slice(i, i + 4));
-  // Всё найденное с одного номера — снять разом и больше с него не брать.
+  for (const list of [close, buttons]) for (let i = 0; i < list.length; i += 4) rows5.push(list.slice(i, i + 4));
+  // Всё найденное с одного номера — закрыть разом и больше с него не брать.
   const tails = [...new Set(rows.map((row) => tailOf(row.phone)))];
   if (tails.length === 1 && tails[0].length === 9) {
-    rows5.push([{ text: `🚫 Снять всё с …${tails[0].slice(-6)} и больше не брать`, callback_data: `fd:ban:${tails[0]}` }]);
+    rows5.push([{ text: `🚫 Закрыть всё с …${tails[0].slice(-6)} и больше не брать`, callback_data: `fd:ban:${tails[0]}` }]);
   }
   rows5.push(AGAIN);
   return { text: lines.join('\n'), extra: { reply_markup: { inline_keyboard: rows5 }, disable_web_page_preview: true } };
@@ -289,7 +294,7 @@ const openWith = (tail) => searchWhere({}, `status = 'open' AND ${PHONE_IS}`, [`
 const LISTINGS = ['объявление', 'объявления', 'объявлений'];
 const countText = (n) => `${n} ${plural(n, LISTINGS)}`;
 
-// «🚫 Снять всё с номера»: сначала вопрос — вернуть снятое нельзя.
+// «🚫 Закрыть всё с номера»: сначала вопрос — в списке кнопка стоит рядом с другими.
 async function askBan(chatId, tail, deps) {
   const rows = await openWith(tail);
   const phone = displayPhone(tail);
@@ -298,7 +303,7 @@ async function askBan(chatId, tail, deps) {
     chatId,
     rows.length
       ? [
-          `🚫 <b>Снять ${countText(rows.length)} с номером ${phone}?</b>`,
+          `🚫 <b>Закрыть ${countText(rows.length)} с номером ${phone}?</b>`,
           ...rows.map((row) => `• ${deps.esc(String(row.title || 'без названия').slice(0, 70))}${row.is_ad ? ' — 📣 реклама' : ''}`),
           '',
           after,
@@ -308,7 +313,7 @@ async function askBan(chatId, tail, deps) {
       reply_markup: {
         inline_keyboard: [
           [
-            { text: rows.length ? 'Да, снять' : 'Да, не брать', callback_data: `fd:banok:${tail}` },
+            { text: rows.length ? 'Да, закрыть' : 'Да, не брать', callback_data: `fd:banok:${tail}` },
             { text: '✖️ Отмена', callback_data: 'fd:cancel' },
           ],
         ],
@@ -317,44 +322,36 @@ async function askBan(chatId, tail, deps) {
   );
 }
 
-// Строки отчёта, после которых делать ничего не надо (см. unpublishLines в bot.js).
-const DONE = /^Снято с сайта|удалён\.$|заменил текст|отменены/;
-
-// Номер — в чёрный список первым: пока снимаем, из группы может прийти ещё одно.
-// Одно не снялось — остальные всё равно снимаем, и об этом сказано в отчёте.
+// Номер — в чёрный список первым: пока закрываем, из группы может прийти ещё одно.
+// Одно не закрылось — остальные всё равно закрываем, и об этом сказано в отчёте.
 async function ban(chatId, tail, deps) {
-  await blocklist.add([`+996${tail}`], 'админ снял все объявления номера через поиск');
+  await blocklist.add([`+996${tail}`], 'админ закрыл все объявления номера через поиск');
   const lines = [];
+  const buttons = [];
   let done = 0;
   for (const row of await openWith(tail)) {
     lines.push(`• ${deps.esc(String(row.title || 'без названия').slice(0, 70))}`);
     try {
-      if (row.import_id) {
-        const report = await deps.removeImport(row.import_id);
-        // Удачное не перечисляем — только то, что осталось сделать руками.
-        lines.push(...report.filter((line) => !DONE.test(line)));
-      } else {
-        await moderation.removeWithLog({
-          listingType: row.type,
-          listingId: row.id,
-          actor: 'bot',
-          reason: 'снято через бота: все объявления номера',
-        });
+      const closed = await closeListing.close(row.type, row.id, deps, 'закрыто через бота: все объявления номера');
+      // Удачное не перечисляем — только то, что осталось сделать руками.
+      if (closed) {
+        lines.push(...closed.warn);
+        buttons.push(...closed.buttons);
       }
       done += 1;
     } catch (err) {
-      lines.push(`⚠️ Не снялось: ${deps.esc(err.message)}`);
+      lines.push(`⚠️ Не закрылось: ${deps.esc(err.message)}`);
     }
   }
-  invalidate('home:');
   await deps.send(
     chatId,
     [
-      done ? `🗑 <b>Снял ${countText(done)}</b> с номером ${displayPhone(tail)}` : `🗑 Снимать с номера ${displayPhone(tail)} нечего.`,
+      done ? `🔒 <b>Закрыл ${countText(done)}</b> с номером ${displayPhone(tail)}` : `🔒 Закрывать с номера ${displayPhone(tail)} нечего.`,
       ...lines,
       '',
       `🚫 Номер — в чёрном списке на ${blocklist.DEFAULT_DAYS} дней: посты с ним из групп не беру. Вернуть — /blocklist.`,
-    ].join('\n')
+    ].join('\n'),
+    { disable_web_page_preview: true, ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) }
   );
 }
 
@@ -405,7 +402,7 @@ async function onCallback(query, deps) {
   }
 
   if ((action === 'ban' || action === 'banok') && /^\d{9}$/.test(type || '')) {
-    await deps.answer(query.id, action === 'ban' ? '' : 'Снимаю');
+    await deps.answer(query.id, action === 'ban' ? '' : 'Закрываю');
     await (action === 'ban' ? askBan : ban)(chatId, type, deps);
     return true;
   }

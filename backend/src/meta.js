@@ -7,6 +7,7 @@ const EXPERIENCE_LEVELS = require('./experienceLevels');
 const landings = require('./landings');
 const { BOT_UA_RE } = require('./bots');
 const { VACANCY_DAYS } = require('./staleListings');
+const { forReader } = require('./closedView');
 const salaryUnit = require('./salaryUnit');
 const { IMPORT_HOLD_HOURS } = require('./indexNow');
 
@@ -252,7 +253,8 @@ function listingPage({ path, table, fields, moreHeading, describe }) {
         `SELECT ${fields} FROM ${table} LEFT JOIN users ON users.id = ${table}.user_id WHERE ${table}.id = $1`,
         [id]
       );
-      const item = rows[0];
+      // Закрытое — без номера, как и на сайте (см. closedView.js).
+      const item = rows[0] && forReader(rows[0]);
       if (!item) {
         const { rows: log } = await db.query(
           `SELECT 1 FROM moderation_log

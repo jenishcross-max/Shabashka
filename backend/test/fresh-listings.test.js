@@ -83,24 +83,24 @@ async function order({ days = 0, is_imported = true } = {}) {
 const statusOf = async (table, id) => (await db.query(`SELECT status FROM ${table} WHERE id = $1`, [id])).rows[0].status;
 
 test('старые объявления из чатов закрываются, свои, закреплённые и поднятые — нет', async () => {
-  const oldVacancy = await vacancy({ days: 22 });
-  const freshVacancy = await vacancy({ days: 20 });
+  const oldVacancy = await vacancy({ days: 15 });
+  const freshVacancy = await vacancy({ days: 13 });
   const ownVacancy = await vacancy({ days: 60, is_imported: false });
   const pinnedVacancy = await vacancy({ days: 60, pinned: 1 });
   const bumpedVacancy = await vacancy({ days: 40, bumped_days: 2 });
-  const oldOrder = await order({ days: 15 });
-  const freshOrder = await order({ days: 13 });
+  const oldOrder = await order({ days: 8 });
+  const freshOrder = await order({ days: 6 });
   const ownOrder = await order({ days: 60, is_imported: false });
 
   const closed = await stale.closeStale();
   assert.deepEqual(closed, { vacancies: 1, orders: 1 });
 
-  assert.equal(await statusOf('vacancies', oldVacancy), 'closed', 'вакансия из чата живёт три недели');
+  assert.equal(await statusOf('vacancies', oldVacancy), 'closed', 'вакансия из чата живёт две недели');
   assert.equal(await statusOf('vacancies', freshVacancy), 'open');
   assert.equal(await statusOf('vacancies', ownVacancy), 'open', 'своё автор закрывает сам');
   assert.equal(await statusOf('vacancies', pinnedVacancy), 'open', 'закреплённое — оплачено');
   assert.equal(await statusOf('vacancies', bumpedVacancy), 'open', 'срок считается от поднятия');
-  assert.equal(await statusOf('orders', oldOrder), 'closed', 'разовый заказ — две недели');
+  assert.equal(await statusOf('orders', oldOrder), 'closed', 'разовый заказ — неделю');
   assert.equal(await statusOf('orders', freshOrder), 'open');
   assert.equal(await statusOf('orders', ownOrder), 'open');
 

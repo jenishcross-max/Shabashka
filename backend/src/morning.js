@@ -40,4 +40,8 @@ const headOf = (look, day) => `${lookOf(look).emoji} ${lookOf(look).title} · ${
 const morningHead = (now = Date.now()) => headOf('morning', dayLabel(now));
 const eveningHead = (now = Date.now()) => headOf('evening', dayLabel(now));
 
-module.exports = { morningHead, eveningHead, headOf, lookOf, dayLabel };
+// «Вакансии дня» на сайте: выпуски и всё, что за сутки ушло в Threads и Instagram (см.
+// routes/day.js). list — адрес любого списка сайта.
+const dayUrl = (list) => (list ? list.replace(/\/[^/]*$/, '/day') : '');
+
+module.exports = { dayUrl, morningHead, eveningHead, headOf, lookOf, dayLabel };

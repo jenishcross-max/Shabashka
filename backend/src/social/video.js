@@ -165,7 +165,7 @@ const oneOf = (list) => list[Math.floor(Math.random() * list.length)];
 const CTA_LINES = [
   'Откликнуться — на Шабашка.com, ссылка в шапке профиля.',
   'Все объявления целиком — на Шабашка.com, ссылка в шапке профиля.',
-  'Звоните по номеру выше или заходите на Шабашка.com — ссылка в шапке профиля.',
+  'Номера и условия — на Шабашка.com, в «Вакансиях дня»: ссылка в шапке профиля.',
   'Больше заказов и вакансий — на Шабашка.com, ссылка в шапке профиля.',
   'Свежие объявления каждый день — Шабашка.com, ссылка в шапке профиля.',
 ];
@@ -222,11 +222,10 @@ function captionBlock({ parsed, listingType, siteLink }, index, total) {
   if (meta) lines.push(meta);
   const pay = payText(listingType, parsed.budget);
   if (pay) lines.push(`💰 ${pay}`);
-  // Телефон в подписи обязателен, если он есть: ссылки в Instagram не работают,
-  // и без номера откликнуться прямо из ленты нечем.
+  // Номер — только у платной рекламы, у остальных он на сайте (см. forPost в phone.js).
   if (parsed.phone) lines.push(`📞 ${parsed.phone}`);
   if (parsed.description) lines.push(clampText(parsed.description, descriptionLimit(total)));
-  if (siteLink) lines.push(siteLink);
+  if (siteLink) lines.push(parsed.hasPhone ? `📞 Номер — на сайте: ${siteLink}` : siteLink);
 
   return lines.join('\n');
 }
@@ -307,8 +306,8 @@ function weight(text) {
 const THREADS_LIMIT = 500;
 
 // Текст поста в Threads. От инстаграмной подписи отличается тремя вещами: он
-// короче, в нём прямой адрес объявления, а не «ссылка в профиле» (нажать его нельзя —
-// кириллический адрес Threads ссылкой не считает, см. publish в threads.js), и в нём нет
+// короче, в нём прямой адрес объявления, а не «ссылка в профиле» (нажимается карточка под
+// постом: кириллический адрес Threads ссылкой не считает, см. publish в threads.js), и в нём нет
 // хештегов. Тег у Threads один на пост и уходит отдельным полем (см. cleanTag в
 // threads.js); решётки в тексте, кроме первой, оставались просто словами и
 // занимали место у описания.
@@ -322,7 +321,9 @@ function threadsText(parsed, listingType, siteLink, { ad = false, follow = '', m
   if (meta) head.push(meta);
   const pay = payText(listingType, parsed.budget);
   if (pay) head.push(`💰 ${pay}`);
+  // Номер — у платной рекламы; у остальных он на сайте (см. forPost в phone.js).
   if (parsed.phone) head.push(`📞 ${parsed.phone}`);
+  else if (parsed.hasPhone && siteLink) head.push('📞 Номер — по ссылке ниже');
 
   // Хвост собираем раньше описания: ссылка обязательна, а описание ужимается
   // под остаток. Зов подписаться — прямо перед ссылкой (см. follow.js), зов ко

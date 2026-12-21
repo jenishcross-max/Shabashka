@@ -18,16 +18,20 @@ const find = requireSrc('telegram/findListing.js');
 
 const sent = [];
 const answers = [];
-const removedImports = [];
+const edited = [];
 const deps = {
   send: async (chatId, text, extra) => sent.push({ chatId, text, extra }),
   answer: async (id, text) => answers.push(text),
   esc: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
-  // Снятие пришедшего через бота — дорога bot.js: отовсюду, с отчётом строками.
-  removeImport: async (id) => {
-    removedImports.push(id);
-    return ['Снято с сайта.', '🧵 Пост в Threads удалён.', '🧵 Threads: откройте пост и удалите.', '⚠️ Пост в канале не удалить — уберите вручную.'];
-  },
+  // Закрыть, не удаляя постов, — дорога closeListing.js, у неё свой тест.
+  editPost: async (messageId) => edited.push(Number(messageId)),
+  postLink: (messageId) => `https://t.me/shabashka/${messageId}`,
+  postTexts: async ({ threadsPostId }) => ({
+    threads: threadsPostId ? { text: 'Повар, 0700123456', link: 'https://www.threads.com/post/1790' } : null,
+    instagram: { text: 'Повар', link: '' },
+  }),
+  digests: async () => [],
+  cancelAd: async () => {},
   url: (type, id) => `https://шабашка.com/${{ vacancy: 'vacancies', order: 'orders', ad: 'ads' }[type]}/${id}`,
 };
 const message = (text, chatId = 7) => ({ chat: { id: chatId, type: 'private' }, text });
@@ -94,7 +98,9 @@ test('по номеру — и где висит; пришедшее через 
   const [result] = sent;
   assert.match(result.text, /💼 <a href="https:\/\/шабашка\.com\/vacancies\/\d+">Повар в кафе<\/a>/);
   assert.match(result.text, /вакансия № \d+ · Бишкек · \+996 700 123-456 · висит: сайт, канал, Threads, Instagram/);
+  assert.ok(buttons(result).includes(`cl:vacancy:${ids.fromBot}`), 'закрыть, не трогая постов, — первой кнопкой');
   assert.ok(buttons(result).includes(`ldel:${ids.import}`), 'отовсюду — той же дорогой, что в «Опубликованном»');
+  assert.match(result.text, /🔒 — закрыть: [^\n]*посты и просмотры остаются/);
   // Тот же номер у заказа — тоже в списке: какой из двух снимать, видно по метке.
   assert.match(result.text, new RegExp(`заказ № ${ids.order} · Ош`));
   assert.ok(buttons(result).includes(`fd:del:order:${ids.order}`));
@@ -114,8 +120,8 @@ test('кнопка, потом запрос: телефон и слова; не 
   assert.match(sent[1].text, /🧰 .*Поклеить обои.*\nзаказ № \d+ · Ош · \+996700999888 · висит: сайт/);
   assert.deepEqual(
     buttons(sent[1]),
-    [`fd:del:order:${ids.order}`, 'fd:ban:700999888', 'fd:start', 'm:home'],
-    'с сайта — своей кнопкой; «снять всё с номера», «искать ещё» и меню'
+    [`cl:order:${ids.order}`, `fd:del:order:${ids.order}`, 'fd:ban:700999888', 'fd:start', 'm:home'],
+    'закрыть; удалить с сайта — своей кнопкой; «закрыть всё с номера», «искать ещё» и меню'
   );
 
   assert.equal(await find.onMessage(message('просто сообщение'), deps), false, 'без кнопки — не наше');
@@ -146,7 +152,7 @@ test('по словам: «нужны 10 парней» находит «Тре�
   sent.length = 0;
   await find.onMessage(message('/find нужны 10 парней'), deps);
   assert.match(sent[0].text, /Требуется грузчики срочно - 10 парней/);
-  assert.equal(buttons(sent[0])[0], `fd:del:order:${movers}`);
+  assert.equal(buttons(sent[0])[0], `cl:order:${movers}`);
 
   sent.length = 0;
   await find.onMessage(message('/find грузчик парни'), deps);
@@ -244,8 +250,9 @@ test('узнаёт запрос без кнопки: номер, телефон,
 });
 
 // Люди пишут «я не выкладывал это объявление»: снять одно мало — завтра бот
-// возьмёт из группы такое же с тем же номером.
-test('«Снять всё с номера»: спрашивает, снимает открытое и больше не берёт', async () => {
+// возьмёт из группы такое же с тем же номером. С 21 декабря 2026 — закрывает, а не удаляет:
+// владелец терял просмотры, удаляя посты.
+test('«Закрыть всё с номера»: спрашивает, закрывает открытое и больше не берёт', async () => {
   const add = (title, status) =>
     db.query(
       `INSERT INTO vacancies (user_id, title, description, category, employment_type, city, work_format, experience, whatsapp_phone, status)
@@ -257,27 +264,27 @@ test('«Снять всё с номера»: спрашивает, снимае�
 
   sent.length = 0;
   answers.length = 0;
-  removedImports.length = 0;
+  edited.length = 0;
   blocked.length = 0;
   await find.onCallback(press('fd:ban:700123456'), deps);
-  assert.match(sent[0].text, /Снять 2 объявления с номером \+996 700 123 456/);
+  assert.match(sent[0].text, /Закрыть 2 объявления с номером \+996 700 123 456/);
   assert.deepEqual(buttons(sent[0]), ['fd:banok:700123456', 'fd:cancel']);
-  assert.equal(removedImports.length, 0, 'пока только спросили');
+  assert.equal(edited.length, 0, 'пока только спросили');
 
   await find.onCallback(press('fd:banok:700123456'), deps);
-  assert.deepEqual(removedImports, [ids.import], 'пришедшее через бота — отовсюду');
-  assert.equal((await db.query('SELECT 1 FROM vacancies WHERE id = $1', [open])).rowCount, 0);
-  assert.equal((await db.query('SELECT 1 FROM vacancies WHERE id = $1', [closed])).rowCount, 1, 'закрытое уже не видно');
+  assert.deepEqual(edited, [55], 'пост в группе — «Набор закрыт»');
+  const { rows: after } = await db.query('SELECT id, status FROM vacancies WHERE id = ANY($1::int[])', [[ids.fromBot, open, closed]]);
+  assert.deepEqual(after.map((row) => row.status), ['closed', 'closed', 'closed'], 'строки на месте: посты ведут на них');
   assert.deepEqual(blocked[0].phones, ['+996700123456']);
   const report = sent.at(-1).text;
-  assert.match(report, /Снял 2 объявления/);
-  assert.match(report, /Повар в кафе[^]*⚠️ Пост в канале не удалить/, 'что убрать руками — сказано');
-  assert.match(report, /Threads: откройте пост и удалите/);
-  assert.doesNotMatch(report, /Снято с сайта|Threads удалён/, 'удачное не перечисляем');
+  assert.match(report, /Закрыл 2 объявления/);
+  assert.match(report, /Повар в кафе[^]*⚠️ В <a href="[^"]*1790">посте Threads<\/a> стоит номер/, 'что осталось руками — сказано');
+  assert.doesNotMatch(report, /просмотры не пропадут/, 'удачное не перечисляем');
+  assert.deepEqual(buttons(sent.at(-1)), [`cl:th:${ids.import}`]);
   assert.match(report, /30 дней/);
 });
 
-test('«Снять всё»: платную рекламу называет, а номеру не из Кыргызстана не предлагает', async () => {
+test('«Закрыть всё»: платную рекламу называет, а номеру не из Кыргызстана не предлагает', async () => {
   const add = async (title, phone) =>
     (
       await db.query(

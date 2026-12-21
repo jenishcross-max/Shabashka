@@ -20,6 +20,9 @@ export default function Footer() {
           <h4>Разделы</h4>
           <ul>
             <li>
+              <Link to="/day">Вакансии дня</Link>
+            </li>
+            <li>
               <Link to="/tasks">Биржа услуг</Link>
             </li>
             <li>

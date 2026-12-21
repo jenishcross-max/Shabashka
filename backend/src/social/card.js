@@ -986,7 +986,6 @@ const morningTop = (h) => (h === DH ? 300 : Math.round((h - MORNING_BLOCK) / 2))
 
 // Разметка списка: кегли и строки считаем один раз на ролик — от времени они
 // не зависят.
-const PHONE_FONT = `44px ${BOLD}`;
 function morningLayout(ctx, m, h, top = morningTop(h)) {
   const NUM_W = 70;
 
@@ -1007,26 +1006,17 @@ function morningLayout(ctx, m, h, top = morningTop(h)) {
   const rowsTop = ruleY + 40;
   const rowsBottom = top + MORNING_BLOCK - (m.note ? 110 : 30);
   const rowH = Math.min(176, Math.floor((rowsBottom - rowsTop) / Math.max(n, 1)));
-  // Номер есть только у историй (см. telegram/stories.js): справа, на строке с суммой. С ним суммы
-  // мельче у всех строк сразу — иначе каждая вышла бы своего размера.
-  const payMost = m.rows.some((row) => row.phone) ? 52 : 64;
   const rows = m.rows.map((row, i) => {
-    const phone = row.phone || '';
-    ctx.font = PHONE_FONT;
-    const phoneLeft = PAD + MAXW - (phone ? ctx.measureText(phone).width : 0);
-    const payMax = phoneLeft - (phone ? 24 : 0) - PAD - NUM_W;
-    let paySize = payMost;
+    let paySize = 64;
     ctx.font = `${paySize}px ${BOLD}`;
-    while (paySize > (phone ? 36 : 44) && ctx.measureText(row.pay || '').width > payMax) {
+    while (paySize > 44 && ctx.measureText(row.pay || '').width > MAXW - NUM_W) {
       paySize -= 4;
       ctx.font = `${paySize}px ${BOLD}`;
     }
-    const pay = ellipsize(ctx, row.pay || '', payMax);
-    const payRight = PAD + NUM_W + ctx.measureText(pay).width;
+    const pay = ellipsize(ctx, row.pay || '', MAXW - NUM_W);
     ctx.font = `42px ${REGULAR}`;
     const title = ellipsize(ctx, listTitle(row.title), MAXW - NUM_W);
-    const y = rowsTop + i * rowH;
-    return { y, baseline: y + payMost, pay, paySize, payRight, title, phone, phoneLeft };
+    return { y: rowsTop + i * rowH, pay, paySize, title };
   });
 
   return { top, head, headSize, headTop, headLeading, ruleY, rows, rowH, NUM_W, noteY: top + MORNING_BLOCK - 34 };
@@ -1068,21 +1058,16 @@ function drawMorning(ctx, t, m, h, L) {
   ctx.fillStyle = rgba(colors.amber, 0.12 * easeOut(ap) + 0.04);
   // Рамка — от верха суммы до низа должности с полями по 14 точек.
   const hl = L.rows[active];
-  roundRect(ctx, PAD - 28, hl.y + 4, MAXW + 56, hl.baseline - hl.y + 56 + 24 - 4, 22);
+  roundRect(ctx, PAD - 28, hl.y + 4, MAXW + 56, hl.paySize + 56 + 24 - 4, 22);
 
   L.rows.forEach((row, i) => {
-    const { baseline } = row;
+    const baseline = row.y + row.paySize;
     ctx.font = `40px ${SEMI}`;
     ctx.fillStyle = rgba(colors.cream, 0.5);
     ctx.fillText(String(i + 1), PAD, baseline);
     ctx.font = `${row.paySize}px ${BOLD}`;
     ctx.fillStyle = colors.amber;
     ctx.fillText(row.pay, PAD + L.NUM_W, baseline);
-    if (row.phone) {
-      ctx.font = PHONE_FONT;
-      ctx.fillStyle = colors.cream;
-      ctx.fillText(row.phone, row.phoneLeft, baseline);
-    }
     ctx.font = `42px ${REGULAR}`;
     ctx.fillStyle = colors.cream;
     ctx.fillText(row.title, PAD + L.NUM_W, baseline + 56);
@@ -1367,20 +1352,12 @@ async function renderStoryWith(draw) {
   return { image, thumbnail, width: DW, height: DH };
 }
 
-// Разметка списка истории — отдельно, чтобы тест видел, что сумма не наехала на номер.
-function storyLayout(morning) {
-  ensureFonts();
-  return morningLayout(createCanvas(DW, DH).getContext('2d'), morning, DH, STORY_TOP);
-}
-
-// Список «сумма — должность»: тот же кадр, что открывает ролик выпуска, и номера. Нажать на
-// картинку нельзя, поэтому номер должен быть на ней самой.
+// Список «сумма — должность»: тот же кадр, что открывает ролик выпуска.
 function renderStory(morning) {
   return renderStoryWith((ctx) => {
     const colors = LOOK_COLORS[morning.look] || LOOK_COLORS.morning;
-    drawMorning(ctx, MORNING_COVER_AT, morning, DH, storyLayout(morning));
-    const phones = morning.rows.some((row) => row.phone);
-    storyFoot(ctx, `${phones ? 'Условия' : 'Телефоны'} — на сайте шабашка.com`, colors.amber, colors.bg);
+    drawMorning(ctx, MORNING_COVER_AT, morning, DH, morningLayout(ctx, morning, DH, STORY_TOP));
+    storyFoot(ctx, 'Номера — на шабашка.com/day', colors.amber, colors.bg);
   });
 }
 
@@ -1389,6 +1366,6 @@ function stillName() {
 }
 
 module.exports = {
-  createRenderer, renderStill, renderMorningStill, renderStory, storyLayout, stillName, listTitle, MORNING_COVER_AT,
+  createRenderer, renderStill, renderMorningStill, renderStory, stillName, listTitle, MORNING_COVER_AT,
   totalSeconds, collectionTitle, isStudentBatch, dayLabel, W, H, FPS, COVER_AT, INTRO_SECONDS, MORNING_SECONDS,
 };

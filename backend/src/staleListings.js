@@ -18,20 +18,28 @@ const spamSweep = require('./spamSweep');
 const { titleKey } = require('./telegram/imports');
 const feedStats = require('./telegram/feedStats');
 
-// Вакансия — три недели: набор на смены идёт неделями. Разовый заказ — две:
-// за это время его либо сделали, либо он уже никому не нужен.
-const VACANCY_DAYS = 21;
-const ORDER_DAYS = 14;
+// Вакансия — две недели, разовый заказ — одна. До 21 декабря 2026 было три и две, и владелец
+// заметил, что «там очень много старых»: 141 вакансия из 461 висела дольше двух недель. Кто ещё
+// набирает, пишет в группу снова — и карточка поднимается, срок идёт заново.
+const VACANCY_DAYS = 14;
+const ORDER_DAYS = 7;
 const EVERY_MS = 60 * 60 * 1000;
+
+// За проход бот правит не больше 40 постов (CLOSED_EDITS_MAX в bot.js), и пост, которому места не
+// хватило, остался бы с номером. Поэтому закрываем порциями, сначала старое, остальное — через час.
+const PER_PASS = { vacancies: 30, orders: 10 };
 
 const closeIn = async (table, days) =>
   (
     await db.query(
       `UPDATE ${table} SET status = 'closed'
-        WHERE status = 'open' AND is_imported AND pinned = 0
-          AND COALESCE(bumped_at, created_at) < NOW() - make_interval(days => $1::int)
+        WHERE id IN (
+          SELECT id FROM ${table}
+           WHERE status = 'open' AND is_imported AND pinned = 0
+             AND COALESCE(bumped_at, created_at) < NOW() - make_interval(days => $1::int)
+           ORDER BY COALESCE(bumped_at, created_at), id LIMIT $2)
         RETURNING id`,
-      [days]
+      [days, PER_PASS[table]]
     )
   ).rows.map((row) => row.id);
 
@@ -40,6 +48,13 @@ const closeIn = async (table, days) =>
 let onClosed = async () => {};
 function setOnClosed(fn) {
   onClosed = typeof fn === 'function' ? fn : async () => {};
+}
+
+// Закрыли на сайте кнопкой: пост в группе — тоже на «⛔ Набор закрыт».
+function closedOnSite(type, id) {
+  onClosed({ vacancy: [], order: [], [type]: [id] }).catch((err) =>
+    console.error('[закрыто] пост не поправить:', err.message)
+  );
 }
 
 async function closeStale() {
@@ -63,9 +78,6 @@ async function closeStale() {
 // Закрываем, если объявления нет и в одной из оставшихся групп. Реклама и закреплённое — не отсюда.
 const REMOVED_GROUPS = ['Jumush_BishkekKg', 'shveyiabishkek', 'shveya_bishkekkg'];
 const GOOD_GROUPS = ['Rabota_Bishkeke', 'bishkek_jumush', 'bishkekcareer'];
-// За проход бот правит не больше 40 постов (CLOSED_EDITS_MAX в bot.js), и пост, которому места не
-// хватило, остался бы с номером. Поэтому закрываем порциями, остальное — через час.
-const PER_PASS = { vacancies: 30, orders: 10 };
 const fromGroups = (groups) => `^https?://t\\.me/(${groups.join('|')})/`;
 
 async function closeRemoved() {
@@ -186,4 +198,4 @@ function start() {
   setInterval(run, EVERY_MS).unref();
 }
 
-module.exports = { closeStale, closeRepeats, closeRemoved, start, setOnClosed, VACANCY_DAYS, ORDER_DAYS };
+module.exports = { closeStale, closeRepeats, closeRemoved, closedOnSite, start, setOnClosed, VACANCY_DAYS, ORDER_DAYS };

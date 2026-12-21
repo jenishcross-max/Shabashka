@@ -10,6 +10,7 @@ import ProfessionArt from '../components/ProfessionArt';
 import { TopBadge } from '../components/ListingCard';
 import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
+import ClosedNotice from '../components/ClosedNotice';
 import GroupButtons, { GROUPS_HINT, fromWhatsapp } from '../components/GroupButtons';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { useMeta } from '../useMeta';
@@ -37,6 +38,7 @@ export default function OrderDetail() {
   const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
   const [reportMsg, setReportMsg] = useState('');
+  const [closeError, setCloseError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
@@ -49,7 +51,7 @@ export default function OrderDetail() {
     setError(null);
     setSimilar([]);
     api
-      .order(id)
+      .order(id, token)
       .then(({ order }) => alive && setOrder(order))
       .catch((e) => alive && setError(e));
     api
@@ -59,6 +61,8 @@ export default function OrderDetail() {
     return () => {
       alive = false;
     };
+    // Вход известен с первого кадра (AuthContext), а повтор запроса накрутил бы просмотры.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   async function handleShare() {
@@ -90,6 +94,18 @@ export default function OrderDetail() {
     setTimeout(() => setReportMsg(''), 4000);
   }
 
+  // «Уберите объявление» — закрываем, а не удаляем: пост или ролик с этой ссылкой остаётся.
+  async function handleClose() {
+    if (!window.confirm('Закрыть заказ? Номер пропадёт с сайта, карточка и посты останутся.')) return;
+    try {
+      const data = await api.setOrderStatus(order.id, 'closed', token);
+      setOrder(data.order);
+      window.scrollTo(0, 0);
+    } catch (err) {
+      setCloseError(err.message);
+    }
+  }
+
   async function handleSendMessage(e) {
     e.preventDefault();
     if (!draft.trim() || sending) return;
@@ -118,6 +134,8 @@ export default function OrderDetail() {
   if (!order) return <SkeletonOrderDetail />;
 
   const isOwner = user?.id === order.user_id;
+  const closed = order.status === 'closed';
+  const canClose = !closed && !order.is_example && (isOwner || user?.role === 'admin');
   const views = shownViews(order, isOwner);
   // Как у вакансии: заказ из чата публикует бот от имени админа, и переписка на
   // сайте ушла бы ему. Есть номер — остаются звонок и WhatsApp.
@@ -129,6 +147,7 @@ export default function OrderDetail() {
         ← Ко всем заказам
       </Link>
       <div className="order-detail">
+        {closed && !order.is_example && <ClosedNotice order similar={similar.length > 0} />}
         <div className="badges-row">
           <ProfessionArt category={order.category} />
           <div className="badges-list">
@@ -168,9 +187,7 @@ export default function OrderDetail() {
             Это пример объявления — он показывает, как выглядит реальный заказ. Написать по нему
             нельзя, откликов на него никто не увидит.
           </p>
-        ) : order.status === 'closed' ? (
-          <p className="status-msg">Этот заказ уже закрыт.</p>
-        ) : (
+        ) : closed ? null : (
           <>
             {order.whatsapp_phone && (
               // Прилипает к низу экрана, как у вакансии (см. VacancyDetail.jsx).
@@ -233,7 +250,7 @@ export default function OrderDetail() {
           </div>
         )}
 
-        {!order.is_example && <SafetyNote isImported={order.is_imported} />}
+        {!order.is_example && !closed && <SafetyNote isImported={order.is_imported} />}
 
         <div className="secondary-actions">
           <button type="button" onClick={handleShare}>
@@ -252,7 +269,13 @@ export default function OrderDetail() {
           )}
         </div>
 
-        {!order.is_example && (
+        {canClose && (
+          <button type="button" className="close-listing" onClick={handleClose}>
+            {closeError || 'Закрыть заказ'}
+          </button>
+        )}
+
+        {!order.is_example && !closed && (
           <p className="hint">
             {!chatHere
               ? 'Звоните или пишите в WhatsApp — регистрация не нужна.'

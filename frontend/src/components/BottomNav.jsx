@@ -22,7 +22,7 @@ function Icon({ name }) {
   );
 }
 
-const WORK_PATHS = ['/orders', '/vacancies', '/tasks'];
+const WORK_PATHS = ['/orders', '/vacancies', '/tasks', '/day', '/podborka'];
 const PROFILE_PATHS = ['/messages', '/favorites', '/my-', '/login', '/register', '/admin'];
 
 // Нижняя панель на телефоне — вместо бургера: пять кнопок под большим пальцем,

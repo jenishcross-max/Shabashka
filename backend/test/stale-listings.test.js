@@ -46,15 +46,15 @@ const linked = async (vacancyId, { isAd = false } = {}) =>
 const status = async (id) => (await db.query('SELECT status FROM vacancies WHERE id = $1', [id])).rows[0].status;
 
 test('копии с того же номера и с тем же заголовком закрываются, свежая остаётся', async () => {
-  const oldest = await vacancy('Продавец-консультант', '+996 508 012 004', { daysAgo: 9 });
-  const older = await vacancy('ПРОДАВЕЦ консультант!', '0508012004', { daysAgo: 5 });
-  const newest = await vacancy('Продавец-консультант', '+996508012004', { daysAgo: 1 });
+  const oldest = await vacancy('Продавец-консультант', '+996 500 000 104', { daysAgo: 9 });
+  const older = await vacancy('ПРОДАВЕЦ консультант!', '0500000104', { daysAgo: 5 });
+  const newest = await vacancy('Продавец-консультант', '+996500000104', { daysAgo: 1 });
   const importOld = await linked(oldest);
   // Другой заголовок у того же номера — другая вакансия.
-  const cashier = await vacancy('Кассир', '+996508012004', { daysAgo: 3 });
+  const cashier = await vacancy('Кассир', '+996500000104', { daysAgo: 3 });
   // Поданное на сайте и закреплённое (за него заплатили) не трогаем.
-  const site = await vacancy('Продавец-консультант', '+996508012004', { daysAgo: 4, imported: false });
-  const pinned = await vacancy('Продавец-консультант', '+996508012004', { daysAgo: 6, pinned: 1 });
+  const site = await vacancy('Продавец-консультант', '+996500000104', { daysAgo: 4, imported: false });
+  const pinned = await vacancy('Продавец-консультант', '+996500000104', { daysAgo: 6, pinned: 1 });
   // Платная реклама поднимается и снимается по-своему (adRaises.js).
   const paidA = await vacancy('Официант', '+996700999888', { daysAgo: 4 });
   const paidB = await vacancy('Официант', '+996700999888', { daysAgo: 2 });
@@ -80,9 +80,9 @@ test('копии с того же номера и с тем же заголов�
 });
 
 test('свежей считается поднятая, а не созданная последней', async () => {
-  const bumped = await vacancy('Курьерлерди жумушка алабыз', '0702607005', { daysAgo: 15 });
+  const bumped = await vacancy('Курьерлерди жумушка алабыз', '0700000205', { daysAgo: 15 });
   await db.query("UPDATE vacancies SET bumped_at = NOW() - INTERVAL '1 hour' WHERE id = $1", [bumped]);
-  const created = await vacancy('Курьерлерди жумушка алабыз', '0702607005', { daysAgo: 2 });
+  const created = await vacancy('Курьерлерди жумушка алабыз', '0700000205', { daysAgo: 2 });
   assert.equal(await stale.closeRepeats(), 1);
   assert.equal(await status(bumped), 'open');
   assert.equal(await status(created), 'closed');
@@ -134,6 +134,39 @@ test('копия платной рекламы — только старше н�
   for (const { id } of [raised, week, fresh, only]) assert.equal(await status(id), 'open', `#${id}`);
   const { rows } = await db.query('SELECT vacancy_id FROM imported_listings WHERE id = $1', [old.importId]);
   assert.equal(rows[0].vacancy_id, old.id, 'у рекламы своя карточка: в «📣 Реклама» она остаётся собой');
+});
+
+// 21 декабря 2026 владелец: «там очень много старых вакансий». Из 461 открытой 141 была старше двух
+// недель. Закрываем порциями: бот за проход правит не больше 40 постов в группе (PER_PASS).
+test('старое из чатов закрывается: вакансия — через две недели, заказ — через неделю, порциями', async () => {
+  for (const table of ['vacancies', 'orders']) await db.query(`UPDATE ${table} SET status = 'closed'`); // из тестов выше
+  const closedIds = [];
+  stale.setOnClosed(async (ids) => closedIds.push(ids));
+  const old = [];
+  for (let i = 0; i < 32; i += 1) old.push(await vacancy(`Старая ${i}`, `07770000${10 + i}`, { daysAgo: 60 - i }));
+  const fresh = await vacancy('Свежая', '0777000099', { daysAgo: 13 });
+  const bumped = await vacancy('Поднятая', '0777000098', { daysAgo: 40 });
+  await db.query("UPDATE vacancies SET bumped_at = NOW() - INTERVAL '3 days' WHERE id = $1", [bumped]);
+  const site = await vacancy('С сайта', '0777000097', { daysAgo: 40, imported: false });
+  const pinned = await vacancy('Закреплённая', '0777000096', { daysAgo: 40, pinned: 1 });
+  const order = async (daysAgo) =>
+    (
+      await db.query(
+        `INSERT INTO orders (user_id, title, description, category, city, whatsapp_phone, is_imported, created_at)
+         VALUES ($1, 'Разгрузить', 'Описание', 'Другое', 'Бишкек', $3, true, NOW() - make_interval(days => $2::int)) RETURNING id`,
+        [owner, daysAgo, `05550000${10 + daysAgo}`]
+      )
+    ).rows[0].id;
+  const oldOrder = await order(8);
+  const freshOrder = await order(6);
+
+  assert.deepEqual(await stale.closeStale(), { vacancies: 30, orders: 1 });
+  assert.deepEqual([...closedIds[0].vacancy].sort((a, b) => a - b), old.slice(0, 30), 'сначала самые старые');
+  assert.deepEqual(closedIds[0].order, [oldOrder]);
+  assert.deepEqual(await stale.closeStale(), { vacancies: 2, orders: 0 }, 'остальные — следующим проходом');
+  for (const id of [fresh, bumped, site, pinned]) assert.equal(await status(id), 'open', `#${id}`);
+  assert.equal((await db.query('SELECT status FROM orders WHERE id = $1', [freshOrder])).rows[0].status, 'open');
+  stale.setOnClosed(null);
 });
 
 // 19 декабря 2026 владелец оставил три группы; вышедшее из убранных висело дальше, и по номерам
