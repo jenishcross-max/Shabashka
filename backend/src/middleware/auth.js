@@ -1,14 +1,23 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
+// Ключ, которым подписан вход на сайт: кто его знает, тот входит под любым именем, и админом тоже.
+// Репозиторий открытый, поэтому запасного ключа в коде нет, а слова из примера ключом не считаются.
+// Переменной нет — выводим ключ из секретов, которые знает только сервер (так же, как секрет
+// вебхука, см. telegram/index.js): он одинаковый у старого и нового процесса при выкладке, и
+// настраивать ничего не нужно. Нет и секретов — ключ случайный, до перезапуска.
+const NOT_A_SECRET = ['dev-secret-change-me', 'change-me-to-a-long-random-string'];
 
-// Запасной ключ лежит в открытом репозитории: с ним любой подпишет себе токен
-// админа. На Render ключ генерирует render.yaml, но если сервис когда-нибудь
-// поднимут без переменной, это должно быть видно в логах сразу.
-if (!process.env.JWT_SECRET && (process.env.RENDER || process.env.NODE_ENV === 'production')) {
-  console.error('[auth] ВНИМАНИЕ: JWT_SECRET не задан — токены подписаны общеизвестным ключом. Задайте JWT_SECRET на Render.');
+function jwtSecret(env = process.env) {
+  const given = String(env.JWT_SECRET || '').trim();
+  if (given && !NOT_A_SECRET.includes(given)) return given;
+  const seed = [env.TELEGRAM_BOT_TOKEN, env.DATABASE_URL].filter(Boolean).join('\n');
+  if (!seed) return crypto.randomBytes(48).toString('hex');
+  return crypto.createHmac('sha256', seed).update('shabashka-site-login').digest('hex');
 }
+
+const JWT_SECRET = jwtSecret();
 
 function signToken(user) {
   return jwt.sign({ id: user.id }, JWT_SECRET, { expiresIn: '30d' });
@@ -63,4 +72,4 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-module.exports = { signToken, requireAuth, optionalAuth, requireAdmin, JWT_SECRET };
+module.exports = { signToken, requireAuth, optionalAuth, requireAdmin, jwtSecret };
