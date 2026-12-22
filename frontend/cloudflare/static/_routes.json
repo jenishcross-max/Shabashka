@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": ["/assets/*", "/logo.svg", "/og-image.jpg", "/64412c0648dbb637141653081f130bb6.txt"]
+}
