@@ -53,7 +53,7 @@ function describe(listingType, snap) {
   return one.length > 120 ? `${one.slice(0, 120)}…` : one;
 }
 
-// action: removed | hidden | closed | dismissed. actor: admin:<id> | bot | author.
+// action: removed | hidden | closed | reopened | dismissed. actor: admin:<id> | bot | author.
 // snapshot можно передать готовым — если объявление уже прочитано или уже удалено
 // и читать его больше негде.
 async function log({ listingType, listingId, action, actor, reason = null, snapshot: given }) {
@@ -89,8 +89,41 @@ async function closeWithLog({ listingType, listingId, actor, reason = null }) {
   return snap;
 }
 
+// Снято ли заказ или вакансия по жалобе. Статус у них один на всех — «закрыто», и без этой проверки
+// автор открывал снятое модератором снова одной кнопкой. Админ открыл сам — запрет снят.
+async function hiddenByAdmin(listingType, listingId) {
+  const { rows } = await db.query(
+    `SELECT action FROM moderation_log
+      WHERE listing_type = $1 AND listing_id = $2 AND action IN ('hidden', 'reopened')
+      ORDER BY id DESC LIMIT 1`,
+    [listingType, listingId]
+  );
+  return rows.length > 0 && rows[0].action === 'hidden';
+}
+const HIDDEN_ERROR = 'Объявление снял модератор после жалобы, открыть его снова нельзя';
+
+// Открыто ли объявление — перед публикацией из очереди соцсетей (см. setOpenCheck в social/index.js).
+// section — раздел из адреса на сайте; удалённое — не открыто.
+const SECTIONS = new Set(['vacancies', 'orders', 'ads']);
+async function isOpen(section, id) {
+  if (!SECTIONS.has(section)) return true;
+  const { rows } = await db.query(`SELECT status FROM ${section} WHERE id = $1`, [id]);
+  return rows.length > 0 && rows[0].status === 'open';
+}
+
 function labelFor(listingType) {
   return SOURCES[listingType] ? SOURCES[listingType].label : listingType;
 }
 
-module.exports = { snapshot, describe, log, removeWithLog, closeWithLog, labelFor, LISTING_TYPES };
+module.exports = {
+  snapshot,
+  describe,
+  log,
+  removeWithLog,
+  closeWithLog,
+  hiddenByAdmin,
+  HIDDEN_ERROR,
+  isOpen,
+  labelFor,
+  LISTING_TYPES,
+};

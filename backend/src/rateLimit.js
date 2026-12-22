@@ -1,4 +1,15 @@
-const rateLimit = require('express-rate-limit');
+const { isIP } = require('net');
+const { rateLimit: limiter, ipKeyGenerator } = require('express-rate-limit');
+
+// Чей это запрос. Render стоит за Cloudflare, и req.ip — адрес его сервера: один человек получал
+// новый счётчик с каждым новым сервером, а соседи по серверу делили один на всех. Посетителя
+// Cloudflare называет в CF-Connecting-IP — ставит его сам, поверх присланного.
+function visitor(req) {
+  const ip = String(req.headers['cf-connecting-ip'] || '').trim();
+  return ipKeyGenerator(isIP(ip) ? ip : req.ip);
+}
+
+const rateLimit = (options) => limiter({ keyGenerator: visitor, ...options });
 
 // Вход/регистрация — защита от подбора пароля и спам-регистраций
 const authLimiter = rateLimit({

@@ -410,6 +410,33 @@ test('ошибка при ответе в группе не уходит в гр
   }
 });
 
+// Админ пишет в общей группе от своего имени, а бот принимал его слова за команды и объявления:
+// отвечал при всех «🚫 Не похоже на объявление», а сообщение с номером мог и опубликовать
+// (проверка 22 декабря 2026). Всё админское — только в личке.
+test('слова админа в группе — не команда и не объявление', async () => {
+  const group = { id: -1003963768548, type: 'supergroup', username: 'Shabashkacom' };
+  const inGroup = (text) => bot.handleUpdate({ message: { chat: group, from: { id: 1 }, message_id: 90, text } });
+  exchangeCalls.length = 0;
+  for (const text of [
+    'Всем привет, завтра отдыхаем',
+    'Требуется повар в кафе, 40 000 сом, звоните 0700 123 456',
+    '/start',
+    '/stats',
+    '☰ Меню',
+    '🔎 Найти',
+    'выпускай',
+  ]) {
+    tg.clear();
+    await inGroup(text);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(tg.sent.length, 0, `${text} → ${tg.dump()}`);
+  }
+  assert.deepEqual(exchangeCalls, []);
+  // Подписку по /subs бот объясняет и в группе — её разбирает subscriptions.js, до этой проверки.
+  await inGroup('/subs');
+  assert.deepEqual(subscriptions.calls.at(-1), { text: '/subs', admin: true });
+});
+
 // Владелец 20 декабря 2026: «хочу кнопку Find: нажимал и вбивал номер, и всё
 // находилось». Кнопка — внизу экрана, а номер или телефон ищется и без неё.
 test('«🔎 Найти» внизу экрана спрашивает, что искать; номер и слово ищутся и так', async () => {

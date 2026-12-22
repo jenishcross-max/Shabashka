@@ -130,6 +130,25 @@ function onThreads(fn) {
   threadsHandler = fn;
 }
 
+// Очередь — минуты и часы, и за это время объявление успевают закрыть на сайте. Спрашиваем прямо
+// перед публикацией; кто отвечает, решает бот: social базу не читает. fn(раздел, id) → открыто ли.
+// Не узнали — публикуем. Оплаченную рекламу и рубрики не проверяем.
+let openCheck = null;
+function setOpenCheck(fn) {
+  openCheck = fn;
+}
+const CLOSED = { posted: false, closed: true, reason: 'объявление уже закрыто' };
+async function isClosed(link) {
+  const found = openCheck && /\/(vacancies|orders|ads)\/(\d+)/.exec(link || '');
+  if (!found) return false;
+  try {
+    return !(await openCheck(found[1], Number(found[2])));
+  } catch (err) {
+    console.error('[очередь] открыто ли объявление, не узнать:', err.message);
+    return false;
+  }
+}
+
 // Сколько роликов прямо сейчас в работе — от начала сборки до ответа площадок.
 // Счётчик живёт в памяти процесса: перезапуск обнуляет его вместе с самими
 // сборками, так что расходиться с реальностью ему негде.
@@ -171,6 +190,12 @@ function pacer(minIntervalMs) {
       const wait = minIntervalMs - (Date.now() - lastStartedAt);
       if (wait > 0) await sleep(wait);
       const task = tasks.shift();
+      // Публиковать уже нечего (см. isClosed) — следующий идёт сразу, без новой паузы.
+      const skipped = task.skip && (await task.skip());
+      if (skipped) {
+        task.resolve(skipped);
+        continue;
+      }
       lastStartedAt = Date.now();
       try {
         task.resolve(await task.fn());
@@ -182,8 +207,9 @@ function pacer(minIntervalMs) {
     running = false;
   }
 
-  const schedule = (fn, { priority = false } = {}) => {
-    const task = { fn, priority };
+  // skip — спросить перед самым запуском: вернёт не пусто — задание не выполняем, это и есть его итог.
+  const schedule = (fn, { priority = false, skip = null } = {}) => {
+    const task = { fn, priority, skip };
     const promise = new Promise((resolve, reject) => {
       task.resolve = resolve;
       task.reject = reject;
@@ -474,11 +500,16 @@ function scheduleInstagram(job, priority = false) {
 
 // Повторная попытка — по кнопке в боте или сама, в фоне (см. AUTO_RETRY_DELAYS
 // в telegram/bot.js). Возвращает null, если задание уже выветрилось из памяти —
-// тогда публиковать остаётся только вручную.
+// тогда публиковать остаётся только вручную — или объявление успели закрыть.
 async function retry(id) {
   sweepJobs();
   const job = retryJobs.get(id);
   if (!job) return null;
+  const links = job.threadsItem ? [job.threadsItem.link] : (job.items || []).map((item) => item.siteLink);
+  if (!job.priority && links.length && (await Promise.all(links.map(isClosed))).every(Boolean)) {
+    retryJobs.delete(id);
+    return null;
+  }
 
   const result = { instagram: null, threads: null };
   if (job.targets.includes('threads')) {
@@ -527,7 +558,13 @@ function cardLink(siteLink) {
 // на сообщение, а сама по себе, — поэтому отчитывается через reelHandler.
 // opts подменяет название выпуска (см. createRenderer в card.js): пусто —
 // обычные «Заказы дня», у дайджеста с сайта — свои заголовок, число и концовка.
-async function runBatch(entries, opts = {}) {
+async function runBatch(batch, opts = {}) {
+  const gone = await Promise.all(batch.map((entry) => !opts.digest && !entry.priority && isClosed(entry.siteLink)));
+  const entries = batch.filter((_, i) => !gone[i]);
+  if (!entries.length) {
+    release();
+    return;
+  }
   const job = {
     items: entries.map(({ ctx, priority, ...item }) => (priority ? item : bare(item))),
     listingType: entries[0].listingType,
@@ -843,9 +880,10 @@ async function publishToThreads(item) {
 // Текст уходит в отчёт: по нему рекламу потом можно выложить ещё раз
 // (см. adTracker.js).
 function scheduleThreads(item, title, ctx, priority = false) {
-  paceThreads(() => post('threads', () => publishToThreads(item)), { priority })
+  const skip = priority ? null : async () => ((await isClosed(item.link)) ? CLOSED : null);
+  paceThreads(() => post('threads', () => publishToThreads(item)), { priority, skip })
     .then(async (result) => {
-      const retryId = result.posted ? null : remember({ threadsItem: item, priority }, ['threads']);
+      const retryId = result.posted || result.closed ? null : remember({ threadsItem: item, priority }, ['threads']);
       if (threadsHandler) await threadsHandler({ ...result, title, ctx, retryId, text: item.text });
     })
     .catch((err) => console.error('Автопостинг (threads):', err));
@@ -975,17 +1013,21 @@ async function shareProduct({ text, threadsImages = [], instagramImages = [], vi
 // как у рекламы: «в 9:00» за потоком объявлений из групп превратилось бы в
 // «к обеду», а ролик не должен ждать места в своей суточной норме. Пометки
 // «реклама» нет: это наша подборка, — зато есть строка «подпишись».
-// Возвращает { threads, instagram } в форме post(); null — туда не шли.
+// Возвращает { threads, instagram } в форме post(); null — туда не шли. Не вышло — с
+// retryId: повторяет сам выпуск (см. retryLater в telegram/rubrics.js).
 // morning — кадр-список «Утро на Шабашке» первым в ролике (см. drawMorning в
 // card.js); есть только у утреннего топа. onStory — положить пост Threads ещё и в
 // историю Instagram (см. publish в threads.js); итог приходит туда же. chat — короткий
 // адрес WhatsApp-группы для подписи ролика; пусто — группы нет. link — куда ведёт
 // нажимаемая карточка под постом Threads.
 async function shareRubric({ text, items = [], collection, cta, morning, onStory, link, chat = '' }) {
-  const toThreads = async () =>
-    threads.isConfigured()
-      ? paceThreads(() => post('threads', () => publishToThreads({ text, onStory, link })), { priority: true })
-      : null;
+  const orRetry = (result, job, name) => (result.posted ? result : { ...result, retryId: remember(job, [name]) });
+  const toThreads = async () => {
+    if (!threads.isConfigured()) return null;
+    const threadsItem = { text, onStory, link };
+    const result = await paceThreads(() => post('threads', () => publishToThreads(threadsItem)), { priority: true });
+    return orRetry(result, { threadsItem, priority: true }, 'threads');
+  };
   const toInstagram = async () => {
     if (!instagram.isConfigured() || !items.length) return null;
     const job = {
@@ -1001,7 +1043,7 @@ async function shareRubric({ text, items = [], collection, cta, morning, onStory
       follow: follow.line(),
       crosspost: [channels.chatLine(chat), follow.THREADS_LINE].filter(Boolean).join('\n'),
     };
-    return scheduleInstagram(job, true);
+    return orRetry(await scheduleInstagram(job, true), job, 'instagram');
   };
   const [threadsResult, instagramResult] = await Promise.all([toThreads(), toInstagram()]);
   return { threads: threadsResult, instagram: instagramResult };
@@ -1215,6 +1257,7 @@ module.exports = {
   retry,
   onReel,
   onThreads,
+  setOpenCheck,
   pending,
   queued,
   queuedByType,

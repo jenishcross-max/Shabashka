@@ -29,6 +29,8 @@ const posted = [];
 // Подписи роликов Instagram — отдельно: число постов в Threads тесты считают.
 const reels = [];
 let imageFails = false;
+let textFails = false;
+let reelFails = false;
 const stories = [];
 let storyFails = false;
 
@@ -40,6 +42,7 @@ const requireSrc = install({
     isConfigured: () => true,
     isPermissionError: () => false,
     publishText: async (text, opts) => {
+      if (textFails) throw new Error('fetch failed');
       posted.push({ kind: 'text', text, opts });
       return `t${posted.length}`;
     },
@@ -61,16 +64,19 @@ const requireSrc = install({
   [at('social/instagram.js')]: {
     isConfigured: () => true,
     publishReel: async (url, caption) => {
+      if (reelFails) throw new Error('fetch failed');
       reels.push(caption);
       return 'reel';
     },
     // Пробные ролики (см. social/trial.js): Meta пометку приняла.
     trialRejected: () => false,
     publishImage: async (url, caption) => {
+      if (reelFails) throw new Error('fetch failed');
       posted.push({ kind: 'ig-image', url, text: caption });
       return 'ig-image';
     },
     publishCarousel: async (urls, caption) => {
+      if (reelFails) throw new Error('fetch failed');
       posted.push({ kind: 'ig-carousel', urls, text: caption });
       return 'ig-carousel';
     },
@@ -258,6 +264,31 @@ test('поднятие рекламы: файл — файлом, без фай�
   const bare = await social.raiseAd({ text: 'Текст', threads: false });
   assert.equal(bare.threads, null);
   assert.match(bare.instagram.reason, /нечего показать/);
+});
+
+// Повторяет выпуск telegram/rubrics.js: здесь — чтобы было что повторять, у каждой площадки своё.
+test('выпуск не вышел — остаётся задание на повтор, тем же постом', async () => {
+  posted.length = 0;
+  reels.length = 0;
+  textFails = true;
+  reelFails = true;
+  const item = { id: 7, listingType: 'vacancy', parsed, siteLink: 'шабашка.com/vacancies/7' };
+  const first = await social.shareRubric({ text: 'Топ', link: 'https://x.test/podborka?v=7', items: [item, item, item], collection: 'Топ-3' });
+  textFails = false;
+  reelFails = false;
+  assert.deepEqual([first.threads.posted, first.instagram.posted], [false, false]);
+  assert.notEqual(first.threads.retryId, first.instagram.retryId);
+
+  const threads = await social.retry(first.threads.retryId);
+  assert.equal(threads.threads.posted, true);
+  assert.equal(threads.instagram, null, 'Instagram повторяется отдельно');
+  assert.deepEqual([posted[0].text, posted[0].opts.link], ['Топ', 'https://x.test/podborka?v=7']);
+  const instagram = await social.retry(first.instagram.retryId);
+  assert.equal(instagram.instagram.posted, true, instagram.instagram.reason);
+  assert.match(reels[0], /Топ-3/);
+
+  const fine = await social.shareRubric({ text: 'Всё вышло' });
+  assert.equal(fine.threads.retryId, undefined);
 });
 
 // Продукт — как платная реклама: в Threads встаёт перед обычными объявлениями
@@ -510,4 +541,51 @@ test('в подписи ролика рубрики номеров нет', asyn
   assert.equal(reels.length, 1);
   assert.deepEqual(phonesIn(reels[0]), [], reels[0]);
   assert.match(reels[0], /📞 Номер — на сайте: шабашка\.com\/vacancies\/7\n/);
+});
+
+// Между постами десять минут, в очереди бывает и по часу: за это время объявление успевают закрыть
+// на сайте, а пост о нём всё равно выходил.
+test('закрытое, пока ждало очереди, в Threads не уходит и места не занимает', async () => {
+  posted.length = 0;
+  handled.length = 0;
+  const asked = [];
+  social.setOpenCheck(async (section, id) => {
+    asked.push(`${section}/${id}`);
+    if (id === 93) throw new Error('база не ответила');
+    return id !== 91;
+  });
+  try {
+    social.shareListing(parsed, 'vacancy', 'шабашка.com/vacancies/91', { chatId: 1 }, {});
+    social.shareListing(parsed, 'order', 'шабашка.com/orders/92', { chatId: 1 }, {});
+    social.shareListing(parsed, 'board', 'шабашка.com/ads/93', { chatId: 1 }, {});
+    social.shareListing(parsed, 'vacancy', 'шабашка.com/vacancies/91', { chatId: 1 }, { priority: true });
+    for (let i = 0; i < 50 && handled.length < 4; i += 1) await settle();
+  } finally {
+    social.setOpenCheck(null);
+  }
+  const texts = posted.filter((p) => p.kind === 'text').map((p) => p.opts.link);
+  assert.deepEqual(texts, ['https://xn--80aaac0cyed.com/orders/92?s=t', 'https://xn--80aaac0cyed.com/ads/93?s=t'], 'не узнали — публикуем');
+  assert.equal(posted.filter((p) => p.kind === 'image').length, 1, 'за рекламу заплатили — её не проверяем');
+  const closed = handled.find((r) => r.closed);
+  assert.deepEqual([closed.posted, closed.retryId], [false, null], 'повторять нечего');
+  assert.deepEqual(asked.sort(), ['ads/93', 'orders/92', 'vacancies/91']);
+});
+
+test('закрыли между попытками — повтора нет', async () => {
+  posted.length = 0;
+  handled.length = 0;
+  textFails = true;
+  social.shareListing(parsed, 'vacancy', 'шабашка.com/vacancies/94', { chatId: 1 }, {});
+  for (let i = 0; i < 50 && !handled.length; i += 1) await settle();
+  textFails = false;
+  const { retryId } = handled[0];
+  assert.ok(retryId);
+  social.setOpenCheck(async () => false);
+  try {
+    assert.equal(await social.retry(retryId), null);
+  } finally {
+    social.setOpenCheck(null);
+  }
+  assert.equal(await social.retry(retryId), null, 'и задание забыто');
+  assert.equal(posted.length, 0);
 });

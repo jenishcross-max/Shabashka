@@ -12,7 +12,7 @@ const reportsRepo = require('../reportsRepo');
 const { VACANCY_FIELDS } = require('../sqlFields');
 const { invalidate } = require('../cache');
 const moderation = require('../moderation');
-const { forReader, onlyCloses } = require('../closedView');
+const { forReader, forList, forBatch, onlyCloses } = require('../closedView');
 const { closedOnSite } = require('../staleListings');
 const { abroadWork } = require('../abroad');
 const { forStudents } = require('../students');
@@ -26,6 +26,7 @@ const EMPLOYMENT_VALUES = EMPLOYMENT_TYPES.map((t) => t.value);
 const EXPERIENCE_VALUES = EXPERIENCE_LEVELS.map((t) => t.value);
 
 const WORK_FORMATS = ['online', 'offline'];
+const SALARY_ORDER_ERROR = 'Минимальная зарплата не может быть больше максимальной';
 
 const SORTS = {
   new: 'vacancies.pinned DESC, COALESCE(vacancies.bumped_at, vacancies.created_at) DESC',
@@ -141,7 +142,7 @@ router.get(
       params
     );
 
-    res.json({ vacancies: rows, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
+    res.json({ vacancies: rows.map(forList), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
   })
 );
 
@@ -174,7 +175,7 @@ router.get(
       `SELECT ${VACANCY_FIELDS} FROM vacancies JOIN users ON users.id = vacancies.user_id WHERE vacancies.id IN (${placeholders})`,
       ids
     );
-    res.json({ vacancies: rows.map((row) => forReader(row, req.user)) });
+    res.json({ vacancies: forBatch(rows, req.user) });
   })
 );
 
@@ -219,7 +220,7 @@ router.get(
        LIMIT 4`,
       [id, current.category, current.city]
     );
-    res.json({ vacancies: rows });
+    res.json({ vacancies: rows.map(forList) });
   })
 );
 
@@ -323,7 +324,7 @@ async function validateVacancyFields(body, { partial }) {
     result.for_students = forStudents([result.title, result.description, result.requirements, result.conditions, result.schedule].filter(Boolean).join('\n'));
   }
   if (result.salary_min != null && result.salary_max != null && result.salary_min > result.salary_max) {
-    errors.push('Минимальная зарплата не может быть больше максимальной');
+    errors.push(SALARY_ORDER_ERROR);
   }
 
   // Только работа в Кыргызстане (см. abroad.js). При правке смотрим то, что
@@ -426,6 +427,9 @@ router.patch(
       if (!['open', 'closed'].includes(req.body.status)) {
         return res.status(400).json({ error: 'Статус может быть только open или closed' });
       }
+      if (req.body.status === 'open' && vacancy.status !== 'open' && (await moderation.hiddenByAdmin('vacancy', vacancy.id))) {
+        return res.status(403).json({ error: moderation.HIDDEN_ERROR });
+      }
       addUpdate('status', req.body.status);
     }
 
@@ -450,6 +454,10 @@ router.patch(
     if (hasEditableField) {
       const { errors, result } = await validateVacancyFields(req.body, { partial: true });
       if (errors.length) return res.status(400).json({ error: errors[0] });
+      // Прислали одно «от» или одно «до» — сверяем с тем, что уже записано.
+      const { salary_min: min, salary_max: max } = { ...vacancy, ...result };
+      const paid = result.salary_min !== undefined || result.salary_max !== undefined;
+      if (paid && min != null && max != null && min > max) return res.status(400).json({ error: SALARY_ORDER_ERROR });
       for (const key of editableKeys) {
         if (result[key] !== undefined) addUpdate(key, result[key]);
       }
@@ -481,7 +489,9 @@ router.delete(
     const vacancy = await loadOwnedVacancy(req, res);
     if (!vacancy) return;
 
+    if (vacancy.status === 'open') await closedOnSite('vacancy', vacancy.id);
     await db.query('DELETE FROM vacancies WHERE id = $1', [vacancy.id]);
+    invalidate('home:');
     res.status(204).end();
   })
 );

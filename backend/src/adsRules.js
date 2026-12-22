@@ -1,4 +1,6 @@
+const { abroadWork } = require('./abroad');
 const { normalizePhone } = require('./phone');
+const spam = require('./spam');
 
 // Раздел «Объявления»: правила без базы (запросы — в adsRepo.js). Что примет
 // форма и кому что можно — решается здесь, чтобы сайт и Android-приложение
@@ -96,6 +98,13 @@ function validateAd(body, { userId }) {
   } else if (new Set(photos).size !== photos.length) errors.push('Одно и то же фото добавлено дважды');
   else if (photos.length > MAX_PHOTOS) errors.push(`Можно прикрепить не больше ${MAX_PHOTOS} фото`);
   else result.photos = photos;
+
+  // Те же два запрета, что у заказов и вакансий. Город не смотрим: у вещи он — где она лежит.
+  const words = [result.title, result.description].filter(Boolean).join('\n');
+  const abroad = abroadWork(words);
+  if (abroad) errors.push(`Шабашка публикует только работу в Кыргызстане, а здесь указано «${abroad}»`);
+  const banned = spam.forbidden(words);
+  if (banned) errors.push(banned);
 
   return { errors, result };
 }

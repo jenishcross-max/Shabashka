@@ -10,7 +10,7 @@ const asyncHandler = require('../asyncHandler');
 const { ORDER_FIELDS } = require('../sqlFields');
 const { invalidate } = require('../cache');
 const moderation = require('../moderation');
-const { forReader, onlyCloses } = require('../closedView');
+const { forReader, forList, forBatch, onlyCloses } = require('../closedView');
 const { closedOnSite } = require('../staleListings');
 const { abroadWork } = require('../abroad');
 const { forStudents } = require('../students');
@@ -176,7 +176,7 @@ router.get(
       params
     );
 
-    res.json({ orders: rows, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
+    res.json({ orders: rows.map(forList), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
   })
 );
 
@@ -210,7 +210,7 @@ router.get(
       `SELECT ${ORDER_FIELDS} FROM orders JOIN users ON users.id = orders.user_id WHERE orders.id IN (${placeholders})`,
       ids
     );
-    res.json({ orders: rows.map((row) => forReader(row, req.user)) });
+    res.json({ orders: forBatch(rows, req.user) });
   })
 );
 
@@ -250,7 +250,7 @@ router.get(
        LIMIT 4`,
       [current.category, id, current.city]
     );
-    res.json({ orders: rows });
+    res.json({ orders: rows.map(forList) });
   })
 );
 
@@ -405,6 +405,9 @@ router.patch(
       if (!['open', 'closed'].includes(req.body.status)) {
         return res.status(400).json({ error: 'Статус может быть только open или closed' });
       }
+      if (req.body.status === 'open' && order.status !== 'open' && (await moderation.hiddenByAdmin('order', order.id))) {
+        return res.status(403).json({ error: moderation.HIDDEN_ERROR });
+      }
       addUpdate('status', req.body.status);
     }
 
@@ -460,7 +463,9 @@ router.delete(
     const order = await loadOwnedOrder(req, res);
     if (!order) return;
 
+    if (order.status === 'open') await closedOnSite('order', order.id);
     await db.query('DELETE FROM orders WHERE id = $1', [order.id]);
+    invalidate('home:');
     res.status(204).end();
   })
 );

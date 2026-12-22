@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   email_verified BOOLEAN NOT NULL DEFAULT true,
   verify_token  TEXT,
   verify_token_expires TIMESTAMPTZ,
+  token_version INTEGER NOT NULL DEFAULT 0, -- сменился — прежние входы погашены
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

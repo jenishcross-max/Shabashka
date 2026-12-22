@@ -91,6 +91,30 @@ test('аккаунт с этой почтой уже есть — входим �
   assert.deepEqual(stored, { email_verified: true, verify_token: null });
 });
 
+// Почту при регистрации по паролю никто не проверяет, поэтому завести аккаунт на чужой адрес может
+// любой. Настоящий хозяин почты входит через Google — и дальше аккаунт только его: ни старый
+// пароль, ни вход, оставшийся на другом устройстве, больше не подходят.
+test('первый вход через Google отбирает аккаунт у того, кто завёл его на чужую почту', async () => {
+  const post = (path, body) =>
+    realFetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const me = (token) => realFetch(`${base}/me`, { headers: { Authorization: `Bearer ${token}` } });
+  const stranger = { email: 'victim@gmail.com', password: 'пароль-чужака' };
+  const early = await (await post('/register', { name: 'Чужак', phone: '+996700000002', ...stranger })).json();
+  assert.equal((await me(early.token)).status, 200);
+
+  google.set('victim', profile('victim@gmail.com'));
+  const owner = await (await signIn('victim')).json();
+  assert.equal(owner.user.id, early.user.id, 'аккаунт тот же');
+  assert.equal((await me(owner.token)).status, 200);
+  assert.equal((await me(early.token)).status, 401, 'старый вход погашен');
+  assert.equal((await post('/login', stranger)).status, 401, 'старый пароль не подходит');
+
+  // Второй вход хозяина первый не гасит: на телефоне и на компьютере он вошёл сам.
+  const again = await (await signIn('victim')).json();
+  assert.equal((await me(owner.token)).status, 200);
+  assert.equal((await me(again.token)).status, 200);
+});
+
 test('чужой клиент, неподтверждённая почта, подделка и блокировка — не входим', async () => {
   google.set('foreign', profile('a@gmail.com', { aud: 'someone-else.apps.googleusercontent.com' }));
   google.set('unverified', profile('b@gmail.com', { email_verified: 'false' }));

@@ -50,9 +50,10 @@ function setOnClosed(fn) {
   onClosed = typeof fn === 'function' ? fn : async () => {};
 }
 
-// Закрыли на сайте кнопкой: пост в группе — тоже на «⛔ Набор закрыт».
+// Закрыли на сайте кнопкой: пост в группе — тоже на «⛔ Набор закрыт». Перед удалением — дождаться:
+// по удалённой карточке пост уже не найти. Ошибок наверх не отдаёт.
 function closedOnSite(type, id) {
-  onClosed({ vacancy: [], order: [], [type]: [id] }).catch((err) =>
+  return onClosed({ vacancy: [], order: [], [type]: [id] }).catch((err) =>
     console.error('[закрыто] пост не поправить:', err.message)
   );
 }

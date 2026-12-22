@@ -226,3 +226,41 @@ test('вакансии одной профессии едут одним рол�
   assert.deepEqual(await lastReel(), ['Охранник']);
   assert.equal(collections.at(-1), 'Охрана', 'одна вакансия — тоже по профессии');
 });
+
+// Ролик ждёт в очереди до шести часов, и объявление за это время успевают закрыть.
+test('закрытое в ролик не попадает, а пачка из одних закрытых уступает место следующей', async () => {
+  while (social.release()) await settle();
+  const closed = new Set();
+  social.setOpenCheck(async (section, id) => !closed.has(id));
+  const job = (title, id, category = 'Общепит', priority = false) =>
+    social.shareListing({ ...listing(title), category }, 'vacancy', `шабашка.com/vacancies/${id}`, { chatId: 1 }, { priority });
+  try {
+    await job('Повар', 1);
+    await job('Официант', 2);
+    await job('Бариста', 3);
+    closed.add(2);
+    social.release();
+    assert.deepEqual(await lastReel(), ['Повар', 'Бариста']);
+
+    await job('Кассир', 4, 'Продажи');
+    await job('Продавец', 5, 'Продажи');
+    await job('Консультант', 6, 'Продажи');
+    await job('Охранник', 7, 'Охрана');
+    for (const id of [4, 5, 6]) closed.add(id);
+    social.release();
+    assert.deepEqual(await lastReel(), ['Охранник'], 'следующая пачка — в тот же выпуск');
+
+    const before = published.length;
+    await job('Мойщик', 8);
+    closed.add(8);
+    social.release();
+    await settle();
+    assert.equal(published.length, before, 'больше никого — ролика нет');
+
+    closed.add(9);
+    await job('Реклама', 9, 'Общепит', true);
+    assert.deepEqual(await lastReel(), ['Реклама'], 'оплаченное не проверяем');
+  } finally {
+    social.setOpenCheck(null);
+  }
+});

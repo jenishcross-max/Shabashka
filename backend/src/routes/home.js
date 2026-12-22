@@ -8,6 +8,7 @@ const instagram = require('../social/instagram');
 const tasksRepo = require('../tasksRepo');
 const adsRepo = require('../adsRepo');
 const { withPhotoUrls } = require('../adsView');
+const { forList } = require('../closedView');
 const dayFeed = require('../dayFeed');
 
 const router = express.Router();
@@ -41,7 +42,7 @@ router.get(
            WHERE orders.status = 'open'
            ORDER BY orders.pinned DESC, orders.created_at DESC LIMIT 8`
         );
-        return rows;
+        return rows.map(forList);
       }),
 
       cached('home:vacancies', FEED_TTL, async () => {
@@ -50,7 +51,7 @@ router.get(
            WHERE vacancies.status = 'open'
            ORDER BY vacancies.pinned DESC, vacancies.created_at DESC LIMIT 6`
         );
-        return rows;
+        return rows.map(forList);
       }),
 
       cached('home:cities', REFERENCE_TTL, async () => {
@@ -75,7 +76,7 @@ router.get(
       cached('home:tasks', FEED_TTL, async () => (await tasksRepo.list({ limit: 4 })).tasks),
 
       // Четыре свежих объявления «сдам/продам» — для блока под биржей.
-      cached('home:ads', FEED_TTL, async () => (await adsRepo.list({ limit: 4 })).ads.map(withPhotoUrls)),
+      cached('home:ads', FEED_TTL, async () => (await adsRepo.list({ limit: 4 })).ads.map((ad) => withPhotoUrls(forList(ad)))),
 
       // Плитки «Что ищете?»: сколько открыто в каждом разделе. Четыре счёта по
       // индексам статуса одним запросом; сбрасывается вместе со всем home: при

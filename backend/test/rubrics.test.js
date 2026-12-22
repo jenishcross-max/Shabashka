@@ -66,6 +66,10 @@ const data = {
 
 const shared = [];
 let threadsFails = false;
+// Ответ площадок на выпуск, когда нужен особый, и ответы на повторы по очереди (см. social.retry).
+let answer = null;
+const retried = [];
+let retryAnswers = [];
 const requireSrc = install({
   [at('rubricsRepo.js')]: {
     topSalary: async () => {
@@ -82,12 +86,17 @@ const requireSrc = install({
   [at('social/index.js')]: {
     shareRubric: async (post) => {
       shared.push(post);
+      if (answer) return answer;
       return { threads: threadsFails ? { posted: false, reason: 'нет' } : { posted: true, id: 't' }, instagram: post.items.length ? { posted: true, id: 'i' } : null };
     },
   },
   [at('telegram/feedStats.js')]: stats.feedStats,
   [at('telegram/api.js')]: tg.api,
 });
+requireSrc('social/index.js').retry = async (id) => {
+  retried.push(id);
+  return retryAnswers.shift();
+};
 
 const rubrics = requireSrc('telegram/rubrics.js');
 const { weight } = require('../src/social/video');
@@ -459,4 +468,82 @@ test('выпуск без Threads на сайте всё равно виден',
   assert.equal(await rubrics.tick(deps, bishkek(24, 21, 5)), 'ok');
   threadsFails = false;
   assert.deepEqual(JSON.parse(settings.get('rubric:threads')).map((post) => [post.key, post.id]), [['daily', '']]);
+});
+
+// 21 декабря 2026 «Свежая подработка» не вышла в Threads, и об этом никто не узнал: повторов у
+// выпусков не было, а сводка считала их вышедшими — в Telegram-группу-то ушло.
+const realSetTimeout = global.setTimeout;
+const MINUTE = 60 * 1000;
+async function withRetries(run) {
+  const waits = [];
+  retried.length = 0;
+  global.setTimeout = (fn, ms, ...rest) => {
+    if (ms >= MINUTE) waits.push(ms / MINUTE);
+    return realSetTimeout(fn, ms >= MINUTE ? 0 : ms, ...rest);
+  };
+  try {
+    await run();
+    // Пока не разобраны все ответы, а не «шестьдесят миллисекунд»: в полном прогоне их не хватало.
+    for (let i = 0; i < 500 && retryAnswers.length; i += 1) await new Promise((resolve) => realSetTimeout(resolve, 10));
+    await new Promise((resolve) => realSetTimeout(resolve, 60));
+  } finally {
+    global.setTimeout = realSetTimeout;
+    answer = null;
+    retryAnswers = [];
+  }
+  return waits;
+}
+const reports = [];
+const withReport = { ...deps, report: async (text) => reports.push(text) };
+const no = (name, extra = {}) => ({ [name]: { posted: false, reason: 'fetch failed' }, retryId: name, ...extra });
+
+test('выпуск не вышел в Threads — повторяем сами, и на сайте он привязан к вышедшему посту', async () => {
+  settings.delete('rubric:threads');
+  reports.length = 0;
+  answer = { threads: { posted: false, reason: 'fetch failed', retryId: 'threads' }, instagram: { posted: true, id: 'i' } };
+  retryAnswers = [no('threads'), { threads: { posted: true, id: 't9' }, retryId: null }];
+  const ok = stats.counters['rub.ok'];
+  const waits = await withRetries(async () => assert.equal(await rubrics.tick(withReport, bishkek(25, 21, 5)), 'ok'));
+  assert.deepEqual(retried, ['threads', 'threads']);
+  assert.deepEqual(waits, [5, 20]);
+  assert.deepEqual(JSON.parse(settings.get('rubric:threads')).map((post) => [post.key, post.id]), [['daily', 't9']], 'одна запись, а не две');
+  assert.equal(stats.counters['rub.ok'], ok + 1);
+  assert.deepEqual(reports, [], 'вышло само — писать не о чем');
+});
+
+test('не вышло нигде, а повтор помог — в сводке это «вышло»', async () => {
+  settings.delete('rubric:threads');
+  answer = { threads: { posted: false, reason: 'fetch failed', retryId: 'threads' }, instagram: { posted: false, reason: 'нет', retryId: 'instagram' } };
+  retryAnswers = [{ threads: { posted: true, id: 't8' } }, { instagram: { posted: true, id: 'i8' } }];
+  const [ok, fail] = [stats.counters['rub.ok'], stats.counters['rub.fail']];
+  await withRetries(async () => assert.equal(await rubrics.tick({ ...withReport, channel: null }, bishkek(26, 21, 5)), 'fail'));
+  assert.deepEqual([stats.counters['rub.ok'], stats.counters['rub.fail']], [ok + 1, fail], 'и посчитан один раз');
+  assert.deepEqual(JSON.parse(settings.get('rubric:threads')).map((post) => [post.key, post.id]), [['daily', 't8']]);
+});
+
+test('повторы не помогли — одно сообщение владельцу: какой выпуск, где и почему', async () => {
+  reports.length = 0;
+  answer = { threads: { posted: true, id: 't' }, instagram: { posted: false, reason: 'ролик <не> собрался', retryId: 'instagram' } };
+  retryAnswers = [1, 2, 3].map(() => ({ instagram: { posted: false, reason: 'ролик <не> собрался' }, retryId: 'instagram' }));
+  const waits = await withRetries(() => rubrics.tick(withReport, bishkek(27, 21, 5)));
+  assert.deepEqual(waits, [5, 20, 60]);
+  assert.equal(reports.length, 1);
+  assert.match(reports[0], /Вечер на Шабашке · 27 октября/);
+  assert.match(reports[0], /Instagram/);
+  assert.match(reports[0], /ролик &lt;не&gt; собрался/);
+});
+
+test('норма площадки или задания нет в памяти — не повторяем, а сразу говорим', async () => {
+  reports.length = 0;
+  answer = { threads: { posted: false, reason: 'антиспам', hardLimit: true, retryId: 'threads' }, instagram: { posted: false, quota: true, reason: 'норма выбрана', retryId: 'instagram' } };
+  const waits = await withRetries(() => rubrics.tick(withReport, bishkek(28, 21, 5)));
+  assert.deepEqual(waits, []);
+  assert.deepEqual(retried, []);
+  assert.equal(reports.length, 2);
+
+  reports.length = 0;
+  answer = { threads: { posted: false, reason: 'fetch failed', retryId: 'threads' }, instagram: null };
+  retryAnswers = [null];
+  await withRetries(() => rubrics.tick(withReport, bishkek(29, 21, 5)));
+  assert.equal(reports.length, 1);
 });

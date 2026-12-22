@@ -9,6 +9,8 @@ const moderation = require('../moderation');
 const tasksRepo = require('../tasksRepo');
 const adsRepo = require('../adsRepo');
 const spamSweep = require('../spamSweep');
+const { closedOnSite } = require('../staleListings');
+const { invalidate } = require('../cache');
 
 function generateTempPassword() {
   return crypto.randomBytes(9).toString('base64').replace(/[+/=]/g, '');
@@ -22,6 +24,19 @@ function pagination(req) {
 
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
+
+// Закрыл или открыл из админки — как и кнопкой на сайте: запись в журнал, пост в группе на «Набор
+// закрыт». «Открыто» тоже пишем: оно снимает запрет после жалобы (см. moderation.hiddenByAdmin).
+async function statusChanged(listingType, listingId, status, adminId) {
+  await moderation.log({
+    listingType,
+    listingId,
+    action: status === 'closed' ? 'closed' : 'reopened',
+    actor: `admin:${adminId}`,
+    reason: 'из админки',
+  });
+  if (status === 'closed') await closedOnSite(listingType, listingId);
+}
 
 router.get(
   '/stats',
@@ -152,7 +167,11 @@ router.post(
 
     const tempPassword = generateTempPassword();
     const passwordHash = bcrypt.hashSync(tempPassword, 10);
-    await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, target.id]);
+    // Старый пароль знал чужой — значит, и вход у него остался: гасим все прежние (см. signToken).
+    await db.query('UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2', [
+      passwordHash,
+      target.id,
+    ]);
 
     res.json({ ok: true, password: tempPassword });
   })
@@ -206,7 +225,7 @@ router.get(
 router.patch(
   '/orders/:id',
   asyncHandler(async (req, res) => {
-    const { rows } = await db.query('SELECT id FROM orders WHERE id = $1', [req.params.id]);
+    const { rows } = await db.query('SELECT id, status FROM orders WHERE id = $1', [req.params.id]);
     if (!rows[0]) return res.status(404).json({ error: 'Заказ не найден' });
 
     const { status, pinned } = req.body || {};
@@ -231,6 +250,10 @@ router.patch(
 
     values.push(req.params.id);
     await db.query(`UPDATE orders SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    if (status !== undefined && status !== rows[0].status) {
+      await statusChanged('order', rows[0].id, status, req.user.id);
+    }
+    invalidate('home:');
     res.json({ ok: true });
   })
 );
@@ -240,12 +263,14 @@ router.patch(
 router.delete(
   '/orders/:id',
   asyncHandler(async (req, res) => {
+    await closedOnSite('order', Number(req.params.id));
     const removed = await moderation.removeWithLog({
       listingType: 'order',
       listingId: req.params.id,
       actor: `admin:${req.user.id}`,
     });
     if (!removed) return res.status(404).json({ error: 'Заказ не найден' });
+    invalidate('home:');
     res.status(204).end();
   })
 );
@@ -309,7 +334,7 @@ router.get(
 router.patch(
   '/vacancies/:id',
   asyncHandler(async (req, res) => {
-    const { rows } = await db.query('SELECT id FROM vacancies WHERE id = $1', [req.params.id]);
+    const { rows } = await db.query('SELECT id, status FROM vacancies WHERE id = $1', [req.params.id]);
     if (!rows[0]) return res.status(404).json({ error: 'Вакансия не найдена' });
 
     const { status, pinned } = req.body || {};
@@ -334,6 +359,10 @@ router.patch(
 
     values.push(req.params.id);
     await db.query(`UPDATE vacancies SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    if (status !== undefined && status !== rows[0].status) {
+      await statusChanged('vacancy', rows[0].id, status, req.user.id);
+    }
+    invalidate('home:');
     res.json({ ok: true });
   })
 );
@@ -341,12 +370,14 @@ router.patch(
 router.delete(
   '/vacancies/:id',
   asyncHandler(async (req, res) => {
+    await closedOnSite('vacancy', Number(req.params.id));
     const removed = await moderation.removeWithLog({
       listingType: 'vacancy',
       listingId: req.params.id,
       actor: `admin:${req.user.id}`,
     });
     if (!removed) return res.status(404).json({ error: 'Вакансия не найдена' });
+    invalidate('home:');
     res.status(204).end();
   })
 );
@@ -517,11 +548,12 @@ router.patch(
         await tasksRepo.closeTask(listingId);
       } else if (type === 'offer') {
         await tasksRepo.removeOffer(listingId);
-      } else if (type === 'vacancy') {
-        await db.query("UPDATE vacancies SET status = 'closed' WHERE id = $1", [listingId]);
       } else {
-        await db.query("UPDATE orders SET status = 'closed' WHERE id = $1", [listingId]);
+        // Снова открыть его автор не сможет: действие «hidden» ниже видит moderation.hiddenByAdmin.
+        await db.query(`UPDATE ${type === 'vacancy' ? 'vacancies' : 'orders'} SET status = 'closed' WHERE id = $1`, [listingId]);
+        await closedOnSite(type, listingId);
       }
+      invalidate('home:');
     }
 
     await moderation.log({

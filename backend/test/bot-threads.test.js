@@ -423,3 +423,17 @@ test('/threads — статистика для тех, кто спрашивае
   assert.match(text, /В среднем на пост за неделю: ≈1\s138 \(400 постов\)/);
   assert.match(text, /Реклама за неделю: 4, гарантию набрали 3/);
 });
+
+test('закрытое не вышло — это не сбой: без счётчика и без повтора', async () => {
+  const closed = { posted: false, closed: true, reason: 'объявление уже закрыто', retryId: null, title: 'Сантехник', text: 'т' };
+  const failed = stats.counters['th.fail'] || 0;
+  tg.clear();
+  await threadsHandler({ ...closed, ctx: { chatId: 1 } });
+  assert.equal(tg.sent.length, 1);
+  assert.match(tg.sent[0], /Сантехник/);
+  assert.match(tg.sent[0], /уже закрыт/);
+  tg.clear();
+  await threadsHandler({ ...closed, ctx: { chatId: 1, quiet: true } });
+  assert.equal(tg.sent.length, 0, 'из группы — молча');
+  assert.equal(stats.counters['th.fail'] || 0, failed);
+});

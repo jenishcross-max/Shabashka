@@ -16,7 +16,20 @@ function forReader(row, user = null) {
   return view;
 }
 
+// Объявление для списка: номера нет вовсе, только отметка, что он есть. Списки отдавали телефоны всех
+// открытых объявлений разом, а в карточке списка номера и так не видно — он на странице объявления.
+function forList(row) {
+  const view = { ...row, whatsapp_phone: null, has_phone: Boolean(row.whatsapp_phone) };
+  for (const key of TEXTS) if (view[key]) view[key] = withoutPhones(view[key]);
+  return view;
+}
+
+// Пачка по id. До десяти — страница поста (frontend/src/podborka.js), там номер под каждой вакансией;
+// больше — избранное, ему номера не нужны.
+const POST_MAX = 10;
+const forBatch = (rows, user = null) => rows.map((row) => (rows.length > POST_MAX ? forList(row) : forReader(row, user)));
+
 // Закрыть чужое на сайте может и админ — но только закрыть: текст правит автор.
 const onlyCloses = (body) => Boolean(body) && body.status === 'closed' && Object.keys(body).length === 1;
 
-module.exports = { forReader, onlyCloses };
+module.exports = { forReader, forList, forBatch, onlyCloses };

@@ -23,6 +23,8 @@ app.use(express.json());
 app.use('/api/orders', requireSrc('routes/orders.js'));
 app.use('/api/vacancies', requireSrc('routes/vacancies.js'));
 app.use('/api/board', requireSrc('routes/board.js'));
+app.use('/api/ads', requireSrc('routes/ads.js'));
+app.use('/api/tasks', requireSrc('routes/tasks.js'));
 app.use((err, _req, res, _next) => res.status(500).json({ error: err.message }));
 
 const SCAM =
@@ -131,4 +133,46 @@ test('доска: записку со схемой не вешает', async () 
 
   const ok = await call('/board', { text: 'Нужен грузчик на 2 часа, 1000 сом', city: 'Бишкек' });
   assert.equal(ok.status, 201);
+});
+
+// Раздел «Объявления» и биржа задач открылись позже фильтра, и форма их не проверяла: схема, которую
+// не берёт «Вакансия», спокойно выходила услугой или задачей (проверка 22 декабря 2026).
+const AD = { kind: 'service', category: 'other', title: 'Подработка', city: 'Бишкек' };
+test('объявление: схему и работу за границей не принимает ни при подаче, ни при правке', async () => {
+  const res = await call('/ads', { ...AD, description: SCAM });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /на чужое имя/);
+  const abroad = await call('/ads', { ...AD, description: 'Требуются рабочие на стройку в Россию, вахта, оклад высокий' });
+  assert.equal(abroad.status, 400);
+  assert.match(abroad.body.error, /только работу в Кыргызстане/);
+
+  const ok = await call('/ads', { ...AD, description: 'Ремонт стиральных машин на дому, запчасти из Турции' });
+  assert.equal(ok.status, 201);
+  const edit = await call(`/ads/${ok.body.ad.id}`, { ...AD, description: SCAM }, 'PATCH');
+  assert.equal(edit.status, 400);
+  assert.match(edit.body.error, /на чужое имя/);
+});
+
+test('задача биржи: схему не принимает ни при подаче, ни при правке', async () => {
+  const task = { title: 'Подработка', category: 'Другое', city: 'Бишкек', work_format: 'offline' };
+  const res = await call('/tasks', { ...task, description: SCAM });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /на чужое имя/);
+
+  const ok = await call('/tasks', { ...task, description: 'Собрать шкаф, дома есть инструмент' });
+  assert.equal(ok.status, 201);
+  const edit = await call(`/tasks/${ok.body.task.id}`, { description: SCAM }, 'PATCH');
+  assert.equal(edit.status, 400);
+  assert.match(edit.body.error, /на чужое имя/);
+});
+
+// Меняют одно поле, а сравнивать надо с тем, что уже записано.
+test('вакансия: одной правкой «от» не сделать больше «до»', async () => {
+  const ok = await call('/vacancies', { ...VACANCY, salary_min: 20000, salary_max: 30000 });
+  assert.equal(ok.status, 201);
+  const { id } = ok.body.vacancy;
+  assert.equal((await call(`/vacancies/${id}`, { salary_min: 90000 }, 'PATCH')).status, 400);
+  assert.equal((await call(`/vacancies/${id}`, { salary_max: 1000 }, 'PATCH')).status, 400);
+  assert.equal((await call(`/vacancies/${id}`, { salary_min: 25000 }, 'PATCH')).status, 200);
+  assert.equal((await call(`/vacancies/${id}`, { salary_min: 90000, salary_max: 95000 }, 'PATCH')).status, 200);
 });

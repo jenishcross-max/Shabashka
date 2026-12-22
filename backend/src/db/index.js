@@ -55,6 +55,8 @@ function init() {
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT true');
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_token TEXT');
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_token_expires TIMESTAMPTZ');
+      // Погасить прежние входы аккаунта (см. signToken в middleware/auth.js).
+      await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0');
 
       // Куда объявление ушло, кроме сайта. Нужно для снятия: автор находит
       // работника и просит убрать объявление, а оно к этому моменту висит в

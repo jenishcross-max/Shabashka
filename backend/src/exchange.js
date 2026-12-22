@@ -1,6 +1,7 @@
 const { abroadWork } = require('./abroad');
 const { money } = require('./money');
 const { normalizePhone } = require('./phone');
+const spam = require('./spam');
 
 // Биржа услуг: правила задач и откликов без базы (запросы — в tasksRepo.js).
 // Всё «можно или нельзя» решается здесь: сайт и будущее Android-приложение
@@ -76,6 +77,8 @@ function validateTask(body, { categories, partial = false }) {
     job: true,
   });
   if (abroad) errors.push(`Шабашка публикует только работу в Кыргызстане, а здесь указано «${abroad}»`);
+  const banned = spam.forbidden([result.title, result.description].filter(Boolean).join('\n'));
+  if (banned) errors.push(banned);
 
   return { errors, result };
 }

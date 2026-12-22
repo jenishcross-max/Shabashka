@@ -33,6 +33,7 @@ const indexNow = require('./indexNow');
 const professions = require('./professions');
 const { notifyAdmins } = require('./telegram/notify');
 const { apiLimiter } = require('./rateLimit');
+const onError = require('./onError');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -93,10 +94,7 @@ app.get(/^\/(?!api).*/, (_req, res) => {
   });
 });
 
-app.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: 'Внутренняя ошибка сервера' });
-});
+app.use(onError);
 
 async function bootstrap() {
   await db.init();

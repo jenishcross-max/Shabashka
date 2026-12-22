@@ -7,7 +7,7 @@ const { invalidate } = require('../cache');
 const bump = require('../bump');
 const storage = require('../photoStorage');
 const { withPhotoUrls } = require('../adsView');
-const { forReader } = require('../closedView');
+const { forReader, forList, forBatch } = require('../closedView');
 const repo = require('../adsRepo');
 const rules = require('../adsRules');
 
@@ -69,7 +69,7 @@ router.get(
       page,
       limit,
     });
-    res.json({ ads: ads.map(withPhotoUrls), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
+    res.json({ ads: ads.map((ad) => withPhotoUrls(forList(ad))), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
   })
 );
 
@@ -85,13 +85,14 @@ router.get(
 // Пакетная выборка для избранного — не увеличивает счётчик просмотров.
 router.get(
   '/batch',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const ids = String(req.query.ids || '')
       .split(',')
       .map((s) => parseInt(s, 10))
       .filter((n) => Number.isInteger(n) && n > 0)
       .slice(0, 100);
-    res.json({ ads: (await repo.batch(ids)).map((ad) => withPhotoUrls(forReader(ad, req.user))) });
+    res.json({ ads: forBatch(await repo.batch(ids), req.user).map(withPhotoUrls) });
   })
 );
 

@@ -178,8 +178,11 @@ async function googleProfile(credential, clientId) {
   }
 }
 
+// Пароль, которого никто не знает: войти можно снова через Google.
+const randomPasswordHash = () => bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+
 // Почту Google уже подтвердил, поэтому аккаунт с ней — тот же человек: входим в
-// него. Нет такого — заводим. Пароль случайный: войти можно снова через Google.
+// него. Нет такого — заводим.
 // Телефона Google не даёт, его спросит форма объявления.
 router.post(
   '/google',
@@ -198,20 +201,23 @@ router.post(
     let user = rows[0];
     if (user && user.is_blocked) return res.status(403).json({ error: 'Ваш аккаунт заблокирован' });
 
+    // Почту при регистрации по паролю никто не подтвердил — значит, аккаунт мог завести и чужой.
+    // Хозяин почты нашёлся: старый пароль и прежние входы гасим, дальше аккаунт только его.
     if (user && !user.email_verified) {
-      await db.query(
-        'UPDATE users SET email_verified = true, verify_token = NULL, verify_token_expires = NULL WHERE id = $1',
-        [user.id]
-      );
-      user.email_verified = true;
+      ({ rows } = await db.query(
+        `UPDATE users SET email_verified = true, verify_token = NULL, verify_token_expires = NULL,
+                password_hash = $2, token_version = token_version + 1
+          WHERE id = $1 RETURNING *`,
+        [user.id, await randomPasswordHash()]
+      ));
+      user = rows[0];
     }
     if (!user) {
       const name = String(profile.name || profile.given_name || email.split('@')[0]).trim().slice(0, 80);
-      const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
       ({ rows } = await db.query(
         `INSERT INTO users (name, email, phone, password_hash, email_verified)
          VALUES ($1, $2, '', $3, true) RETURNING *`,
-        [name, email, passwordHash]
+        [name, email, await randomPasswordHash()]
       ));
       user = rows[0];
     }

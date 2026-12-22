@@ -338,6 +338,33 @@ function render(post, pretty = (url) => url, chat = '') {
 const CHAT_BUTTON = '👥 Общаться в WhatsApp-группе';
 const chatButton = (url) => (url ? { reply_markup: { inline_keyboard: [[{ text: CHAT_BUTTON, url }]] } } : undefined);
 
+// Не вышло на площадке — пробуем ещё, сами: сетевой сбой проходит за минуты. Дольше полутора часов
+// незачем: «Утро» в обед уже никому не нужно. Норма площадки за это время не освободится — сразу
+// говорим владельцу (21.12.2026 выпуск не вышел в Threads, и никто об этом не узнал).
+const RETRY_MIN = [5, 20, 60];
+const PLACES = { threads: 'в Threads', instagram: 'в Instagram' };
+
+function retryLater(name, result, { title, report, done }, attempt = 0) {
+  if (!result.retryId || result.hardLimit || result.quota || attempt >= RETRY_MIN.length) {
+    if (!report) return;
+    const tried = attempt ? `\nПробовал ещё ${attempt} ${plural(attempt, ['раз', 'раза', 'раз'])}, больше не буду.` : '';
+    report(`⚠️ «${tg.esc(title)}» ${PLACES[name]} не вышло: ${tg.esc(result.reason)}${tried}`).catch((err) =>
+      console.error('[рубрики] отчёт не ушёл:', err.message)
+    );
+    return;
+  }
+  setTimeout(async () => {
+    // null — задания в памяти уже нет, повторять нечего.
+    const next = await social.retry(result.retryId).catch((err) => ({
+      [name]: { posted: false, reason: err.message },
+      retryId: result.retryId,
+    }));
+    const again = next && next[name];
+    if (again && again.posted) return done(name, again);
+    retryLater(name, again ? { ...again, retryId: next.retryId } : { reason: result.reason }, { title, report, done }, attempt + 1);
+  }, RETRY_MIN[attempt] * 60 * 1000).unref();
+}
+
 // waChat(from) — ссылка на WhatsApp-группу с пометкой, откуда зовём, или пусто: группы нет.
 async function publish(post, deps, key, now) {
   const chat = async (from) => (deps.waChat ? deps.waChat(from).catch(() => '') : '');
@@ -367,16 +394,37 @@ async function publish(post, deps, key, now) {
           })
       : false,
   ]);
-  const out = inChannel || [result.threads, result.instagram].some((r) => r && r.posted);
-  if (out && items.length) {
-    // Для «Вакансий дня» на сайте (dayFeed.js).
-    await rubricPosts.remember({
-      key,
-      id: result.threads && result.threads.posted ? String(result.threads.id) : '',
-      title: post.lead || post.head(items.length),
-      at: now,
-      items: items.map((item) => `${item.listingType}:${item.id}`),
-    }).catch((err) => console.error('[рубрики] выпуск не запомнен:', err.message));
+  let out = inChannel || [result.threads, result.instagram].some((r) => r && r.posted);
+  let threadsId = result.threads && result.threads.posted ? String(result.threads.id) : '';
+  const title = post.lead || post.head(items.length);
+
+  // Для «Вакансий дня» на сайте (dayFeed.js). По очереди: повторы двух площадок могут выйти
+  // одновременно, а запись — одна на выпуск.
+  let saving = Promise.resolve();
+  const save = () => {
+    if (!items.length) return saving;
+    saving = saving
+      .then(() =>
+        rubricPosts.remember({ key, id: threadsId, title, at: now, items: items.map((item) => `${item.listingType}:${item.id}`) })
+      )
+      .catch((err) => console.error('[рубрики] выпуск не запомнен:', err.message));
+    return saving;
+  };
+  if (out) await save();
+
+  const day = feedStats.today();
+  const done = async (name, again) => {
+    if (name === 'threads') threadsId = String(again.id);
+    if (!out) {
+      out = true;
+      // «Не вышло» посчитано с первой попытки (см. tick). За полночь — уже другие сутки сводки.
+      if (day === feedStats.today()) await feedStats.bump('rub.fail', -1);
+      await feedStats.bump('rub.ok');
+    }
+    await save();
+  };
+  for (const name of Object.keys(PLACES)) {
+    if (result[name] && !result[name].posted) retryLater(name, result[name], { title, report: deps.report, done });
   }
   return out;
 }
@@ -415,7 +463,8 @@ async function tick(deps, now = Date.now()) {
         return 'skip';
       }
       // Отметка уже стоит: упади выход молча — рубрика пропала бы без следа в
-      // сводке. Повтора нет — часть площадок могла и выйти.
+      // сводке. Целиком не повторяем — часть площадок могла и выйти, — а каждую
+      // не вышедшую повторяет retryLater.
       const ok = await publish(post, deps, rubric.key, now).catch((err) => {
         console.error(`[рубрики] ${rubric.key}: выход не удался:`, err.message);
         return false;
@@ -430,7 +479,7 @@ async function tick(deps, now = Date.now()) {
 }
 
 // deps — от бота: siteUrl(type) — адрес списка на сайте, pretty(url) — как его
-// показать, channel(html) — пост в канал (null — канала нет).
+// показать, channel(html) — пост в канал (null — канала нет), report(html) — сообщение владельцу.
 function start(deps) {
   if (!ENABLED.length) return;
   const run = () => tick(deps).catch((err) => console.error('[рубрики]', err));

@@ -492,8 +492,17 @@ async function shareToSocial(
 // Отчёт по посту в Threads. Как и у ролика, приходит не в ответ на объявление,
 // а когда до поста дошла очередь, — поэтому называем заголовок, иначе непонятно,
 // за какое из объявлений оно отчитывается.
-social.onThreads(async ({ title, ctx, posted, reason, hardLimit, retryId, id, text }) => {
+social.onThreads(async ({ title, ctx, posted, closed, reason, hardLimit, retryId, id, text }) => {
   const chatId = ctx && ctx.chatId;
+  // Закрыли на сайте, пока пост ждал очереди, — не сбой: ни в счётчик, ни в повторы.
+  if (closed) {
+    if (chatId && !ctx.quiet) {
+      await tg
+        .sendMessage(chatId, `🧵 В Threads не выкладываю — объявление уже закрыто: ${tg.esc(clamp(title || 'без заголовка', 80))}`)
+        .catch(() => {});
+    }
+    return;
+  }
   feedStats.bump(posted ? 'th.ok' : 'th.fail');
   // Запоминаем до отчёта и независимо от него: чат мог отвалиться, а пост уже
   // висит, и снимать его потом всё равно придётся. Повтор рекламы (campaignId)
@@ -677,7 +686,7 @@ async function retrySocial(chatId, retryId) {
   if (!result) {
     await tg.sendMessage(
       chatId,
-      '🎬 Ролик уже не в памяти (прошло больше двенадцати часов или сервер перезапускался) — выложите его вручную из сообщения выше.'
+      '🎬 Повторять нечего: объявление уже закрыто на сайте, прошло больше двенадцати часов или сервер перезапускался. Если оно ещё нужно — выложите вручную из сообщения выше.'
     );
     return;
   }
@@ -770,28 +779,29 @@ async function markPostClosed(messageId, parsed, opts) {
 const CLOSED_EDITS_MAX = 40;
 const CLOSED_EDIT_PAUSE_MS = 3000;
 
+// Посты находим сразу, правим следом сами по себе: карточку могут вот-вот удалить (см. closedOnSite),
+// а правки идут с паузой, и ждать их незачем.
 async function markClosedPosts(closed) {
-  if (!CHANNEL_ID) return 0;
+  if (!CHANNEL_ID) return;
+  const posts = [];
+  for (const type of ['vacancy', 'order']) posts.push(...(await imports.channelPostsOf(type, closed[type] || [])));
+  editClosedPosts(posts.slice(0, CLOSED_EDITS_MAX)).catch((err) => console.error('[закрыто]', err.message));
+}
+
+async function editClosedPosts(posts) {
   let edited = 0;
-  let tried = 0;
-  for (const type of ['vacancy', 'order']) {
-    const posts = await imports.channelPostsOf(type, closed[type] || []);
-    for (const post of posts) {
-      if (tried >= CLOSED_EDITS_MAX) break;
-      tried += 1;
-      try {
-        if (await markPostClosed(post.channel_message_id, post.parsed)) edited += 1;
-      } catch (err) {
-        // «message is not modified» — уже поправлен; «not found» — удалён руками.
-        if (!/not modified|not found/i.test(err.message)) {
-          console.error(`[закрыто] пост ${post.channel_message_id} не поправить:`, err.message);
-        }
+  for (const post of posts) {
+    try {
+      if (await markPostClosed(post.channel_message_id, post.parsed)) edited += 1;
+    } catch (err) {
+      // «message is not modified» — уже поправлен; «not found» — удалён руками.
+      if (!/not modified|not found/i.test(err.message)) {
+        console.error(`[закрыто] пост ${post.channel_message_id} не поправить:`, err.message);
       }
-      await new Promise((resolve) => setTimeout(resolve, CLOSED_EDIT_PAUSE_MS));
     }
+    await new Promise((resolve) => setTimeout(resolve, CLOSED_EDIT_PAUSE_MS));
   }
   if (edited) console.log(`[закрыто] поправил посты закрытых в группе: ${edited}`);
-  return edited;
 }
 
 function listingUrl(listingType, id) {
@@ -2007,6 +2017,10 @@ async function onMessage(message) {
     }
     return;
   }
+
+  // Всё админское — только в личке. В общей группе админ просто разговаривает, а бот разбирал бы
+  // его слова как объявление и отвечал при всех.
+  if (['group', 'supergroup', 'channel'].includes(message.chat.type)) return;
 
   // Ждём тексты и фото для своего продукта (см. products.js) — присланное
   // идёт туда, а не на разбор как объявление.
@@ -3235,11 +3249,9 @@ function startWatchers() {
     social.adTracker.start({ onReport: onAdReport, onWarn: onAdWarn, onDenied: onAdStatsDenied })
   );
   // Закрытое по сроку — пост в группе на «⛔ Набор закрыт» (аудит 10.12, п.9).
-  // Без await: правки идут с паузой, и часовой проход ждать их не должен.
   // Требуем здесь, а не в шапке: staleListings тянет базу, а bot.js грузят и тесты без неё.
-  require('../staleListings').setOnClosed(async (closed) => {
-    markClosedPosts(closed).catch((err) => console.error('[закрыто]', err.message));
-  });
+  require('../staleListings').setOnClosed(markClosedPosts);
+  social.setOpenCheck(require('../moderation').isOpen);
   leader.whenLeader('заявки', () => social.leads.start({ onLead, onDenied: onLeadsDenied }));
   dm.start({ publish: publishFromDm, admin: onDmEvent });
   // Следом за сводкой — «Кому написать»: админ открывает её и так, а помнить
@@ -3282,6 +3294,7 @@ function startWatchers() {
       pretty: prettyLink,
       channel: CHANNEL_ID ? (html, extra) => tg.sendMessage(CHANNEL_ID, html, extra) : null,
       waChat,
+      report: (text) => tg.sendMessage(reportChat(), text),
     })
   );
   // Подборки в WhatsApp-канал — со второго номера, если задан WA_CHANNEL.

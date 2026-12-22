@@ -47,6 +47,12 @@ const SOURCES = {
                  EXISTS (SELECT 1 FROM imported_listings il WHERE il.board_post_id = x.id AND il.is_ad) AS is_ad
             FROM board_posts x WHERE NOT x.hidden AND x.expires_at > NOW()`,
   },
+  // Биржа: задачи подают только на сайте, из групп они не приходят — и постов у них нет.
+  task: {
+    sql: `SELECT x.id, x.title, concat_ws(E'\\n', x.title, x.description) AS text,
+                 NULL AS phone, false AS is_imported, x.created_at, false AS is_ad
+            FROM tasks x WHERE x.status = 'open'`,
+  },
 };
 
 // Строки одного типа: все опубликованные или только перечисленные.
@@ -104,12 +110,17 @@ async function remove(items, actor) {
       const found = verdict(row);
       if (!found) continue;
       const reason = spam.describe(found);
+      // Пост в группе — на «Набор закрыт», пока карточка на месте. Требуем здесь: staleListings сам
+      // требует этот файл.
+      await require('./staleListings').closedOnSite(type, row.id);
       // Импорт помечаем снятым до удаления: потом ссылка на пост обнулится, и
       // бот в «📥 Из групп» предлагал бы снять то, чего уже нет.
-      await db.query(
-        `UPDATE imported_listings SET status = 'rejected' WHERE ${SOURCES[type].link} = $1 AND status = 'published'`,
-        [row.id]
-      );
+      if (SOURCES[type].link) {
+        await db.query(
+          `UPDATE imported_listings SET status = 'rejected' WHERE ${SOURCES[type].link} = $1 AND status = 'published'`,
+          [row.id]
+        );
+      }
       if (await moderation.removeWithLog({ listingType: type, listingId: row.id, actor, reason })) removed += 1;
       // Номер вербовщика — в чёрный список, как делает бот с постами из групп:
       // завтра тот же человек пришлёт то же другими словами.

@@ -17,8 +17,13 @@ async function list() {
   }
 }
 
+// Тот же выпуск ещё раз — вышел с повтора (см. retryLater в rubrics.js): запись одна, с новым id.
 async function remember(entry) {
-  await feedStats.setSetting(KEY, JSON.stringify([...(await list()), entry].slice(-MAX)));
+  const posts = await list();
+  const known = posts.findIndex((post) => post.key && post.key === entry.key && post.at === entry.at);
+  if (known === -1) posts.push(entry);
+  else posts[known] = entry;
+  await feedStats.setSetting(KEY, JSON.stringify(posts.slice(-MAX)));
 }
 
 // В каких выпусках остался номер объявления: он стоял там только 20 и 21 декабря 2026, и у тех

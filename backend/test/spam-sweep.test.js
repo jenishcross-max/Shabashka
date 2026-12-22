@@ -220,3 +220,26 @@ test('автопроход снимает запрещённое везде, а 
   const { rows: counted } = await db.query("SELECT SUM(n)::int AS n FROM bot_counters WHERE key = 'tidy.spam'");
   assert.equal(counted[0].n, result.removed, 'строка «🧹 Убрано сегодня» в сводке');
 });
+
+test('задачи биржи проверяются тоже', async () => {
+  const task = async (description, status = 'open') =>
+    (
+      await db.query(
+        `INSERT INTO tasks (user_id, title, description, category, city, status)
+         VALUES ($1, 'Подработка', $2, 'Другое', 'Бишкек', $3) RETURNING id`,
+        [owner.id, description, status]
+      )
+    ).rows[0].id;
+  const scam = await task(SCAM);
+  await task(SCAM, 'cancelled');
+  const honest = await task('Собрать шкаф, инструмент есть');
+
+  const { body } = await call('/admin/spam-sweep');
+  assert.deepEqual(body.items.filter((i) => i.type === 'task').map((i) => i.id), [scam]);
+  const result = await call('/admin/spam-sweep', { body: { items: [{ type: 'task', id: scam }, { type: 'task', id: honest }] } });
+  assert.equal(result.body.removed, 1);
+  const left = await db.query('SELECT id FROM tasks WHERE id = ANY($1::int[])', [[scam, honest]]);
+  assert.deepEqual(left.rows.map((row) => row.id), [honest]);
+  const { rows } = await db.query("SELECT snapshot FROM moderation_log WHERE listing_type = 'task' AND listing_id = $1", [scam]);
+  assert.equal(rows[0].snapshot.description, SCAM, 'текст остался в журнале');
+});
