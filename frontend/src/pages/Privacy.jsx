@@ -47,7 +47,7 @@ export default function Privacy() {
       <h2>6. Контакты</h2>
       <p>
         По вопросам обработки персональных данных пишите на{' '}
-        <a href="mailto:support@shabashka.kg">support@shabashka.kg</a>.
+        <a href="mailto:jeni00009sh@gmail.com">jeni00009sh@gmail.com</a>.
       </p>
 
       <p className="subtitle">
