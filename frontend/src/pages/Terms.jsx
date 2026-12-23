@@ -102,7 +102,7 @@ export default function Terms() {
       <h2>9. Контакты</h2>
       <p>
         По вопросам, связанным с использованием сервиса, а также по жалобам и просьбам удалить
-        объявление пишите на <a href="mailto:ittirek@gmail.com">ittirek@gmail.com</a>.
+        объявление пишите на <a href="mailto:jeni00009sh@gmail.com">jeni00009sh@gmail.com</a>.
       </p>
 
       <p className="subtitle">
