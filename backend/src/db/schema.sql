@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS reports (
   listing_type TEXT NOT NULL DEFAULT 'order', -- order | vacancy | board
   listing_id   INTEGER NOT NULL,
   reason       TEXT NOT NULL,
+  kind         TEXT,                          -- mine | filled | taken | wrong | scam | other (reportsRepo.js)
+  visitor      TEXT,                          -- отпечаток адреса: второй человек или второе нажатие
   snapshot     JSONB,
   resolved     INTEGER NOT NULL DEFAULT 0,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()

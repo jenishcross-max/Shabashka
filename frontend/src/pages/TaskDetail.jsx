@@ -11,6 +11,8 @@ import { offerWaLink, rememberGuestOffer, sentAsGuest } from '../guestOffer';
 import FormatIcon from '../components/FormatIcon';
 import Icon from '../components/Icon';
 import ProfessionArt from '../components/ProfessionArt';
+import ReportSheet from '../components/ReportSheet';
+import { labelOf } from '../reportKinds';
 import SafetyNote from '../components/SafetyNote';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { copyLink } from '../share';
@@ -415,7 +417,8 @@ export default function TaskDetail() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [shareMsg, setShareMsg] = useState('');
-  const [reportMsg, setReportMsg] = useState('');
+  const [reporting, setReporting] = useState(false);
+  const closeReport = useCallback(() => setReporting(false), []);
 
   // Какая задача открыта сейчас: при переходе с /tasks/1 на /tasks/2 компонент
   // тот же, и запоздавший ответ про первую задачу не должен затереть вторую.
@@ -481,18 +484,6 @@ export default function TaskDetail() {
     if (!(await copyLink(url))) return;
     setShareMsg('Ссылка скопирована');
     setTimeout(() => setShareMsg(''), 2500);
-  }
-
-  async function handleReport() {
-    const reason = window.prompt('Опишите, что не так с этой задачей:');
-    if (!reason || !reason.trim()) return;
-    try {
-      await api.reportTask(task.id, reason);
-      setReportMsg('Жалоба отправлена — разберём в ближайшее время');
-    } catch (err) {
-      setReportMsg(err.message);
-    }
-    setTimeout(() => setReportMsg(''), 4000);
   }
 
   if (error) return <LoadError error={error} backTo="/tasks" backLabel="Ко всем задачам" />;
@@ -573,12 +564,20 @@ export default function TaskDetail() {
               </Link>
             )
           ) : (
-            <button type="button" className="muted" onClick={handleReport}>
-              <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
+            <button type="button" className="muted" onClick={() => setReporting(true)}>
+              <Icon name="flag" /> Пожаловаться
             </button>
           )}
         </div>
       </div>
+
+      <ReportSheet
+        open={reporting}
+        onClose={closeReport}
+        type="task"
+        item={task}
+        send={({ kind, reason }) => api.reportTask(task.id, reason || labelOf(kind))}
+      />
     </div>
   );
 }

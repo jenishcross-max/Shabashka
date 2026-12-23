@@ -31,3 +31,22 @@ export function formatSalary(rawMin, rawMax) {
   if (min) return `от ${money(min)} сом${unit}`;
   return `до ${money(max)} сом${unit}`;
 }
+
+// Для строки списка: сумма крупно, под ней мелко — в чём она; edge — «от» или «до» перед числом. Месяц не пишем: в объявлении
+// он сказан не всегда. Длинный диапазон — в тысячах, но только если так точно.
+export function salaryParts(rawMin, rawMax) {
+  const min = clean(rawMin);
+  const max = clean(rawMax);
+  if (!min && !max) return { sum: '', unit: 'договорная' };
+  const unit = salaryUnit(min, max) === 'DAY' ? 'сом в день' : 'сом';
+  if (min && max && min !== max) {
+    if (min >= 10000 && min % 1000 === 0 && max % 1000 === 0) return { sum: `${min / 1000}–${max / 1000}`, unit: 'тысяч сом' };
+    return { sum: `${money(min)}–${money(max)}`, unit };
+  }
+  return { edge: min === max ? '' : min ? 'от' : 'до', sum: money(min || max), unit };
+}
+
+export function budgetParts(value) {
+  const sum = clean(value);
+  return sum ? { sum: money(sum), unit: 'сом' } : { sum: '', unit: 'договорная' };
+}

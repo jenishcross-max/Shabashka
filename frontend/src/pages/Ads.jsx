@@ -90,61 +90,63 @@ export default function Ads() {
 
   return (
     <div>
-      <div className="tasks-head">
-        <div>
-          <h1>Объявления</h1>
-          <p className="tasks-lead">Сдам, сниму, продам, куплю или отдам даром — по всему Кыргызстану.</p>
-        </div>
-        <div className="tasks-head-actions">
-          {user && (
-            <Link to="/my-ads" className="admin-btn-ghost">
-              Мои объявления
+      <header className="list-top">
+        <div className="tasks-head">
+          <div>
+            <h1>Объявления</h1>
+            <p className="tasks-lead">Сдам, сниму, продам, куплю или отдам даром — по всему Кыргызстану.</p>
+          </div>
+          <div className="tasks-head-actions">
+            {user && (
+              <Link to="/my-ads" className="admin-btn-ghost">
+                Мои объявления
+              </Link>
+            )}
+            <Link to="/ads/new" className="cta">
+              + Подать объявление
             </Link>
-          )}
-          <Link to="/ads/new" className="cta">
-            + Подать объявление
-          </Link>
+          </div>
         </div>
-      </div>
 
-      <div className="ads-kinds" role="group" aria-label="Что ищете">
-        <button type="button" className={kind ? '' : 'active'} onClick={() => applyFilters({ kind: '' })}>
-          Все
-        </button>
-        {KINDS.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={kind === value ? 'active' : ''}
-            onClick={() => applyFilters({ kind: value })}
-          >
-            {label}
+        <div className="ads-kinds" role="group" aria-label="Что ищете">
+          <button type="button" className={kind ? '' : 'active'} onClick={() => applyFilters({ kind: '' })}>
+            Все
           </button>
-        ))}
-      </div>
-
-      <form className="tasks-filters ads-filters" onSubmit={submit}>
-        <input placeholder="Что ищете? Например: квартира" value={inputs.q} onChange={setInput('q')} />
-        <CityAutocomplete
-          placeholder="Город"
-          cities={cities}
-          value={inputs.city}
-          onChange={(v) => setInputs((f) => ({ ...f, city: v }))}
-        />
-        <select value={category} onChange={(e) => applyFilters({ category: e.target.value })}>
-          <option value="">Все рубрики</option>
-          {CATEGORIES.map(([value, label]) => (
-            <option key={value} value={value}>
+          {KINDS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={kind === value ? 'active' : ''}
+              onClick={() => applyFilters({ kind: value })}
+            >
               {label}
-            </option>
+            </button>
           ))}
-        </select>
-        <div className="ads-price-range">
-          <input inputMode="numeric" placeholder="Цена от" value={inputs.priceMin} onChange={setInput('priceMin')} />
-          <input inputMode="numeric" placeholder="до" value={inputs.priceMax} onChange={setInput('priceMax')} />
         </div>
-        <button type="submit">Найти</button>
-      </form>
+
+        <form className="tasks-filters ads-filters" onSubmit={submit}>
+          <input placeholder="Что ищете? Например: квартира" value={inputs.q} onChange={setInput('q')} />
+          <CityAutocomplete
+            placeholder="Город"
+            cities={cities}
+            value={inputs.city}
+            onChange={(v) => setInputs((f) => ({ ...f, city: v }))}
+          />
+          <select value={category} onChange={(e) => applyFilters({ category: e.target.value })}>
+            <option value="">Все рубрики</option>
+            {CATEGORIES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <div className="ads-price-range">
+            <input inputMode="numeric" placeholder="Цена от" value={inputs.priceMin} onChange={setInput('priceMin')} />
+            <input inputMode="numeric" placeholder="до" value={inputs.priceMax} onChange={setInput('priceMax')} />
+          </div>
+          <button type="submit">Найти</button>
+        </form>
+      </header>
 
       <div className="orders-results-head">
         <span>

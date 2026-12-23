@@ -47,13 +47,14 @@ export const artFor = (category) => PROFESSION_ART[category] || PROFESSION_ART['
 
 // Восемь профессий на главной — по числу открытых вакансий на 15 декабря 2026. Порядок
 // постоянный: переставлять плитки, когда придут числа, — значит сдвинуть их под пальцем.
+// color — фон плаката, рисунок без фона — src/art/cut (следит test/professions.test.js).
 export const HOME_PROFESSIONS = [
-  { category: 'Общепит', label: 'Общепит' },
-  { category: 'Продажи', label: 'Продажи' },
-  { category: 'Швейный цех', label: 'Швейный' },
-  { category: 'Стройка и разнорабочие', label: 'Стройка' },
-  { category: 'Водители и курьеры', label: 'Водители' },
-  { category: 'Уборка', label: 'Уборка' },
-  { category: 'Автомойка, СТО и АЗС', label: 'Автомойка' },
-  { category: 'Склад и грузчики', label: 'Склад' },
+  { category: 'Общепит', label: 'Общепит', color: '#ffb43b' },
+  { category: 'Продажи', label: 'Продажи', color: '#ff8e86' },
+  { category: 'Швейный цех', label: 'Швейный', color: '#b9a7f5' },
+  { category: 'Стройка и разнорабочие', label: 'Стройка', color: '#ffd84a' },
+  { category: 'Водители и курьеры', label: 'Водители', color: '#8cc7ff' },
+  { category: 'Уборка', label: 'Уборка', color: '#86dcb0' },
+  { category: 'Автомойка, СТО и АЗС', label: 'Автомойка', color: '#7fd6e6' },
+  { category: 'Склад и грузчики', label: 'Склад', color: '#f0c48f' },
 ];

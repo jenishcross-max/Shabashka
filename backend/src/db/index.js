@@ -236,6 +236,8 @@ function init() {
       await pool.query("ALTER TABLE reports ADD COLUMN IF NOT EXISTS listing_type TEXT NOT NULL DEFAULT 'order'");
       await pool.query('ALTER TABLE reports ADD COLUMN IF NOT EXISTS listing_id INTEGER');
       await pool.query('ALTER TABLE reports ADD COLUMN IF NOT EXISTS snapshot JSONB');
+      await pool.query('ALTER TABLE reports ADD COLUMN IF NOT EXISTS kind TEXT');
+      await pool.query('ALTER TABLE reports ADD COLUMN IF NOT EXISTS visitor TEXT');
       const { rows: legacyReports } = await pool.query(
         "SELECT 1 FROM information_schema.columns WHERE table_name = 'reports' AND column_name = 'order_id'"
       );

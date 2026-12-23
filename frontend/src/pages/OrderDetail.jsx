@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { relativeDate } from '../formatDate';
@@ -8,6 +8,7 @@ import OrderCard from '../components/OrderCard';
 import Icon from '../components/Icon';
 import ProfessionArt from '../components/ProfessionArt';
 import { TopBadge } from '../components/ListingCard';
+import ReportSheet, { ReportLine } from '../components/ReportSheet';
 import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
 import ClosedNotice from '../components/ClosedNotice';
@@ -37,7 +38,8 @@ export default function OrderDetail() {
   const [similar, setSimilar] = useState([]);
   const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
-  const [reportMsg, setReportMsg] = useState('');
+  const [reporting, setReporting] = useState(false);
+  const closeReport = useCallback(() => setReporting(false), []);
   const [closeError, setCloseError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -80,18 +82,14 @@ export default function OrderDetail() {
     setTimeout(() => setShareMsg(''), 2500);
   }
 
-  async function handleReport() {
-    const reason = window.prompt('Опишите, что не так с этим заказом:');
-    if (!reason || !reason.trim()) return;
-    // Ошибку показываем на той же кнопке: лимит на жалобы с одного адреса
-    // сработает молча, и человек будет думать, что жалоба ушла.
-    try {
-      await api.reportOrder(order.id, reason);
-      setReportMsg('Жалоба отправлена — разберём в ближайшее время');
-    } catch (err) {
-      setReportMsg(err.message);
-    }
-    setTimeout(() => setReportMsg(''), 4000);
+  // Закрыт по жалобе — показываем закрытым сразу (как вакансию, см. VacancyDetail.jsx).
+  function handleClosedByReport() {
+    setOrder((shown) => ({ ...shown, status: 'closed', whatsapp_phone: null }));
+    window.scrollTo(0, 0);
+    api
+      .ordersBatch([order.id])
+      .then(({ orders: [row] }) => row && setOrder((shown) => (shown?.id === row.id ? { ...shown, ...row } : shown)))
+      .catch(() => {});
   }
 
   // «Уберите объявление» — закрываем, а не удаляем: пост или ролик с этой ссылкой остаётся.
@@ -211,6 +209,8 @@ export default function OrderDetail() {
               </div>
             )}
 
+            {!isOwner && <ReportLine onClick={() => setReporting(true)} />}
+
             {!isOwner && chatHere && (
               <div className="apply-box">
                 <h3>Или напишите прямо здесь</h3>
@@ -262,8 +262,8 @@ export default function OrderDetail() {
             </Link>
           ) : (
             !order.is_example && (
-              <button type="button" className="muted" onClick={handleReport}>
-                <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
+              <button type="button" className="muted" onClick={() => setReporting(true)}>
+                <Icon name="flag" /> Пожаловаться
               </button>
             )
           )}
@@ -296,6 +296,15 @@ export default function OrderDetail() {
           </div>
         </div>
       )}
+
+      <ReportSheet
+        open={reporting}
+        onClose={closeReport}
+        type="order"
+        item={order}
+        send={(body) => api.reportOrder(order.id, body)}
+        onClosed={handleClosedByReport}
+      />
     </div>
   );
 }

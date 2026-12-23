@@ -12,6 +12,8 @@ import { orderWord, vacancyWord } from '../plural';
 import { StudentFilter } from '../components/StudentField';
 import CrossResults from '../components/CrossResults';
 import { CategoryFilter, FiltersButton, FiltersPanel } from '../components/ListFilters';
+import Icon from '../components/Icon';
+import ListNote from '../components/ListNote';
 import WorkSwitcher from '../components/WorkSwitcher';
 import QuickFilters, { cityChip } from '../components/QuickFilters';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
@@ -132,40 +134,44 @@ export default function AllOrders() {
 
   return (
     <div>
-      <WorkSwitcher />
-      <section className="orders-search-strip">
-        <input
-          type="search"
-          aria-label="Поиск по заказам…"
-          placeholder={phone ? 'Что умеете делать?' : 'Поиск по заказам…'}
-          value={q}
-          onChange={(e) => change({ q: e.target.value })}
-        />
-        {phone ? (
-          <FiltersButton active={activeFilters} onClick={() => setFiltersOpen(true)} />
-        ) : (
-          <>
-            {cityField}
-            <button type="button" onClick={() => change({})}>
-              Найти
-            </button>
-          </>
+      <header className="list-top">
+        <WorkSwitcher />
+        <h1>Подработка</h1>
+        <section className="orders-search-strip">
+          <Icon name="search" size={22} />
+          <input
+            type="search"
+            aria-label="Поиск по заказам…"
+            placeholder={phone ? 'Что умеете делать?' : 'Поиск по заказам…'}
+            value={q}
+            onChange={(e) => change({ q: e.target.value })}
+          />
+          {phone ? (
+            <FiltersButton active={activeFilters} onClick={() => setFiltersOpen(true)} />
+          ) : (
+            <>
+              {cityField}
+              <button type="button" onClick={() => change({})}>
+                Найти
+              </button>
+            </>
+          )}
+        </section>
+        {phone && (
+          <QuickFilters
+            items={[
+              cityChip(city, change),
+              { label: 'Студентам', count: studentCount + studentVacancies, active: students, onClick: () => change({ students: !students }) },
+              { label: 'С суммой', active: hasBudget, onClick: () => change({ hasBudget: !hasBudget }) },
+              {
+                label: 'Онлайн',
+                active: workFormat === 'online',
+                onClick: () => setWorkFormat(workFormat === 'online' ? '' : 'online'),
+              },
+            ]}
+          />
         )}
-      </section>
-      {phone && (
-        <QuickFilters
-          items={[
-            cityChip(city, change),
-            { label: 'Студентам', count: studentCount + studentVacancies, active: students, onClick: () => change({ students: !students }) },
-            { label: 'С суммой', active: hasBudget, onClick: () => change({ hasBudget: !hasBudget }) },
-            {
-              label: 'Онлайн',
-              active: workFormat === 'online',
-              onClick: () => setWorkFormat(workFormat === 'online' ? '' : 'online'),
-            },
-          ]}
-        />
-      )}
+      </header>
 
       <div className="orders-layout">
         <FiltersPanel
@@ -281,6 +287,8 @@ export default function AllOrders() {
             {loading && Array.from({ length: 8 }).map((_, i) => <SkeletonOrderCard key={i} />)}
             {!loading && orders.map((order) => <OrderCard key={order.id} order={order} />)}
           </div>
+
+          {!loading && meta.total > 0 && <ListNote />}
 
           {meta.pages > 1 && (
             <div className="pagination">

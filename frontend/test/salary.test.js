@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { formatBudget, formatSalary } from '../src/salary.js';
+import { budgetParts, formatBudget, formatSalary, salaryParts } from '../src/salary.js';
 
 const backend = createRequire(import.meta.url)('../../backend/src/salaryUnit.js');
 
@@ -37,4 +37,25 @@ test('бюджет заказа: меньше 300 сом — тоже ошибк
 test('пороги — те же, что у разметки для Google', () => {
   assert.equal(backend.JUNK_BELOW, 300);
   assert.equal(backend.DAILY_UP_TO, 4999);
+});
+
+// В строке списка сумма крупно справа, под ней мелко — в чём она (дизайн «Плакат», 23 декабря 2026).
+test('сумма для строки списка: число и подпись отдельно', () => {
+  assert.deepEqual(salaryParts(40000, null), { edge: 'от', sum: '40 000', unit: 'сом' });
+  assert.deepEqual(salaryParts(40000, 40000), { edge: '', sum: '40 000', unit: 'сом' });
+  assert.deepEqual(salaryParts(null, 50000), { edge: 'до', sum: '50 000', unit: 'сом' });
+  assert.deepEqual(salaryParts(2500, 2500), { edge: '', sum: '2 500', unit: 'сом в день' });
+  assert.deepEqual(salaryParts(1200, 2000), { sum: '1 200–2 000', unit: 'сом в день' });
+  assert.deepEqual(budgetParts(1500), { sum: '1 500', unit: 'сом' });
+});
+
+test('длинный диапазон — в тысячах, если так точно', () => {
+  assert.deepEqual(salaryParts(30000, 45000), { sum: '30–45', unit: 'тысяч сом' });
+  assert.deepEqual(salaryParts(32500, 45000), { sum: '32 500–45 000', unit: 'сом' });
+});
+
+test('суммы нет или она мусорная — «договорная», крупного числа нет', () => {
+  assert.deepEqual(salaryParts(null, null), { sum: '', unit: 'договорная' });
+  assert.deepEqual(salaryParts(10, null), { sum: '', unit: 'договорная' });
+  assert.deepEqual(budgetParts(26), { sum: '', unit: 'договорная' });
 });

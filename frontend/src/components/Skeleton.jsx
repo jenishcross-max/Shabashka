@@ -59,13 +59,13 @@ export function SkeletonCategoryTile() {
 export function SkeletonOrderCard() {
   return (
     <div className="order-card skeleton-row">
-      <SkeletonBox width={72} height={72} style={{ borderRadius: 14, flex: 'none' }} />
+      <SkeletonBox width={44} height={44} style={{ borderRadius: 11, flex: 'none' }} />
       <div className="order-card-body">
-        <SkeletonBox width="85%" height={18} />
-        <SkeletonBox width="45%" height={18} style={{ marginTop: 6 }} />
+        <SkeletonBox width="85%" height={16} />
+        <SkeletonBox width="50%" height={16} style={{ marginTop: 4 }} />
         <SkeletonBox width="60%" height={13} style={{ marginTop: 6 }} />
-        <SkeletonBox width="70%" height={13} style={{ marginTop: 2 }} />
       </div>
+      <SkeletonBox width={62} height={30} style={{ flex: 'none' }} />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -11,6 +11,7 @@ import { CATEGORY_LABELS, KIND_LABELS, STATUS_LABELS, priceLabel, waLink } from 
 import FavoriteButton from '../components/FavoriteButton';
 import Icon from '../components/Icon';
 import { SocialGlyph } from '../components/SocialLinks';
+import ReportSheet, { ReportLine } from '../components/ReportSheet';
 import SafetyNote from '../components/SafetyNote';
 import { SkeletonOrderDetail } from '../components/Skeleton';
 import { copyLink } from '../share';
@@ -148,7 +149,8 @@ export default function AdDetail() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
-  const [reportMsg, setReportMsg] = useState('');
+  const [reporting, setReporting] = useState(false);
+  const closeReport = useCallback(() => setReporting(false), []);
   const [shareMsg, setShareMsg] = useState('');
   // Переход с одного объявления на другое (из избранного, по ссылке в
   // переписке) не размонтирует страницу — ответ по прежнему id не должен лечь
@@ -183,18 +185,6 @@ export default function AdDetail() {
     } finally {
       setSending(false);
     }
-  }
-
-  async function handleReport() {
-    const reason = window.prompt('Опишите, что не так с этим объявлением:');
-    if (!reason || !reason.trim()) return;
-    try {
-      await api.reportAd(ad.id, reason);
-      setReportMsg('Жалоба отправлена — разберём в ближайшее время');
-    } catch (err) {
-      setReportMsg(err.message);
-    }
-    setTimeout(() => setReportMsg(''), 4000);
   }
 
   async function handleShare() {
@@ -265,6 +255,9 @@ export default function AdDetail() {
                 <SocialGlyph id="whatsapp" size={20} /> Написать в WhatsApp
               </a>
             )}
+            {ad.whatsapp_phone && (
+              <ReportLine question="Это ваш номер, а объявление не ваше?" onClick={() => setReporting(true)} />
+            )}
             {imported ? (
               !ad.whatsapp_phone && (
                 <p className="status-msg">Автор не оставил номера — связаться с ним не получится.</p>
@@ -307,12 +300,20 @@ export default function AdDetail() {
             <Icon name="link" /> {shareMsg || 'Поделиться'}
           </button>
           {!isOwner && (
-            <button type="button" className="muted" onClick={handleReport}>
-              <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
+            <button type="button" className="muted" onClick={() => setReporting(true)}>
+              <Icon name="flag" /> Пожаловаться
             </button>
           )}
         </div>
       </div>
+
+      <ReportSheet
+        open={reporting}
+        onClose={closeReport}
+        type="ad"
+        item={ad}
+        send={(body) => api.reportAd(ad.id, body)}
+      />
     </div>
   );
 }

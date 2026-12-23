@@ -20,6 +20,8 @@ const FEED_TTL = 30 * 1000;
 // не меняется — одного запроса в сутки достаточно, и квоту, нужную для
 // постинга, вообще не трогаем.
 const INSTAGRAM_TTL = 24 * 60 * 60 * 1000;
+// Выпусков за сутки: «Утро», «Подработка», один по профессиям и «Вечер».
+const HOME_DIGESTS = 4;
 
 // Всё, что нужно главной странице, одним запросом. Раньше она дёргала семь
 // разных эндпоинтов, и на медленной связи с базой каждый добавлял свою задержку.
@@ -28,7 +30,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     // Общей статистики здесь нет: главная её не показывает, а это был полный
     // проход по users на каждое истечение кэша.
-    const [cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digest] = await Promise.all([
+    const [cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digests] = await Promise.all([
       cached('home:city-counts', REFERENCE_TTL, async () => {
         const { rows } = await db.query(
           "SELECT city, COUNT(*)::int AS count FROM orders WHERE status = 'open' GROUP BY city ORDER BY count DESC LIMIT 8"
@@ -105,17 +107,20 @@ router.get(
         return Object.fromEntries(rows.map((r) => [r.category, r.count]));
       }),
 
-      // Последний выпуск — блок «Вакансии дня». Не собрался — главная живёт без него.
+      // Последние выпуски — блок «Вакансии дня»: «Вечер», «Подработка», «Утро» переключаются прямо на
+      // главной. Не собрались — главная живёт без них.
       dayFeed
         .current()
-        .then((day) => day.digests[0] || null)
+        .then((day) => day.digests.slice(0, HOME_DIGESTS))
         .catch((err) => {
           console.error('Вакансии дня:', err.message);
-          return null;
+          return [];
         }),
     ]);
 
-    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digest });
+    // digest — вкладкам, открытым до 23 декабря 2026: они знают только последний выпуск.
+    const digest = digests[0] || null;
+    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digests, digest });
   })
 );
 

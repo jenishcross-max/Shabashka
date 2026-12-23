@@ -6,8 +6,7 @@ const { requireAuth, requireAdmin } = require('../middleware/auth');
 const categoriesRepo = require('../categoriesRepo');
 const asyncHandler = require('../asyncHandler');
 const moderation = require('../moderation');
-const tasksRepo = require('../tasksRepo');
-const adsRepo = require('../adsRepo');
+const reportsRepo = require('../reportsRepo');
 const spamSweep = require('../spamSweep');
 const { closedOnSite } = require('../staleListings');
 const { invalidate } = require('../cache');
@@ -517,56 +516,17 @@ router.get(
   })
 );
 
-// hide — убрать объявление из выдачи, dismiss — признать жалобу необоснованной.
-// В обоих случаях пишем в журнал модерации: важно не только то, что нарушение
-// убрали, но и то, что жалобу вообще разобрали и когда.
+// hide — убрать объявление из выдачи, dismiss — признать жалобу необоснованной
+// (reportsRepo.js: те же решения — кнопками в боте).
 router.patch(
   '/reports/:id',
   asyncHandler(async (req, res) => {
-    const { rows } = await db.query('SELECT * FROM reports WHERE id = $1', [req.params.id]);
-    const report = rows[0];
-    if (!report) return res.status(404).json({ error: 'Жалоба не найдена' });
-
     const { action } = req.body || {};
     if (!['hide', 'dismiss'].includes(action)) {
       return res.status(400).json({ error: 'Действие может быть только hide или dismiss' });
     }
-
-    const actor = `admin:${req.user.id}`;
-    const { listing_type: type, listing_id: listingId } = report;
-
-    if (action === 'hide') {
-      // Заказ, вакансию и задачу биржи закрываем, записку на доске скрываем,
-      // отклик и объявление снимаем статусом: удалять нельзя — на объявление
-      // есть жалоба, и оно само себе доказательство. Снятое объявление автор
-      // открыть снова не может, в отличие от закрытого им самим.
-      if (type === 'board') {
-        await db.query('UPDATE board_posts SET hidden = TRUE WHERE id = $1', [listingId]);
-      } else if (type === 'ad') {
-        await adsRepo.removeByModerator(listingId);
-      } else if (type === 'task') {
-        await tasksRepo.closeTask(listingId);
-      } else if (type === 'offer') {
-        await tasksRepo.removeOffer(listingId);
-      } else {
-        // Снова открыть его автор не сможет: действие «hidden» ниже видит moderation.hiddenByAdmin.
-        await db.query(`UPDATE ${type === 'vacancy' ? 'vacancies' : 'orders'} SET status = 'closed' WHERE id = $1`, [listingId]);
-        await closedOnSite(type, listingId);
-      }
-      invalidate('home:');
-    }
-
-    await moderation.log({
-      listingType: type,
-      listingId,
-      action: action === 'hide' ? 'hidden' : 'dismissed',
-      actor,
-      reason: report.reason,
-      // Объявления может уже не быть — тогда в журнал уходит снимок из жалобы.
-      snapshot: (await moderation.snapshot(type, listingId)) || report.snapshot,
-    });
-    await db.query('UPDATE reports SET resolved = 1 WHERE id = $1', [report.id]);
-
+    const done = await reportsRepo.resolve(req.params.id, action, `admin:${req.user.id}`);
+    if (done === null) return res.status(404).json({ error: 'Жалоба не найдена' });
     res.json({ ok: true });
   })
 );

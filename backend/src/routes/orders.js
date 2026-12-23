@@ -3,7 +3,7 @@ const db = require('../db');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 const categoriesRepo = require('../categoriesRepo');
 const KNOWN_CITIES = require('../cities');
-const { reportLimiter, listingLimiter } = require('../rateLimit');
+const { reportLimiter, listingLimiter, visitor } = require('../rateLimit');
 const { LIMITS, asText, MAX_PAGE } = require('../listingFields');
 const reportsRepo = require('../reportsRepo');
 const asyncHandler = require('../asyncHandler');
@@ -503,12 +503,12 @@ router.post(
     const id = toId(req.params.id);
     if (id === null) return res.status(404).json({ error: 'Заказ не найден' });
 
-    const { reason } = req.body || {};
-    if (typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
+    const given = reportsRepo.parse(req.body);
+    if (!given) return res.status(400).json({ error: 'Укажите причину жалобы' });
 
-    const reportId = await reportsRepo.create({ listingType: 'order', listingId: id, reason });
-    if (!reportId) return res.status(404).json({ error: 'Заказ не найден' });
-    res.status(201).json({ ok: true });
+    const report = await reportsRepo.create({ listingType: 'order', listingId: id, kind: given.kind, reason: given.text, ip: visitor(req) });
+    if (!report) return res.status(404).json({ error: 'Заказ не найден' });
+    res.status(201).json({ ok: true, closed: report.closed });
   })
 );
 

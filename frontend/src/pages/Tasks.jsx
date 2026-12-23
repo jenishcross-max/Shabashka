@@ -101,49 +101,51 @@ export default function Tasks() {
 
   return (
     <div>
-      <WorkSwitcher />
-      <div className="tasks-head">
-        <div>
-          <h1>Биржа услуг</h1>
-          <p className="tasks-lead">
-            Вы описываете задачу — исполнители предлагают цену и срок — вы выбираете одного.
-          </p>
-        </div>
-        <div className="tasks-head-actions">
-          {user && (
-            <Link to="/my-tasks" className="admin-btn-ghost">
-              Моё на бирже
-              {newOffers > 0 && <span className="nav-unread-badge">{newOffers}</span>}
+      <header className="list-top">
+        <WorkSwitcher />
+        <div className="tasks-head">
+          <div>
+            <h1>Биржа услуг</h1>
+            <p className="tasks-lead">
+              Вы описываете задачу — исполнители предлагают цену и срок — вы выбираете одного.
+            </p>
+          </div>
+          <div className="tasks-head-actions">
+            {user && (
+              <Link to="/my-tasks" className="admin-btn-ghost">
+                Моё на бирже
+                {newOffers > 0 && <span className="nav-unread-badge">{newOffers}</span>}
+              </Link>
+            )}
+            {/* Исполнителю — повод вернуться: бот пришлёт новую задачу сразу
+                (см. backend/src/telegram/subscriptions.js, подписка birzha). */}
+            <a className="landing-subscribe" href={api.subscribeUrl('birzha')} target="_blank" rel="noopener noreferrer">
+              <SocialGlyph id="telegram" /> Задачи в Telegram
+            </a>
+            <Link to="/tasks/new" className="cta">
+              + Разместить задачу
             </Link>
-          )}
-          {/* Исполнителю — повод вернуться: бот пришлёт новую задачу сразу
-              (см. backend/src/telegram/subscriptions.js, подписка birzha). */}
-          <a className="landing-subscribe" href={api.subscribeUrl('birzha')} target="_blank" rel="noopener noreferrer">
-            <SocialGlyph id="telegram" /> Задачи в Telegram
-          </a>
-          <Link to="/tasks/new" className="cta">
-            + Разместить задачу
-          </Link>
+          </div>
         </div>
-      </div>
 
-      <form className="tasks-filters" onSubmit={submit}>
-        <input
-          placeholder="Что ищете? Например: уборка"
-          value={qInput}
-          onChange={(e) => setQInput(e.target.value)}
-        />
-        <CityAutocomplete placeholder="Город" cities={cities} value={cityInput} onChange={setCityInput} />
-        <select value={category} onChange={(e) => applyFilters({ category: e.target.value })}>
-          <option value="">Все категории</option>
-          {categories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <button type="submit">Найти</button>
-      </form>
+        <form className="tasks-filters" onSubmit={submit}>
+          <input
+            placeholder="Что ищете? Например: уборка"
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
+          />
+          <CityAutocomplete placeholder="Город" cities={cities} value={cityInput} onChange={setCityInput} />
+          <select value={category} onChange={(e) => applyFilters({ category: e.target.value })}>
+            <option value="">Все категории</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <button type="submit">Найти</button>
+        </form>
+      </header>
 
       {/* «0 задач» крупно отпугивает обе стороны — на пустой бирже счётчик
           прячем, объяснение ниже. */}

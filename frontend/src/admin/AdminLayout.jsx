@@ -16,7 +16,7 @@ export default function AdminLayout() {
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="admin-brand">
-          <Logo size="sm" onDark />
+          <Logo size="sm" />
         </div>
         <NavLink to="/admin" end className={({ isActive }) => `admin-nav-link${isActive ? ' active' : ''}`}>
           📊 Обзор

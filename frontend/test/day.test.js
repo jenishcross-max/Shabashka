@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { DAY_META, allPosts, digestTitle, findPosts, groupByDay } from '../src/day.js';
+import { DAY_META, allPosts, digestTabs, digestTitle, findPosts, groupByDay } from '../src/day.js';
 import { landingHtml } from '../netlify/lib/landingHtml.js';
 
 const post = (type, title, at, extra = {}) => ({
@@ -70,4 +70,37 @@ test('карточка ссылки в Threads и WhatsApp — со своим �
   assert.match(html, /<h1>Вакансии дня<\/h1>/);
   const edge = readFileSync(new URL('../netlify/edge-functions/podborka-meta.js', import.meta.url), 'utf8');
   assert.match(edge, /path: \['\/podborka', '\/day'\]/);
+});
+
+// «Очень часто переходят из Threads: вакансии дня, утро на Шабашке, вечер на Шабашке» (владелец,
+// 23 декабря 2026): выпуски — кнопками, а не под «Прошлые выпуски».
+test('кнопки выпусков: короткое имя, когда вышел, сначала свежий', () => {
+  const now = Date.parse('2026-12-22T15:00:00Z');
+  const tabs = digestTabs(
+    [
+      { title: '🌙 Вечер на Шабашке · 22 декабря', at: '2026-12-22T14:05:16Z', rows: [1] },
+      { title: '🏗 Склад, стройка и офис — свежие вакансии', at: '2026-12-22T12:05:16Z', rows: [2] },
+      { title: '🧰 Свежая подработка — заказы за сутки', at: '2026-12-22T07:00:00Z', rows: [3] },
+      { title: '☕ Утро на Шабашке · 22 декабря', at: '2026-12-22T03:00:00Z', rows: [4] },
+      { title: '🌙 Вечер на Шабашке · 21 декабря', at: '2026-12-21T14:00:00Z', rows: [5] },
+    ],
+    now
+  );
+  assert.deepEqual(tabs.map((tab) => tab.label), ['Вечер', 'Склад', 'Подработка', 'Утро', 'Вечер вчера']);
+  assert.deepEqual(tabs.map((tab) => tab.name), [
+    'Вечер на Шабашке', 'Склад, стройка и офис', 'Свежая подработка', 'Утро на Шабашке', 'Вечер на Шабашке',
+  ]);
+  assert.deepEqual(tabs.map((tab) => tab.when), ['сегодня в 20:05', 'сегодня в 18:05', 'сегодня в 13:00', 'сегодня в 9:00', 'вчера в 20:00']);
+  assert.deepEqual(tabs[4].rows, [5]);
+  assert.equal(new Set(tabs.map((tab) => tab.key)).size, 5);
+});
+
+test('«вчера» на кнопке — только когда такой же выпуск есть и сегодня, без выпусков кнопок нет', () => {
+  const now = Date.parse('2026-12-23T03:10:00Z');
+  const [tab] = digestTabs([{ title: '🌙 Вечер на Шабашке · 22 декабря', at: '2026-12-22T14:05:16Z', rows: [] }], now);
+  assert.equal(tab.label, 'Вечер');
+  assert.equal(tab.when, 'вчера в 20:05');
+  assert.deepEqual(digestTabs(undefined, now), []);
+  const [students] = digestTabs([{ title: '🎓 Работа для студентов — свежие вакансии', at: '2026-12-23T03:00:00Z', rows: [] }], now);
+  assert.equal(students.label, 'Студентам');
 });

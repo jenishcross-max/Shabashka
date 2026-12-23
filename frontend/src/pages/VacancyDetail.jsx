@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { relativeDate } from '../formatDate';
@@ -10,6 +10,7 @@ import FavoriteButton from '../components/FavoriteButton';
 import Icon from '../components/Icon';
 import ProfessionArt from '../components/ProfessionArt';
 import { TopBadge } from '../components/ListingCard';
+import ReportSheet, { ReportLine } from '../components/ReportSheet';
 import { SocialGlyph } from '../components/SocialLinks';
 import SafetyNote from '../components/SafetyNote';
 import ClosedNotice from '../components/ClosedNotice';
@@ -63,7 +64,8 @@ export default function VacancyDetail() {
   const [similar, setSimilar] = useState([]);
   const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
-  const [reportMsg, setReportMsg] = useState('');
+  const [reporting, setReporting] = useState(false);
+  const closeReport = useCallback(() => setReporting(false), []);
   const [closeError, setCloseError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -107,18 +109,15 @@ export default function VacancyDetail() {
     setTimeout(() => setShareMsg(''), 2500);
   }
 
-  // «Работа» с предоплатой за обучение, форму или медосмотр приходит именно
-  // вакансией — пожаловаться на неё нужно уметь так же, как на заказ.
-  async function handleReport() {
-    const reason = window.prompt('Опишите, что не так с этой вакансией:');
-    if (!reason || !reason.trim()) return;
-    try {
-      await api.reportVacancy(vacancy.id, reason);
-      setReportMsg('Жалоба отправлена — разберём в ближайшее время');
-    } catch (err) {
-      setReportMsg(err.message);
-    }
-    setTimeout(() => setReportMsg(''), 4000);
+  // Сервер закрыл вакансию по жалобе: показываем её закрытой сразу. Текст без номеров берём из списка по
+  // id — он, в отличие от самой страницы, просмотров не считает.
+  function handleClosedByReport() {
+    setVacancy((shown) => ({ ...shown, status: 'closed', whatsapp_phone: null }));
+    window.scrollTo(0, 0);
+    api
+      .vacanciesBatch([vacancy.id])
+      .then(({ vacancies: [row] }) => row && setVacancy((shown) => (shown?.id === row.id ? { ...shown, ...row } : shown)))
+      .catch(() => {});
   }
 
   // «Уберите объявление» — закрываем, а не удаляем: пост или ролик с этой ссылкой остаётся.
@@ -312,6 +311,8 @@ export default function VacancyDetail() {
           )
         )}
 
+        {!vacancy.is_example && !closed && !isOwner && <ReportLine onClick={() => setReporting(true)} />}
+
         {/* Повод вернуться — сразу под контактом, а не после блока «Войдите»:
             кто нажал «Позвонить», дальше уже не листает. С поста приходят на
             одну вакансию — следующие по этой профессии пусть придут сами. */}
@@ -381,8 +382,8 @@ export default function VacancyDetail() {
             </Link>
           ) : (
             !vacancy.is_example && (
-              <button type="button" className="muted" onClick={handleReport}>
-                <Icon name="flag" /> {reportMsg || 'Пожаловаться'}
+              <button type="button" className="muted" onClick={() => setReporting(true)}>
+                <Icon name="flag" /> Пожаловаться
               </button>
             )
           )}
@@ -423,6 +424,15 @@ export default function VacancyDetail() {
           </div>
         </div>
       )}
+
+      <ReportSheet
+        open={reporting}
+        onClose={closeReport}
+        type="vacancy"
+        item={vacancy}
+        send={(body) => api.reportVacancy(vacancy.id, body)}
+        onClosed={handleClosedByReport}
+      />
     </div>
   );
 }

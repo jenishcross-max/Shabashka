@@ -60,3 +60,25 @@ export function groupByDay(posts, now = Date.now()) {
 
 // «☕ Утро на Шабашке · 21 декабря» — на сайте без эмодзи: на разных телефонах они разные.
 export const digestTitle = (title) => String(title).replace(/^[^\p{L}\d]+/u, '');
+
+// Выпуски кнопками: «Вечер», «Склад», «Подработка», «Утро». Человек пришёл с поста «☕ Утро на Шабашке»
+// и ищет глазами это слово (владелец, 23 декабря 2026). Слово одно: четыре кнопки — в ширину телефона.
+// «Вчера» — только у второго такого же выпуска; когда вышел открытый, сказано под кнопками.
+export function digestTabs(digests = [], now = Date.now()) {
+  const seen = new Set();
+  return digests.map(({ title, at, rows }) => {
+    const [name] = digestTitle(title).split(/ [·—] /);
+    const short = name.replace(/ на Шабашке$/, '').replace(/^Свежая п/, 'П').replace(/^Работа для студентов/, 'Студентам').replace(/,.*/, '');
+    const repeated = seen.has(short);
+    seen.add(short);
+    const today = dayOf(at) >= dayOf(now);
+    const local = new Date(new Date(at).getTime() + BISHKEK_MS);
+    return {
+      key: `${at}:${name}`,
+      name,
+      label: repeated ? `${short} вчера` : short,
+      when: `${today ? 'сегодня' : 'вчера'} в ${local.getUTCHours()}:${String(local.getUTCMinutes()).padStart(2, '0')}`,
+      rows,
+    };
+  });
+}

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { api } from '../api';
-import DigestList from '../components/DigestList';
+import DigestTabs from '../components/DigestTabs';
+import ListNote from '../components/ListNote';
 import OrderCard from '../components/OrderCard';
 import VacancyCard from '../components/VacancyCard';
 import SubscribeButton from '../components/SubscribeButton';
@@ -12,11 +13,9 @@ import TaskCard from '../components/TaskCard';
 import AdCard from '../components/AdCard';
 import CityAutocomplete from '../components/CityAutocomplete';
 import Icon from '../components/Icon';
-import ProfessionArt from '../components/ProfessionArt';
-import heroArt from '../art/hero.svg';
+import { PosterArt } from '../components/ProfessionArt';
 import { useFavorites } from '../context/FavoritesContext';
-import { followerWord, orderWord, vacancyWord } from '../plural';
-import { digestTitle } from '../day';
+import { followerWord, vacancyWord } from '../plural';
 import { HOME_PROFESSIONS } from '../professions';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
 import { SkeletonOrderCard, SkeletonCityPills } from '../components/Skeleton';
@@ -32,23 +31,12 @@ const searchPath = (q, city = '') => {
   return `/vacancies${params.toString() ? `?${params}` : ''}`;
 };
 
-// «За сутки +14 вакансий и +8 заказов» под заголовком. Нулевые части пропускаем, а если
-// за сутки не добавилось ничего — строки нет вовсе: «+0 заказов» говорит о заброшенном
-// сайте, а не о живом.
-function freshLine(counts) {
-  if (!counts) return '';
-  const parts = [];
-  if (counts.today_vacancies > 0) parts.push(`+${counts.today_vacancies} ${vacancyWord(counts.today_vacancies)}`);
-  if (counts.today_orders > 0) parts.push(`+${counts.today_orders} ${orderWord(counts.today_orders)}`);
-  return parts.length ? ` За сутки ${parts.join(' и ')}.` : '';
-}
-
-// Остальные разделы — строкой ссылок под профессиями. Вакансий в ней нет: они и есть
-// профессии над ней. Число — только когда есть чем похвалиться: «1 задача» выглядит
-// заброшенным разделом, а не живым.
+// Остальные разделы и частые запросы — кнопками под поиском. Число — только когда есть чем похвалиться:
+// «1 задача» выглядит заброшенным разделом, а не живым.
 const SECTION_MIN = 10;
 const SECTIONS = [
   { to: '/orders', label: 'Подработка', count: 'orders' },
+  { to: '/vacancies?experience=no_experience', label: 'Без опыта' },
   { to: '/vacancies?students=1', label: 'Студентам' },
   { to: '/tasks', label: 'Биржа услуг', count: 'tasks' },
   { to: '/ads', label: 'Объявления', count: 'ads' },
@@ -63,7 +51,7 @@ export default function Home() {
   const [vacancies, setVacancies] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [ads, setAds] = useState([]);
-  const [digest, setDigest] = useState(null);
+  const [digests, setDigests] = useState([]);
   const [counts, setCounts] = useState(null);
   const [categoryCounts, setCategoryCounts] = useState({});
   const [cityCounts, setCityCounts] = useState([]);
@@ -85,7 +73,8 @@ export default function Home() {
         setVacancies(data.vacancies);
         setTasks(data.tasks || []);
         setAds(data.ads || []);
-        setDigest(data.digest || null);
+        // digest — ответ сервера до 23 декабря 2026: только последний выпуск.
+        setDigests(data.digests || (data.digest ? [data.digest] : []));
         setCounts(data.counts || null);
         setCategoryCounts(data.categoryCounts || {});
         setCities(data.cities);
@@ -101,119 +90,99 @@ export default function Home() {
 
   return (
     <div>
-      <section className="home-hero">
-        <img className="home-hero-art" src={heroArt} alt="" />
-        <div className="home-hero-text">
+      {/* Плакат: сверху — заголовок и поиск, сразу за ними — выпуски из Threads: оттуда приходит
+          большинство, и человек ищет то самое объявление из поста (владелец, 21 и 23 декабря 2026). На
+          компьютере они стоят рядом. */}
+      <section className={`hero${loading || digests.length ? '' : ' hero-alone'}`}>
+        <div className="hero-main">
           {/* «Работа» и «Бишкек» в H1 — под запросы «работа бишкек», «работа в
               Кыргызстане» (поиск 24 ноября 2026). */}
-          <h1>Работа в Бишкеке и Кыргызстане</h1>
-          {/* Место под вторую строку есть сразу (см. CSS): когда придут числа, поиск не
-              съедет из-под пальца. */}
-          <p>Без посредников и комиссии.{freshLine(counts)}</p>
+          <h1>Работа в&nbsp;Бишкеке и&nbsp;Кыргызстане</h1>
+          <form className="home-search" onSubmit={submitSearch}>
+            <Icon name="search" size={22} />
+            <input
+              className="home-search-q"
+              type="search"
+              aria-label="Профессия или ключевое слово"
+              placeholder="Кем хотите работать?"
+              value={qInput}
+              onChange={(e) => setQInput(e.target.value)}
+            />
+            <CityAutocomplete
+              className="home-search-city"
+              placeholder="Весь Кыргызстан"
+              ariaLabel="Город"
+              cities={cities}
+              value={cityInput}
+              onChange={setCityInput}
+            />
+            <button type="submit">Найти</button>
+          </form>
+          <nav className="chips" aria-label="Разделы">
+            {SECTIONS.map(({ to, label, count }) => (
+              <Link key={to} to={to}>
+                {label}
+                {counts?.[count] >= SECTION_MIN && <span>{counts[count]}</span>}
+              </Link>
+            ))}
+            {favoriteKeys.length > 0 && (
+              <Link to="/favorites">
+                Избранное<span>{favoriteKeys.length}</span>
+              </Link>
+            )}
+          </nav>
         </div>
-        <form className="home-search" onSubmit={submitSearch}>
-          <input
-            className="home-search-q"
-            type="search"
-            aria-label="Профессия или ключевое слово"
-            placeholder="Кем хотите работать?"
-            value={qInput}
-            onChange={(e) => setQInput(e.target.value)}
-          />
-          <CityAutocomplete
-            className="home-search-city"
-            placeholder="Весь Кыргызстан"
-            ariaLabel="Город"
-            cities={cities}
-            value={cityInput}
-            onChange={setCityInput}
-          />
-          <button type="submit">Найти</button>
-        </form>
+        {(loading || digests.length > 0) && (
+          <section className="hero-day" aria-labelledby="day-title">
+            <div className="section-head">
+              <h2 id="day-title">Вакансии дня</h2>
+              <Link to="/day">Все из постов</Link>
+            </div>
+            {digests.length > 0 ? (
+              <DigestTabs digests={digests} />
+            ) : (
+              <div className="digest-skeleton skeleton-box" aria-hidden="true" />
+            )}
+          </section>
+        )}
       </section>
 
-      {/* Последний выпуск из Threads строка в строку: человек видел пост, набрал шабашка.com и ищет
-          то самое объявление (владелец, 21 декабря 2026). Место держим, пока грузится. */}
-      {(loading || digest) && (
-        <section className="section home-day">
-          <div className="section-head">
-            <h2>Вакансии дня</h2>
-            <Link to="/day">Все из постов</Link>
-          </div>
-          {digest ? (
-            <>
-              <p className="home-day-title">{digestTitle(digest.title)}</p>
-              <DigestList rows={digest.rows} />
-            </>
-          ) : (
-            <div className="digest-skeleton skeleton-box" aria-hidden="true" />
-          )}
-        </section>
-      )}
-
-      <section className="section home-professions">
-        <div className="section-head">
-          <h2>Профессии</h2>
-          <Link to="/vacancies">{counts ? `Все ${counts.vacancies} ${vacancyWord(counts.vacancies)}` : 'Все вакансии'}</Link>
-        </div>
-        <nav className="profession-grid" aria-label="Вакансии по профессиям">
-          {HOME_PROFESSIONS.map(({ category, label }) => (
-            <Link key={category} to={`/vacancies?category=${encodeURIComponent(category)}`} className="profession-tile">
-              <ProfessionArt category={category} />
-              <span>{label}</span>
-              <small>{categoryCounts[category] || '\u00a0'}</small>
-            </Link>
-          ))}
-        </nav>
-        <nav className="quick-filters home-sections" aria-label="Другие разделы">
-          {SECTIONS.map(({ to, label, count }) => (
-            <Link key={to} to={to}>
-              {label}
-              {counts?.[count] >= SECTION_MIN && <span>{counts[count]}</span>}
-            </Link>
-          ))}
-          {favoriteKeys.length > 0 && (
-            <Link to="/favorites">
-              Избранное<span>{favoriteKeys.length}</span>
-            </Link>
-          )}
-        </nav>
-      </section>
+      <nav className="posters" aria-label="Вакансии по профессиям">
+        {HOME_PROFESSIONS.map(({ category, label, color }) => (
+          <Link
+            key={category}
+            to={`/vacancies?category=${encodeURIComponent(category)}`}
+            className="poster"
+            style={{ background: color }}
+          >
+            <b>{categoryCounts[category] || '\u00a0'}</b>
+            <span>{label}</span>
+            <PosterArt category={category} />
+          </Link>
+        ))}
+      </nav>
 
       {/* Вакансий на сайте в десять раз больше, чем заказов, а начинались они на
-          шестом экране — ниже заказов, биржи и объявлений. Подписка стояла на
-          девятом. Теперь — первым разделом, и подписка сразу под ними (аудит
-          12 ноября 2026, см. docs/research). */}
-      {loading && (
+          шестом экране — ниже заказов, биржи и объявлений (аудит 12 ноября 2026, см. docs/research). */}
+      {(loading || vacancies.length > 0) && (
         <section className="section">
           <div className="section-head">
-            <h2>Свежие вакансии</h2>
+            {/* За сутки ничего не добавилось — числа нет: «0 вакансий» говорит о заброшенном сайте. */}
+            <h2>
+              {counts?.today_vacancies > 0
+                ? `${counts.today_vacancies} ${vacancyWord(counts.today_vacancies)} за сутки`
+                : 'Свежие вакансии'}
+            </h2>
+            <Link to="/vacancies" aria-label="Все вакансии">
+              {counts ? `Все ${counts.vacancies}` : 'Все вакансии'}
+            </Link>
           </div>
           <div className="order-grid">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <SkeletonOrderCard key={i} />
+            {loading && Array.from({ length: 6 }).map((_, i) => <SkeletonOrderCard key={i} />)}
+            {vacancies.map((v) => (
+              <VacancyCard key={v.id} vacancy={v} />
             ))}
           </div>
-        </section>
-      )}
-
-      {vacancies.length > 0 && (
-        <section className="section">
-          <div className="section-head">
-            <h2>Свежие вакансии</h2>
-            <Link to="/vacancies">Все вакансии</Link>
-          </div>
-          {/* Чем сайт лучше самих чатов: фильтр. Без этой строки «из чатов» на карточках
-              читалось как «то же самое, что у вас в группе». */}
-          <p className="home-trust">
-            <Icon name="shield" size={20} />
-            <span>
-              Объявления из чатов проходят фильтр: без сетевого маркетинга, вербовки за границу и схем с чужими
-              документами.
-            </span>
-          </p>
-          {/* Подписка — во втором экране, а не после всей ленты: кто пролистал
-              вакансии, уже ушёл (как над списком на странице вакансий). */}
           <div className="list-subscribe">
             {fromWhatsapp() ? (
               <GroupButtons short={phone} />
@@ -224,11 +193,7 @@ export default function Home() {
               </>
             )}
           </div>
-          <div className="order-grid">
-            {vacancies.map((v) => (
-              <VacancyCard key={v.id} vacancy={v} />
-            ))}
-          </div>
+          <ListNote />
         </section>
       )}
 

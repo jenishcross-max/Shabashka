@@ -37,6 +37,7 @@ const outreach = require('./outreach');
 const groupPost = require('./groupPost');
 const findListing = require('./findListing');
 const closeListing = require('./closeListing');
+const reports = require('./reports');
 const { isBroken, failText } = require('../connection');
 const whatsapp = require('../whatsapp');
 const { chatUrl } = require('../waChat');
@@ -2322,6 +2323,8 @@ async function onCallback(query) {
   if (await groupPost.onCallback(query, groupPostDeps)) return;
   if (await findListing.onCallback(query, findDeps)) return;
   if (await closeListing.onCallback(query, findDeps)) return;
+  // «Закрыть», «Оставить» и «Вернуть» под жалобой с сайта (см. reports.js).
+  if (await reports.onCallback(query, subscriptionDeps)) return;
 
   const [action, rawId, arg2, arg3] = String(query.data || '').split(':');
   const chatId = query.message.chat.id;

@@ -108,6 +108,7 @@ const listingLimiter = rateLimit({
 });
 
 module.exports = {
+  visitor,
   listingLimiter,
   authLimiter,
   reportLimiter,

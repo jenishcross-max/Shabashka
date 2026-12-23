@@ -73,7 +73,7 @@ export default function Navbar() {
   return (
     <header className="navbar">
       <Link to="/" className="brand">
-        <Logo />
+        <Logo onRed />
       </Link>
       <nav className="nav-sections" aria-label="Разделы">
         <NavLink to="/tasks" className={navClass}>
@@ -93,8 +93,8 @@ export default function Navbar() {
         </NavLink>
       </nav>
       {/* На телефоне «+» внизу не подписан: работодателю — вакансия в одно касание. */}
-      <Link to="/vacancies/new" className="nav-phone-post">
-        Разместить вакансию
+      <Link to="/vacancies/new" className="nav-phone-post" aria-label="Разместить вакансию">
+        Разместить
       </Link>
       <div className="nav-actions">
         {user && (

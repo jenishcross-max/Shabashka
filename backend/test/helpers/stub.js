@@ -355,6 +355,8 @@ function exchangeStubs() {
     },
     // «🔒 Закрыть» (closeListing.js) — тоже база и свой тест.
     [at('telegram/closeListing.js')]: { onCallback: async (query) => String(query.data || '').startsWith('cl:') },
+    // Кнопки под жалобой (reports.js) — тоже (reports.test.js).
+    [at('telegram/reports.js')]: { onCallback: async (query) => String(query.data || '').startsWith('rp:') },
     [at('tasksRepo.js')]: { get: async () => null },
     // Вакансии с сайта — в группу и соцсети (siteShare.js) — ходит в базу; у него свой тест.
     [at('telegram/siteShare.js')]: { share: async () => false, onCallback: async () => false, DAILY_LIMIT: 3 },

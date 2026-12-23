@@ -9,31 +9,45 @@ import { StudentBadge } from './StudentField';
 const IMPORTED_HINT =
   'Взято из открытых чатов и прошло фильтр на сетевой маркетинг и мошенничество. Автора мы не проверяли';
 
-// Одна схема для заказа, вакансии и задачи биржи. Слева — рисунок профессии вместо плашки
-// с её названием, сумма — сразу под заголовком: по ней и решают, открывать ли. Описания
-// здесь нет, оно на странице объявления: с ним на экран телефона помещалась одна вакансия
-// из 440, без него — три (редизайн 15 декабря 2026, docs/plans).
-export default function ListingCard({ to, category, city, date, favorite, title, detail, price, priceMuted, imported, flags }) {
+// Строка списка — одна для заказа, вакансии и задачи биржи: рисунок профессии, заголовок с
+// «где и когда» и сумма крупно справа, чтобы список пробегали глазами по ней (дизайн «Плакат»,
+// 23 декабря 2026, docs/plans). Описания здесь нет, оно на странице объявления.
+export default function ListingCard({ to, category, city, terms, date, favorite, title, detail, pay, imported, flags }) {
   return (
     <div className="order-card">
       <ProfessionArt category={category} />
       <div className="order-card-body">
-        {/* Ссылка растянута на всю карточку (см. CSS): звёздочка лежит рядом с ней, а не
+        {/* Ссылка растянута на всю строку (см. CSS): звёздочка лежит рядом с ней, а не
             внутри — кнопка в ссылке сбивает с толку чтецов с экрана. */}
         <h3>
           <Link to={to} className="order-card-link">
             {title}
           </Link>
         </h3>
-        <span className={`budget${priceMuted ? ' muted-budget' : ''}`}>{price}</span>
         <span className="order-card-meta" title={imported ? IMPORTED_HINT : undefined}>
-          {whereLine({ city, date, imported })}
+          {whereLine({ city, terms, date })}
         </span>
         {detail && <span className="order-card-meta">{detail}</span>}
         <CardFlags {...flags} />
       </div>
+      <Pay {...pay} />
       {favorite && <FavoriteButton type={favorite.type} id={favorite.id} className="order-card-fav" />}
     </div>
+  );
+}
+
+// Сумма строки: число крупно, под ним — в чём она (salaryParts и budgetParts в salary.js).
+export function Pay({ edge, sum, unit }) {
+  return (
+    <span className={`pay${sum.length > 9 ? ' pay-long' : ''}`}>
+      {sum && (
+        <b>
+          {edge && <i>{edge} </i>}
+          {sum}
+        </b>
+      )}
+      <small>{unit}</small>
+    </span>
   );
 }
 

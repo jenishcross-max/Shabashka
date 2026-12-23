@@ -47,3 +47,14 @@ test('на главной восемь профессий, все — насто
   assert.equal(HOME_PROFESSIONS.length, 8);
   for (const { category } of HOME_PROFESSIONS) assert.ok(CATEGORIES.includes(category), category);
 });
+
+// Рисунок без своего фона: плакат цветной целиком, и квадрат другого цвета на нём был бы заплаткой.
+test('у каждого плаката на главной — свой цвет и рисунок без фона', () => {
+  for (const { category, color } of HOME_PROFESSIONS) {
+    assert.match(color, /^#[0-9a-f]{6}$/, category);
+    const file = new URL(`cut/${PROFESSION_ART[category]}.svg`, ART);
+    assert.ok(fs.existsSync(file), `нет cut/${PROFESSION_ART[category]}.svg`);
+    assert.ok(Buffer.byteLength(fs.readFileSync(file)) < 4096, category);
+  }
+  assert.equal(new Set(HOME_PROFESSIONS.map((p) => p.color)).size, HOME_PROFESSIONS.length);
+});

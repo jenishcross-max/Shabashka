@@ -6,7 +6,7 @@ const KNOWN_CITIES = require('../cities');
 const EMPLOYMENT_TYPES = require('../employmentTypes');
 const EXPERIENCE_LEVELS = require('../experienceLevels');
 const asyncHandler = require('../asyncHandler');
-const { reportLimiter, listingLimiter } = require('../rateLimit');
+const { reportLimiter, listingLimiter, visitor } = require('../rateLimit');
 const { LIMITS, asText, MAX_PAGE } = require('../listingFields');
 const reportsRepo = require('../reportsRepo');
 const { VACANCY_FIELDS } = require('../sqlFields');
@@ -530,12 +530,12 @@ router.post(
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id)) return res.status(404).json({ error: 'Вакансия не найдена' });
 
-    const { reason } = req.body || {};
-    if (typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ error: 'Укажите причину жалобы' });
+    const given = reportsRepo.parse(req.body);
+    if (!given) return res.status(400).json({ error: 'Укажите причину жалобы' });
 
-    const reportId = await reportsRepo.create({ listingType: 'vacancy', listingId: id, reason });
-    if (!reportId) return res.status(404).json({ error: 'Вакансия не найдена' });
-    res.status(201).json({ ok: true });
+    const report = await reportsRepo.create({ listingType: 'vacancy', listingId: id, kind: given.kind, reason: given.text, ip: visitor(req) });
+    if (!report) return res.status(404).json({ error: 'Вакансия не найдена' });
+    res.status(201).json({ ok: true, closed: report.closed });
   })
 );
 

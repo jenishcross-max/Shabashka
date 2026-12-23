@@ -8,7 +8,7 @@ export default function Footer() {
       <div className="site-footer-cols">
         <div>
           <div className="footer-brand">
-            <Logo size="sm" onDark />
+            <Logo size="sm" />
             <span className="footer-studio">Tirek IT Studio</span>
           </div>
           <p>

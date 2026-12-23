@@ -26,7 +26,7 @@ const pass = (_req, _res, next) => next();
 const requireSrc = install({
   [at('db/index.js')]: db,
   [at('photoStorage.js')]: storage,
-  [at('rateLimit.js')]: new Proxy({}, { get: () => pass }),
+  [at('rateLimit.js')]: new Proxy({}, { get: (_t, key) => (key === 'visitor' ? () => '' : pass) }),
   [at('telegram/notify.js')]: {
     ADMIN_IDS: new Set(),
     isAllowed: () => false,

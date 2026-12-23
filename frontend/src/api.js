@@ -105,7 +105,7 @@ export const api = {
   setOrderStatus: (id, status, token) =>
     request(`/orders/${id}`, { method: 'PATCH', body: { status }, token }),
   deleteOrder: (id, token) => request(`/orders/${id}`, { method: 'DELETE', token }),
-  reportOrder: (id, reason) => request(`/orders/${id}/report`, { method: 'POST', body: { reason } }),
+  reportOrder: (id, body) => request(`/orders/${id}/report`, { method: 'POST', body }),
   bumpOrder: (id, token) => request(`/orders/${id}/bump`, { method: 'POST', token }),
 
   employmentTypes: () => request('/vacancies/employment-types'),
@@ -131,7 +131,7 @@ export const api = {
   setVacancyStatus: (id, status, token) =>
     request(`/vacancies/${id}`, { method: 'PATCH', body: { status }, token }),
   deleteVacancy: (id, token) => request(`/vacancies/${id}`, { method: 'DELETE', token }),
-  reportVacancy: (id, reason) => request(`/vacancies/${id}/report`, { method: 'POST', body: { reason } }),
+  reportVacancy: (id, body) => request(`/vacancies/${id}/report`, { method: 'POST', body }),
   bumpVacancy: (id, token) => request(`/vacancies/${id}/bump`, { method: 'POST', token }),
 
 
@@ -173,7 +173,7 @@ export const api = {
   updateAd: (id, payload, token) => request(`/ads/${id}`, { method: 'PATCH', body: payload, token }),
   adStep: (id, step, token) => request(`/ads/${id}/${step}`, { method: 'POST', token }),
   deleteAd: (id, token) => request(`/ads/${id}`, { method: 'DELETE', token }),
-  reportAd: (id, reason) => request(`/ads/${id}/report`, { method: 'POST', body: { reason } }),
+  reportAd: (id, body) => request(`/ads/${id}/report`, { method: 'POST', body }),
 
   adminStats: (token) => request('/admin/stats', { token }),
   adminUsers: (params = {}, token) => request(`/admin/users${toQueryString(params)}`, { token }),

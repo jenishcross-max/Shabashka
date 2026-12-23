@@ -1,6 +1,6 @@
 const express = require('express');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
-const { reportLimiter, adLimiter, photoLimiter } = require('../rateLimit');
+const { reportLimiter, adLimiter, photoLimiter, visitor } = require('../rateLimit');
 const asyncHandler = require('../asyncHandler');
 const reportsRepo = require('../reportsRepo');
 const { invalidate } = require('../cache');
@@ -224,12 +224,13 @@ router.post(
   '/:id/report',
   reportLimiter,
   asyncHandler(async (req, res) => {
-    const reason = String(req.body?.reason || '').trim();
-    if (!reason) return res.status(400).json({ error: 'Укажите причину жалобы' });
+    const given = reportsRepo.parse(req.body);
+    if (!given) return res.status(400).json({ error: 'Укажите причину жалобы' });
     const id = toId(req.params.id);
-    const reportId = id && (await reportsRepo.create({ listingType: 'ad', listingId: id, reason }));
-    if (!reportId) return res.status(404).json(NOT_FOUND);
-    res.status(201).json({ ok: true });
+    const report =
+      id && (await reportsRepo.create({ listingType: 'ad', listingId: id, kind: given.kind, reason: given.text, ip: visitor(req) }));
+    if (!report) return res.status(404).json(NOT_FOUND);
+    res.status(201).json({ ok: true, closed: report.closed });
   })
 );
 
