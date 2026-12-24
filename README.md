@@ -487,7 +487,12 @@ Telegram-канале, пост в Threads и ролик в Instagram. Рань�
   Разрешение добавляют в приложении Meta: Use cases → «Access the Threads API» → Customize → Permissions. Там же
   проверьте, что включены `threads_manage_insights` (просмотры рекламы), `threads_read_replies` (заявки из ответов)
   и `threads_share_to_instagram` (пост в историю): новый ключ получает только то, что включено в приложении.
-  Потом там же, в настройках Threads API, генератором выпускают новый ключ и вписывают в `THREADS_ACCESS_TOKEN`.
+  Генератор маркеров там же, в настройках Threads API, не годится: он просит пять прав, без `threads_delete` и
+  `threads_share_to_instagram` (проверено 25.12.2026). Все права даёт Graph API Explorer: домен `threads.net` →
+  Generate Threads Access Token. Но его ключ живёт два часа, и вписывать его на Render нельзя: посты в Threads
+  встанут. На долгий его меняет `tools/threads-key.ps1`: программа ждёт, пока вы скопируете секрет приложения
+  Threads и ключ из Explorer, проверяет права и срок и кладёт готовый ключ в буфер обмена. Его вписывают в
+  `THREADS_ACCESS_TOKEN`, дальше бот продлевает его сам.
 - **Instagram** — удаление есть (`DELETE /{ig-media-id}`), но только на `graph.facebook.com` и с ключом Facebook с
   правами `instagram_basic` и `instagram_manage_contents`. Ключ, которым публикуем (Instagram Login), удалять не
   умеет. Поэтому для удаления отдельный ключ — `INSTAGRAM_DELETE_TOKEN`, а публикация остаётся как была. Нужны
