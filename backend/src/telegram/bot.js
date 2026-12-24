@@ -49,6 +49,11 @@ const groupGuard = require('./groupGuard');
 const taskEvents = require('../taskEvents');
 const vacancyEvents = require('../vacancyEvents');
 const siteShare = require('./siteShare');
+const serviceEvents = require('../serviceEvents');
+const serviceReview = require('./serviceReview');
+const serviceForm = require('./serviceForm');
+const masterReviews = require('./masterReviews');
+const photoStorage = require('../photoStorage');
 const tasksRepo = require('../tasksRepo');
 const { tag } = require('../sourceTag');
 const { num, plural, viewsWord, clamp, clock, whenText, agoText, repeatLine } = require('./format');
@@ -193,6 +198,24 @@ const siteShareDeps = {
   link: (id) => listingUrl('vacancy', id),
   pretty: prettyLink,
 };
+
+// Услуги с сайта (см. serviceReview.js): выходят только после «Подтвердить».
+const serviceReviewDeps = {
+  adminIds: [...ADMIN_IDS],
+  send: (chatId, text, extra) => tg.sendMessage(chatId, text, extra),
+  album: (chatId, urls) => tg.sendPhotoUrls(chatId, urls),
+  answer: (id, text) => tg.answerCallbackQuery(id, text),
+  edit: (chatId, messageId, text, extra) => tg.editMessageText(chatId, messageId, text, extra),
+  link: (id) => prettyLink(listingUrl('board', id)),
+  masterLink: (id) => prettyLink(`${SITE_URL}/mastera/${id}`),
+  // Решение — мастеру в личку, если он подал услугу через бота.
+  tell: (chatId, text) => tg.sendMessage(chatId, text),
+  forget: (paths) => photoStorage.remove(paths).catch((err) => console.error('[услуги] фото мастера не удалил:', err.message)),
+  photoUrl: (path) => photoStorage.publicUrl(path),
+};
+
+// Анкета мастера (см. serviceForm.js): услуги прямо в боте, без регистрации.
+const serviceFormDeps = { ...subscriptionDeps, download: (fileId) => tg.downloadFile(fileId) };
 
 // Списки сайта и Telegram-группа — для рубрик, WhatsApp и историй (см. stories.js).
 const listUrl = (type) => (SITE_URL && LISTING_PATHS[type] ? `${SITE_URL}/${LISTING_PATHS[type]}` : '');
@@ -1934,17 +1957,12 @@ async function sendHelp(chatId) {
       'выпуском — первый экран «Вакансия для студентов», он же обложка.',
     ],
     [
-      '⚡ Биржа',
-      '',
-      'Новую задачу на бирже присылаю сюда с кнопками 📣 «Раздать» — в Threads,',
-      'Telegram-канал и исполнителям, подписанным на задачи, — и 🙈 «Не раздавать».',
-      'Номера в посте нет: чтобы предложить цену, исполнитель идёт на сайт.',
-      'Подписаться на задачи можно кнопкой на странице биржи или в /start у бота.',
+      '📨 Кому написать',
       '',
       `/outreach — кому написать: по ${outreach.BATCH} авторов свежих объявлений из групп,`,
       'у каждого кнопки Telegram (по нику автора из группы, иначе по номеру) и WhatsApp',
       'с готовым текстом: «ваше объявление на Шабашке, вот ссылка» и приглашение',
-      'на биржу, а ниже — сам пост в группе. Отправляете вы сами, проверив текст.',
+      'разместить следующее самому, а ниже — сам пост в группе. Отправляете вы сами, проверив текст.',
       `Не больше ${outreach.DAILY} в день — WhatsApp блокирует номера, которые пачками`,
       'пишут незнакомым. Одному номеру предлагаю написать только раз.',
       `Пачки приходят и сами — следом за сводкой, пока за день не набралось ${outreach.DAILY}.`,
@@ -1987,6 +2005,9 @@ async function onMessage(message) {
   // Посторонний сверх нормы — молча мимо: завалить бота сообщениями нельзя.
   if (!admin && !throttle.allow(userId)) return;
 
+  // Мастер подаёт свои услуги (см. serviceForm.js) — открыто всем. До подписки: ссылка с сайта у них похожая.
+  if (await serviceForm.onMessage(message, serviceFormDeps, { isMenuKey: (t) => admin && Boolean(menu.KEYS[t]) })) return;
+
   // Подписка на новые вакансии (см. subscriptions.js) — публичная часть бота:
   // /start, /subs, /stop и ссылка с сайта. Админу /start по-прежнему
   // показывает справку, ему здесь только ссылка с сайта и /subs.
@@ -2012,6 +2033,8 @@ async function onMessage(message) {
         chatId,
         [
           'Я присылаю новые вакансии — выберите свою работу: /start',
+          '',
+          'Вы мастер? Выложите свои услуги с ценами бесплатно: /usluga',
           ...(post ? ['', `Нужен работник? Разместите вакансию бесплатно: <a href="${post}">${tg.esc(prettyLink(post))}</a>`] : []),
         ].join('\n')
       );
@@ -2305,7 +2328,8 @@ async function onMessage(message) {
 async function onCallback(query) {
   const userId = query.from.id;
   if (!isAllowed(userId) && !throttle.allow(userId)) return;
-  // Кнопки подписки (см. subscriptions.js) нажимает кто угодно.
+  // Кнопки подписки (см. subscriptions.js) и анкеты мастера (serviceForm.js) нажимает кто угодно.
+  if (await serviceForm.onCallback(query, serviceFormDeps)) return;
   if (await subscriptions.onCallback(query, subscriptionDeps)) return;
   if (!isAllowed(userId)) {
     await tg.answerCallbackQuery(query.id, 'Нет доступа');
@@ -2319,6 +2343,10 @@ async function onCallback(query) {
   if (await taskShare.onCallback(query, taskShareDeps)) return;
   // «Раздать» под вакансией с сайта, которую бот не раздал сам (см. siteShare.js).
   if (await siteShare.onCallback(query, siteShareDeps)) return;
+  // «Подтвердить» и «Отклонить» под новой услугой (см. serviceReview.js).
+  if (await serviceReview.onCallback(query, serviceReviewDeps)) return;
+  // «Убрать отзыв» о мастере (см. masterReviews.js).
+  if (await masterReviews.onCallback(query, serviceReviewDeps)) return;
   if (await outreach.onCallback(query, subscriptionDeps)) return;
   if (await groupPost.onCallback(query, groupPostDeps)) return;
   if (await findListing.onCallback(query, findDeps)) return;
@@ -3264,7 +3292,10 @@ function startWatchers() {
   leader.whenLeader('сводка', () =>
     summary.start((text, extra) => tg.sendMessage(reportChat(), text, extra), {
       extra: pendingLines,
-      after: () => outreach.send(reportChat(), subscriptionDeps, { quiet: true }),
+      after: async () => {
+        await serviceReview.remind(serviceReviewDeps).catch((err) => console.error('[услуги] не напомнил:', err.message));
+        await outreach.send(reportChat(), subscriptionDeps, { quiet: true });
+      },
     })
   );
   // Рассылка новых вакансий подписчикам — раз в час днём.
@@ -3273,6 +3304,9 @@ function startWatchers() {
   taskEvents.onCreated((task) => taskShare.announce(task, taskShareDeps));
   // Новая вакансия с сайта — в группу, Threads и Instagram (см. siteShare.js).
   vacancyEvents.onCreated((vacancy) => siteShare.share(vacancy, siteShareDeps));
+  // Новая услуга — карточка с фото и «Подтвердить» (см. serviceReview.js).
+  serviceEvents.onSubmitted((ad) => serviceReview.announce(ad, serviceReviewDeps));
+  serviceEvents.onReviewed((review) => masterReviews.announce(review, serviceReviewDeps));
   leader.whenLeader('продукты', () =>
     products.start({
       report: (view) => tg.sendMessage(process.env.SOURCE_REPORT_CHAT_ID || adminChat(), view.text, view.extra),

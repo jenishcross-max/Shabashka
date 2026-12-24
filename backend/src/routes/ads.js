@@ -1,15 +1,19 @@
 const express = require('express');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
-const { reportLimiter, adLimiter, photoLimiter, visitor } = require('../rateLimit');
+const { reportLimiter, adLimiter, adEditLimiter, photoLimiter, visitor } = require('../rateLimit');
 const asyncHandler = require('../asyncHandler');
 const reportsRepo = require('../reportsRepo');
 const { invalidate } = require('../cache');
 const bump = require('../bump');
 const storage = require('../photoStorage');
-const { withPhotoUrls } = require('../adsView');
+const { withPhotoUrls, workFirst } = require('../adsView');
+const { worksOf } = require('../serviceWorks');
 const { forReader, forList, forBatch } = require('../closedView');
 const repo = require('../adsRepo');
+const masters = require('../mastersRepo');
 const rules = require('../adsRules');
+const service = require('../serviceRules');
+const serviceEvents = require('../serviceEvents');
 
 // Раздел «Объявления»: сдам, сниму, продам, куплю, отдам даром (правила — в
 // adsRules.js, запросы — в adsRepo.js). Тот же API потом возьмёт
@@ -58,9 +62,12 @@ router.get(
     // Сверху — тоже предел: page=1e18 дал бы OFFSET за пределами bigint и 500.
     const page = Math.min(10000, Math.max(1, parseInt(req.query.page, 10) || 1));
     const limit = Math.min(48, Math.max(1, parseInt(req.query.limit, 10) || 12));
+    const { work, category, q } = { work: '', category: '', q: '', ...req.query };
+    const wanted = [work, ...worksOf(q).map(({ code }) => code), category].filter(Boolean);
     const { ads, total } = await repo.list({
       kind: rules.KINDS.includes(req.query.kind) ? req.query.kind : undefined,
-      category: rules.CATEGORIES.includes(req.query.category) ? req.query.category : undefined,
+      category: [...rules.CATEGORIES, ...service.CATEGORIES].includes(req.query.category) ? req.query.category : undefined,
+      work: String(req.query.work || ''),
       city: String(req.query.city || '').trim().slice(0, 60),
       q: String(req.query.q || '').trim().slice(0, 100),
       priceMin: toNumber(req.query.priceMin),
@@ -69,7 +76,7 @@ router.get(
       page,
       limit,
     });
-    res.json({ ads: ads.map((ad) => withPhotoUrls(forList(ad))), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
+    res.json({ ads: await withMasters(ads.map((ad) => withPhotoUrls(workFirst(forList(ad), wanted)))), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
   })
 );
 
@@ -113,8 +120,30 @@ router.post(
   })
 );
 
-// Снятое модератором видит только автор: ему важно понять, куда оно делось, а
-// остальным по старой ссылке — просто «не найдено».
+// Объявление для ответа автору; ждёт проверки — заодно скажем боту (см. telegram/serviceReview.js).
+async function answerWith(res, id, status = 200) {
+  const ad = withPhotoUrls(await repo.get(id));
+  invalidate('home:'); // свежее объявление сразу видно в блоке на главной
+  if (ad.status === 'pending') serviceEvents.submitted(ad);
+  res.status(status).json({ ad });
+}
+
+// К услугам — мастер: имя, фото и оценка. У объявлений из групп его нет: их публикует бот.
+async function withMasters(ads) {
+  const own = (ad) => ad.kind === 'service' && !ad.is_imported;
+  const known = await masters.cards(ads.filter(own).map((ad) => ad.user_id));
+  return ads.map((ad) => (ad.kind === 'service' ? { ...ad, master: (own(ad) && known.get(ad.user_id)) || null } : ad));
+}
+
+// Номер уже у другого мастера: один человек — один аккаунт (см. mastersRepo.js).
+const PHONE_BUSY = {
+  status: 409,
+  error: 'Этот номер WhatsApp уже у другого мастера. Если это ваш прежний аккаунт, войдите в него',
+};
+const phoneBusy = (result, userId) => result.kind === 'service' && masters.phoneTaken(result.whatsapp_phone, userId);
+
+const formOptions = (req) => ({ userId: req.user.id, needPhotos: storage.configured });
+
 router.get(
   '/:id',
   optionalAuth,
@@ -122,9 +151,10 @@ router.get(
     const ad = await loadAd(req, res);
     if (!ad) return;
     const isOwner = req.user?.id === ad.user_id;
-    if (ad.status === 'removed' && !isOwner) return res.status(404).json(NOT_FOUND);
+    if (!rules.visibleTo(ad, req.user)) return res.status(404).json(NOT_FOUND);
     if (!isOwner) await repo.addView(ad.id);
-    res.json({ ad: withPhotoUrls(forReader(ad, req.user)) });
+    const [view] = await withMasters([withPhotoUrls(forReader(ad, req.user))]);
+    res.json({ ad: view });
   })
 );
 
@@ -133,32 +163,40 @@ router.post(
   requireAuth,
   adLimiter,
   asyncHandler(async (req, res) => {
-    const { errors, result } = rules.validateAd(req.body || {}, { userId: req.user.id });
+    const { errors, result } = rules.validateAd(req.body || {}, formOptions(req));
     if (errors.length) return res.status(400).json({ error: errors[0] });
+    if (await phoneBusy(result, req.user.id)) return refuse(res, PHONE_BUSY);
 
-    const id = await repo.create(req.user.id, result);
-    invalidate('home:'); // свежее объявление сразу видно в блоке на главной
-    res.status(201).json({ ad: withPhotoUrls(await repo.get(id)) });
+    const id = await repo.create(req.user.id, result, result.kind === 'service' ? 'pending' : 'open');
+    await answerWith(res, id, 201);
   })
 );
 
 router.patch(
   '/:id',
   requireAuth,
+  adEditLimiter,
   asyncHandler(async (req, res) => {
     const ad = await loadAd(req, res);
     if (!ad) return;
     const blocker = rules.ownerBlocker(ad, req.user.id, 'edit');
     if (blocker) return refuse(res, blocker);
 
-    const { errors, result } = rules.validateAd(req.body || {}, { userId: req.user.id });
+    const { errors, result } = rules.validateAd(req.body || {}, formOptions(req));
     if (errors.length) return res.status(400).json({ error: errors[0] });
-    if (!(await repo.update(ad.id, result))) {
+    // Иначе проверку услуг обходили бы так: подать «Продам» и переделать в услугу.
+    const isService = result.kind === 'service';
+    if (isService !== (ad.kind === 'service')) {
+      return res.status(400).json({ error: 'Услугу и обычное объявление друг в друга не переделать — подайте новое' });
+    }
+    if (await phoneBusy(result, req.user.id)) return refuse(res, PHONE_BUSY);
+    const review = isService && service.needsReview(ad, result);
+    if (!(await repo.update(ad.id, result, { review }))) {
       return res.status(409).json({ error: 'Объявление снято модератором — обновите страницу' });
     }
     dropPhotos(ad.photos.filter((path) => !result.photos.includes(path)));
-    invalidate('home:');
-    res.json({ ad: withPhotoUrls(await repo.get(ad.id)) });
+    if (result.owner_photo && ad.owner_photo && ad.owner_photo !== result.owner_photo) dropPhotos([ad.owner_photo]);
+    await answerWith(res, ad.id);
   })
 );
 
@@ -175,11 +213,12 @@ for (const [action, [from, to]] of Object.entries(STEPS)) {
       if (!ad) return;
       const blocker = rules.ownerBlocker(ad, req.user.id, action);
       if (blocker) return refuse(res, blocker);
-      if (!(await repo.setStatus(ad.id, req.user.id, from, to))) {
+      // Закрытую услугу могли переписать: без «Подтвердить» она открывается на проверку, а не на сайт.
+      const unseen = action === 'reopen' && ad.kind === 'service' && !ad.approved_at && !ad.is_imported;
+      if (!(await repo.setStatus(ad.id, req.user.id, from, unseen ? 'pending' : to))) {
         return res.status(409).json({ error: 'Статус объявления уже изменился — обновите страницу' });
       }
-      invalidate('home:');
-      res.json({ ad: withPhotoUrls(await repo.get(ad.id)) });
+      await answerWith(res, ad.id);
     })
   );
 }
@@ -213,6 +252,8 @@ router.delete(
     const photos = await repo.remove(ad.id, req.user.id);
     if (!photos) return res.status(404).json(NOT_FOUND);
     dropPhotos(photos);
+    // Услуг у мастера не осталось — лицо больше не храним (номер и отзывы остаются, см. mastersRepo.js).
+    if (ad.kind === 'service') dropPhotos(await masters.forgetIfIdle(req.user.id));
     invalidate('home:');
     res.status(204).end();
   })

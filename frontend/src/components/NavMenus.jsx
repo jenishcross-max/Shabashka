@@ -6,13 +6,13 @@ import { Link, useLocation } from 'react-router-dom';
 // объявление человек искал по разделам.
 export const POST_ITEMS = [
   { to: '/orders/new', label: 'Заказ', hint: 'разовая работа, мастер на час' },
-  { to: '/tasks/new', label: 'Задачу на бирже', hint: 'исполнители сами предложат цену' },
   { to: '/vacancies/new', label: 'Вакансию', hint: 'постоянная работа в штат' },
-  { to: '/ads/new', label: 'Объявление', hint: 'сдам, продам, услуги' },
+  { to: '/uslugi/new', label: 'Услугу', hint: 'вы мастер: работы и цены' },
+  { to: '/ads/new', label: 'Объявление', hint: 'сдам, продам, куплю' },
 ];
 
 // Личное — тоже одним списком для меню профиля и панели «Профиль».
-export function profileItems(user, newOffers = 0) {
+export function profileItems(user) {
   if (!user) {
     return [
       { to: '/login', label: 'Войти' },
@@ -22,7 +22,7 @@ export function profileItems(user, newOffers = 0) {
   }
   return [
     { to: '/favorites', label: 'Избранное' },
-    { to: '/my-orders', label: 'Мои публикации', badge: newOffers },
+    { to: '/my-orders', label: 'Мои публикации' },
     ...(user.role === 'admin' ? [{ to: '/admin', label: 'Админ-панель' }] : []),
   ];
 }
@@ -87,7 +87,7 @@ export function Initial({ name }) {
   return <span className="nav-avatar">{String(name || '?').trim().charAt(0).toUpperCase()}</span>;
 }
 
-export function ProfileMenu({ user, newOffers, onLogout }) {
+export function ProfileMenu({ user, onLogout }) {
   const { open, setOpen, ref } = useDropdown();
   return (
     <div className="nav-dropdown" ref={ref}>
@@ -100,14 +100,12 @@ export function ProfileMenu({ user, newOffers, onLogout }) {
       >
         <Initial name={user.name} />
         <span className="nav-profile-name">{user.name}</span>
-        {newOffers > 0 && <span className="nav-dot" aria-label="Новые отклики" />}
       </button>
       {open && (
         <div className="nav-dropdown-menu nav-dropdown-right" role="menu">
-          {profileItems(user, newOffers).map((item) => (
+          {profileItems(user).map((item) => (
             <Link key={item.to} to={item.to} role="menuitem">
               {item.label}
-              {item.badge > 0 && <span className="nav-unread-badge">{item.badge}</span>}
             </Link>
           ))}
           <button type="button" className="nav-menu-logout" role="menuitem" onClick={onLogout}>

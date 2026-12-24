@@ -8,8 +8,11 @@ import { viewWord } from '../plural';
 import { shownViews } from '../views';
 import { bumpHint } from '../bump';
 import { CATEGORY_LABELS, KIND_LABELS, STATUS_LABELS, priceLabel, waLink } from '../ads';
+import { editPath, estimate, serviceMessage } from '../services';
 import FavoriteButton from '../components/FavoriteButton';
 import Icon from '../components/Icon';
+import MasterLink from '../components/MasterLink';
+import PriceList from '../components/PriceList';
 import { SocialGlyph } from '../components/SocialLinks';
 import ReportSheet, { ReportLine } from '../components/ReportSheet';
 import SafetyNote from '../components/SafetyNote';
@@ -108,21 +111,35 @@ function OwnerPanel({ ad, onChange }) {
     );
   }
 
+  // Услугу до публикации смотрит владелец сайта (backend/src/telegram/serviceReview.js): мастер видит,
+  // что с ней, а не гадает, почему её нет в разделе.
+  const waiting = ad.status === 'pending' || ad.status === 'rejected';
   const hint = ad.status === 'open' ? bumpHint(ad) : '';
   return (
     <div className="ad-owner-panel">
-      <p className="ad-owner-title">Это ваше объявление</p>
+      {waiting ? (
+        <div className={`review-state ${ad.status}`} role="status">
+          <p className="ad-owner-title">{ad.status === 'pending' ? 'Услуга на проверке' : 'Услугу не опубликовали'}</p>
+          <p>
+            {ad.status === 'pending'
+              ? 'Мы смотрим фото, цены и описание. Пока эту страницу видите только вы. Как проверим, услуга появится в разделе.'
+              : ad.review_note}
+          </p>
+        </div>
+      ) : (
+        <p className="ad-owner-title">Это ваше объявление</p>
+      )}
       <div className="ad-owner-actions">
-        <Link to={`/ads/${ad.id}/edit`} className="admin-btn-ghost">
-          <Icon name="edit" /> Изменить
+        <Link to={editPath(ad)} className="admin-btn-ghost">
+          <Icon name="edit" /> {ad.status === 'rejected' ? 'Исправить и отправить снова' : 'Изменить'}
         </Link>
-        {ad.status === 'open' ? (
+        {waiting ? null : ad.status === 'open' ? (
           <>
             <button type="button" className="admin-btn-ghost" disabled={busy || !!hint} title={hint} onClick={() => step('bump')}>
               Поднять
             </button>
             <button type="button" className="admin-btn-ghost" disabled={busy} onClick={() => step('close')}>
-              Закрыть (продано, сдано)
+              {ad.kind === 'service' ? 'Закрыть' : 'Закрыть (продано, сдано)'}
             </button>
           </>
         ) : (
@@ -152,6 +169,7 @@ export default function AdDetail() {
   const [reporting, setReporting] = useState(false);
   const closeReport = useCallback(() => setReporting(false), []);
   const [shareMsg, setShareMsg] = useState('');
+  const [quantities, setQuantities] = useState([]);
   // Переход с одного объявления на другое (из избранного, по ссылке в
   // переписке) не размонтирует страницу — ответ по прежнему id не должен лечь
   // поверх нового.
@@ -161,6 +179,7 @@ export default function AdDetail() {
     currentId.current = id;
     setAd(null);
     setError(null);
+    setQuantities([]);
     api
       .ad(id, token)
       .then(({ ad }) => currentId.current === id && setAd(ad))
@@ -168,7 +187,7 @@ export default function AdDetail() {
   }, [id, token]);
 
   useMeta(
-    ad && `${ad.title} — Объявления Шабашки`,
+    ad && `${ad.title} — ${ad.kind === 'service' ? 'Услуги' : 'Объявления'} Шабашки`,
     ad && `${KIND_LABELS[ad.kind]} · ${ad.city} · ${priceLabel(ad)} — ${ad.description}`.slice(0, 160)
   );
 
@@ -210,13 +229,19 @@ export default function AdDetail() {
   // Из групп бот публикует от имени админа: имя и «Сообщения» привели бы к
   // админу, а не к автору. Остаётся WhatsApp — номер из самого поста.
   const imported = !!ad.is_imported;
+  const isService = ad.kind === 'service';
+  const prices = ad.prices || [];
+  const counted = estimate(prices, quantities);
+  // Что с услугой до публикации, мастер должен увидеть первым, а не под описанием.
+  const onReview = isOwner && (ad.status === 'pending' || ad.status === 'rejected');
 
   return (
     <div className="order-detail-wrap">
-      <Link to="/ads" className="back-link">
-        ← Ко всем объявлениям
+      <Link to={isService ? '/uslugi' : '/ads'} className="back-link">
+        {isService ? '← Ко всем услугам' : '← Ко всем объявлениям'}
       </Link>
       <div className="order-detail ad-detail">
+        {onReview && <OwnerPanel ad={ad} onChange={setAd} />}
         <Gallery photos={ad.photos} title={ad.title} />
         <div className="badges-row">
           <span className="badge">{KIND_LABELS[ad.kind]}</span>
@@ -225,40 +250,54 @@ export default function AdDetail() {
           <FavoriteButton type="ad" id={ad.id} className="order-detail-fav" />
         </div>
         <h1>{ad.title}</h1>
-        <div className="budget-box">
-          <span className="label">Цена</span>
-          <span className="value">{priceLabel(ad)}</span>
-        </div>
+        {prices.length > 0 ? (
+          <PriceList prices={prices} quantities={quantities} onChange={setQuantities} counted={counted} />
+        ) : (
+          <div className="budget-box">
+            <span className="label">Цена</span>
+            <span className="value">{priceLabel(ad)}</span>
+          </div>
+        )}
         <p className="meta">
           <span>
             <Icon name="pin" /> {ad.city}
             {ad.address ? `, ${ad.address}` : ''}
           </span>
           <span><Icon name="calendar" /> {relativeDate(ad.bumped_at || ad.created_at)}</span>
-          <span><Icon name="user" /> {imported ? 'Из открытых чатов' : ad.owner_name}</span>
-          <span>
-            <Icon name="eye" /> {views} {viewWord(views)}
-          </span>
+          {!ad.master && <span><Icon name="user" /> {imported ? 'Из открытых чатов' : ad.owner_name}</span>}
+          {/* В услугах — только мастеру: добавка из views.js там, где решают, можно ли доверять, ни к чему. */}
+          {(!isService || isOwner) && (
+            <span>
+              <Icon name="eye" /> {views} {viewWord(views)}
+            </span>
+          )}
         </p>
+
+        {ad.master && <MasterLink master={ad.master} />}
 
         <h3 className="desc-heading">Описание</h3>
         <p className="description">{ad.description}</p>
 
-        {isOwner ? (
+        {onReview ? null : isOwner ? (
           <OwnerPanel ad={ad} onChange={setAd} />
         ) : ad.status !== 'open' ? (
           <p className="status-msg">Автор закрыл это объявление — написать по нему уже нельзя.</p>
         ) : (
           <>
             {ad.whatsapp_phone && (
-              <a className="whatsapp-btn" href={waLink(ad.whatsapp_phone, ad.title)} target="_blank" rel="noopener noreferrer">
-                <SocialGlyph id="whatsapp" size={20} /> Написать в WhatsApp
+              <a
+                className="whatsapp-btn"
+                href={waLink(ad.whatsapp_phone, ad.title, isService ? serviceMessage(ad, counted) : undefined)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <SocialGlyph id="whatsapp" size={20} /> {counted.total > 0 ? 'Отправить расчёт в WhatsApp' : 'Написать в WhatsApp'}
               </a>
             )}
             {ad.whatsapp_phone && (
               <ReportLine question="Это ваш номер, а объявление не ваше?" onClick={() => setReporting(true)} />
             )}
-            {imported ? (
+            {imported || ad.from_bot ? (
               !ad.whatsapp_phone && (
                 <p className="status-msg">Автор не оставил номера — связаться с ним не получится.</p>
               )
@@ -293,7 +332,16 @@ export default function AdDetail() {
           </>
         )}
 
-        <SafetyNote isImported={imported} />
+        {isService && ad.approved_at && (
+          <p className="checked-note">
+            <Icon name="shield" size={20} />
+            <span>
+              Перед публикацией мы посмотрели фото, цены и описание.
+              {ad.phone_confirmed && ' Номер мастер подтвердил через Telegram.'} Документы и качество работы не проверяем.
+            </span>
+          </p>
+        )}
+        <SafetyNote isImported={imported} testing={isService} />
 
         <div className="secondary-actions">
           <button type="button" onClick={handleShare}>

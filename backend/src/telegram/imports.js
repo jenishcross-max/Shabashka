@@ -5,6 +5,7 @@ const professions = require('../professions');
 const { invalidate } = require('../cache');
 const moderation = require('../moderation');
 const adsRepo = require('../adsRepo');
+const serviceText = require('../serviceText');
 
 // Одно объявление автор рассылает сразу в несколько чатов, и скриншоты приходят
 // пачкой. Ключ повтора — телефон плюс сжатый заголовок: у одного и того же
@@ -283,13 +284,18 @@ async function publish(id) {
   // висит, пока не снимут через бота или админку. Тип остаётся board — на нём
   // держатся SOURCE_LISTING_TYPE, счётчики сводки и ролики «Объявления дня».
   if (parsed.listing_type === 'board') {
+    const kind = parsed.ad_kind || 'service';
+    const price = amount(parsed.budget);
+    const words = `${parsed.title}\n${parsed.description}`;
+    const isService = kind === 'service';
     const ad = await adsRepo.createImported({
       userId,
-      kind: parsed.ad_kind || 'service',
-      category: parsed.ad_category || 'other',
+      kind,
+      category: isService ? serviceText.categoryOf(words) : parsed.ad_category || 'other',
       title: parsed.title,
       description: parsed.description,
-      price: amount(parsed.budget),
+      price,
+      priceUnit: isService ? serviceText.unitOf(words, price) : undefined,
       city: parsed.city,
       whatsappPhone: parsed.phone,
     });

@@ -4,7 +4,7 @@ const crypto = require('crypto');
 // живёт в Supabase, а картинки оттуда отдаются напрямую, без Render: бесплатный
 // бэкенд засыпает, и лента с фото через него открывалась бы серыми квадратами.
 //
-// Загружает браузер, а не бэкенд: бэкенд только выдаёт одноразовую ссылку на
+// С сайта загружает браузер, а не бэкенд (фото из бота — исключение, см. put): бэкенд только выдаёт одноразовую ссылку на
 // конкретный путь в папке автора (см. routes/ads.js), и через Render не идёт ни
 // одного мегабайта. Размер файла и тип ограничены в настройках самого хранилища.
 //
@@ -46,6 +46,16 @@ function createStorage({ url, key, fetch = globalThis.fetch } = {}) {
     async signUpload(path) {
       const data = await call(`/object/upload/sign/${BUCKET}/${path}`, 'POST', {});
       return `${base}/storage/v1${data.url}`;
+    },
+
+    // Файл прямо с сервера: фото, которые мастер прислал боту (telegram/serviceForm.js).
+    async put(path, body) {
+      const res = await fetch(`${base}/storage/v1/object/${BUCKET}/${path}`, {
+        method: 'POST',
+        headers: { ...headers(), 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' },
+        body,
+      });
+      if (!res.ok) throw new Error(`Supabase Storage ответил ${res.status}: ${await res.text().catch(() => '')}`);
     },
 
     async remove(paths) {

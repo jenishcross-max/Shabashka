@@ -20,6 +20,7 @@ import { shownViews } from '../views';
 import { StudentBadge } from '../components/StudentField';
 import { formatBudget, JUNK_BELOW } from '../salary';
 import { trackContact, telLink } from '../contact';
+import { TradeInvite } from '../components/MasterInvite';
 import { lastList } from '../listState';
 import { copyLink } from '../share';
 import LoadError from '../components/LoadError';
@@ -39,6 +40,8 @@ export default function OrderDetail() {
   const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
   const [reporting, setReporting] = useState(false);
+  // Откликнулся: номер объявления, а не «да» — на соседнем приглашать ещё рано.
+  const [contacted, setContacted] = useState(null);
   const closeReport = useCallback(() => setReporting(false), []);
   const [closeError, setCloseError] = useState('');
   const [draft, setDraft] = useState('');
@@ -66,6 +69,11 @@ export default function OrderDetail() {
     // Вход известен с первого кадра (AuthContext), а повтор запроса накрутил бы просмотры.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  function respond(how) {
+    trackContact('order', order.id, how);
+    setContacted(order.id);
+  }
 
   async function handleShare() {
     const url = window.location.href;
@@ -193,7 +201,7 @@ export default function OrderDetail() {
                 <a
                   className="contact-call"
                   href={telLink(order.whatsapp_phone)}
-                  onClick={() => trackContact('order', order.id, 'tel')}
+                  onClick={() => respond('tel')}
                 >
                   <Icon name="phone" size={20} /> Позвонить
                 </a>
@@ -202,13 +210,14 @@ export default function OrderDetail() {
                   href={waLink(order.whatsapp_phone, order.title)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => trackContact('order', order.id, 'wa')}
+                  onClick={() => respond('wa')}
                 >
                   <SocialGlyph id="whatsapp" size={20} /> WhatsApp
                 </a>
               </div>
             )}
 
+            <TradeInvite show={!isOwner && contacted === order.id} category={order.category} />
             {!isOwner && <ReportLine onClick={() => setReporting(true)} />}
 
             {!isOwner && chatHere && (

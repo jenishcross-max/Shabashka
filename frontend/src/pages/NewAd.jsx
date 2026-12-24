@@ -53,6 +53,7 @@ export default function NewAd() {
       .ad(id, token)
       .then(({ ad }) => {
         if (ad.user_id !== user?.id) throw new Error('Это не ваше объявление');
+        if (ad.kind === 'service') return navigate(`/uslugi/${id}/edit`, { replace: true });
         if (ad.status === 'removed') throw new Error('Объявление снято модератором — его можно только удалить');
         setForm({
           kind: ad.kind,
@@ -69,7 +70,7 @@ export default function NewAd() {
         setLoaded(true);
       })
       .catch((e) => setError(e.message));
-  }, [editing, id, token, user?.id]);
+  }, [editing, id, token, user?.id, navigate]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -113,7 +114,13 @@ export default function NewAd() {
           <div className="field">
             <span className="label">Что вы делаете</span>
             <div className="ads-kinds ads-kinds-form">
-              {KINDS.map(([value, label]) => (
+              {/* У услуг своя форма, с прайсом; переделать в услугу уже поданное нельзя. */}
+              {!editing && (
+                <button type="button" onClick={() => navigate('/uslugi/new')}>
+                  Предлагаю услуги
+                </button>
+              )}
+              {KINDS.filter(([value]) => value !== 'service').map(([value, label]) => (
                 <button
                   key={value}
                   type="button"

@@ -9,7 +9,7 @@ import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
 import GroupButtons, { fromWhatsapp } from '../components/GroupButtons';
 import LandingLinks from '../components/LandingLinks';
-import TaskCard from '../components/TaskCard';
+import FindMaster from '../components/FindMaster';
 import AdCard from '../components/AdCard';
 import CityAutocomplete from '../components/CityAutocomplete';
 import Icon from '../components/Icon';
@@ -32,13 +32,13 @@ const searchPath = (q, city = '') => {
 };
 
 // Остальные разделы и частые запросы — кнопками под поиском. Число — только когда есть чем похвалиться:
-// «1 задача» выглядит заброшенным разделом, а не живым.
+// «1 услуга» выглядит заброшенным разделом, а не живым.
 const SECTION_MIN = 10;
 const SECTIONS = [
   { to: '/orders', label: 'Подработка', count: 'orders' },
   { to: '/vacancies?experience=no_experience', label: 'Без опыта' },
   { to: '/vacancies?students=1', label: 'Студентам' },
-  { to: '/tasks', label: 'Биржа услуг', count: 'tasks' },
+  { to: '/uslugi', label: 'Услуги с ценами', count: 'services' },
   { to: '/ads', label: 'Объявления', count: 'ads' },
 ];
 
@@ -49,7 +49,6 @@ export default function Home() {
   const [cities, setCities] = useState([]);
   const [orders, setOrders] = useState([]);
   const [vacancies, setVacancies] = useState([]);
-  const [tasks, setTasks] = useState([]);
   const [ads, setAds] = useState([]);
   const [digests, setDigests] = useState([]);
   const [counts, setCounts] = useState(null);
@@ -71,7 +70,6 @@ export default function Home() {
         setInstagramFollowers(data.instagramFollowers);
         setOrders(data.orders);
         setVacancies(data.vacancies);
-        setTasks(data.tasks || []);
         setAds(data.ads || []);
         // digest — ответ сервера до 23 декабря 2026: только последний выпуск.
         setDigests(data.digests || (data.digest ? [data.digest] : []));
@@ -162,6 +160,8 @@ export default function Home() {
         ))}
       </nav>
 
+      <FindMaster />
+
       {/* Вакансий на сайте в десять раз больше, чем заказов, а начинались они на
           шестом экране — ниже заказов, биржи и объявлений (аудит 12 ноября 2026, см. docs/research). */}
       {(loading || vacancies.length > 0) && (
@@ -232,32 +232,6 @@ export default function Home() {
             <OrderCard key={order.id} order={order} />
           ))}
         </div>
-      </section>
-
-      {/* Биржа — компактной полосой: заказчику она нужна как действие («разместить
-          задачу»), а не как ещё одна лента. Пустую сетку не рисуем. */}
-      <section className="section exchange-promo">
-        <div className="exchange-promo-head">
-          <div>
-            <h2>Биржа услуг</h2>
-            <p>Опишите задачу — исполнители сами предложат цену и срок, а вы выберете лучшего.</p>
-          </div>
-          <div className="exchange-promo-actions">
-            <Link to="/tasks/new" className="cta">
-              + Разместить задачу
-            </Link>
-            <Link to="/tasks" className="exchange-promo-all">
-              Все задачи
-            </Link>
-          </div>
-        </div>
-        {tasks.length > 0 && (
-          <div className="order-grid">
-            {tasks.map((task) => (
-              <TaskCard key={task.id} task={task} />
-            ))}
-          </div>
-        )}
       </section>
 
       {/* Объявления — только когда они есть: пустой блок с одной кнопкой на

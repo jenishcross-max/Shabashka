@@ -1,6 +1,8 @@
 const { isSeekerListing } = require('./seekers');
 const { phonesIn } = require('./phone');
 const { settlePhones } = require('./telegram/listingPhones');
+const { CATEGORIES: SERVICE_CATEGORIES } = require('./serviceRules');
+const { unitOf, categoryOf } = require('./serviceText');
 
 // Правки данных при каждом старте (зовёт init в db/index.js). Все запросы можно
 // повторять сколько угодно раз: второй проход ничего не меняет.
@@ -165,12 +167,33 @@ async function fixChatPhones(query) {
   }
 }
 
+// Услугам, вышедшим до своих рубрик и единиц (23 декабря 2026), — то же, что новым (serviceText.js).
+// Узнаём их по рубрике для вещей: после прохода её у услуг не остаётся.
+async function sortServices(query) {
+  const { rows } = await query(
+    // «Другое» есть и у вещей, и у услуг — объявления из чатов в нём перечитываем: список работ растёт.
+    "SELECT id, title, description, category, price, price_unit FROM ads WHERE kind = 'service' AND (category <> ALL($1::text[]) OR (is_imported AND category = 'other'))",
+    [SERVICE_CATEGORIES]
+  );
+  let sorted = 0;
+  for (const row of rows) {
+    const words = `${row.title}\n${row.description}`;
+    const category = categoryOf(words);
+    const unit = row.price_unit === 'total' ? unitOf(words, row.price) : row.price_unit;
+    if (category === row.category && unit === row.price_unit) continue;
+    await query('UPDATE ads SET category = $2, price_unit = $3 WHERE id = $1', [row.id, category, unit]);
+    sorted += 1;
+  }
+  if (sorted) console.log(`[db] услуги разложены по своим рубрикам: ${sorted}`);
+}
+
 async function run(query) {
   await closeExamples(query);
   await markImported(query);
   await fixPhones(query);
   await fixChatCards(query);
   await fixChatPhones(query);
+  await sortServices(query);
 }
 
 module.exports = { run };

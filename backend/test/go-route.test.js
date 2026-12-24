@@ -72,6 +72,25 @@ test('в Telegram-группу зовут и с сайта, и из WhatsApp', a
   assert.deepEqual(bumps, ['join.click.site', 'join.click.whatsapp']);
 });
 
+// «Нужен мастер» (findMaster.js): в чат с ботом, рубрика — первым сообщением. Номера ещё нет — в «Услуги».
+test('к боту «Нужен мастер» — с рубрикой и подсчётом; номера нет — в «Услуги»', async () => {
+  bumps.length = 0;
+  const ready = async () => (await (await fetch(`${base}/master-ready`)).json()).ready;
+  assert.equal(await go('master/site'), '/uslugi');
+  assert.equal(await ready(), false, 'сайт про WhatsApp пока молчит');
+  process.env.WA_MASTER_PHONE = '+996 700 000 010';
+  try {
+    assert.equal(await ready(), true);
+    assert.equal(await go('master/threads'), `https://wa.me/996700000010?text=${encodeURIComponent('Нужен мастер')}`);
+    assert.equal(await go('master/site?c=plumbing'), `https://wa.me/996700000010?text=${encodeURIComponent('Нужен мастер: Сантехника')}`);
+    assert.equal(await go('master/site?c=putty'), `https://wa.me/996700000010?text=${encodeURIComponent('Нужен мастер: Шпаклёвка')}`);
+    assert.equal(await go('master?c=constructor'), `https://wa.me/996700000010?text=${encodeURIComponent('Нужен мастер')}`);
+  } finally {
+    delete process.env.WA_MASTER_PHONE;
+  }
+  assert.deepEqual(bumps, ['master.click.site', 'master.click.threads', 'master.click.site', 'master.click.site', 'master.click.other']);
+});
+
 test('в WhatsApp-группу — с подсчётом; группы нет — в канал', async () => {
   bumps.length = 0;
   assert.equal(await go('chat/site'), 'https://chat.whatsapp.com/ABC');

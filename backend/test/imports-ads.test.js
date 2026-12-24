@@ -73,12 +73,12 @@ test('объявление из группы уходит в «Объявлен�
   assert.equal((await imports.get(id)).status, 'rejected');
 });
 
-test('вид и рубрика по умолчанию, если в разборе их нет', async () => {
+test('вида в разборе нет — услуга, рубрика — по словам', async () => {
   const parsed = { ...PARSED, ad_kind: undefined, ad_category: undefined, title: 'Сантехник, все виды работ', budget: null };
   const id = await imports.create({ source: 'channel', rawText: 'другой текст', parsed, chatId: 1 });
   const { id: adId } = await imports.publish(id);
   const ad = await one('SELECT kind, category, price, price_unit FROM ads WHERE id = $1', [adId]);
-  assert.deepEqual(ad, { kind: 'service', category: 'other', price: null, price_unit: null });
+  assert.deepEqual(ad, { kind: 'service', category: 'plumbing', price: null, price_unit: null });
 });
 
 // Повтор за час режется: одно объявление попадает в несколько чатов сразу. Но
@@ -97,4 +97,21 @@ test('снятая реклама повтором не считается, а �
   const fromGroup = await imports.create({ source: 'channel', rawText: 'повар', parsed: post, chatId: 1 });
   await imports.reject(fromGroup);
   assert.equal(await imports.create({ source: 'channel', rawText: 'повар', parsed: post, chatId: 1 }), null, 'из группы — по-прежнему повтор');
+});
+
+// «370 сом кв метр» публиковалось как 370 сом за всё, а грузчики — в «Другом».
+test('услуга из группы: рубрика и «за что цена» — из текста, проверки не ждёт', async () => {
+  const parsed = {
+    ...PARSED,
+    title: 'Брусчатка төшөйбүз',
+    description: 'Брусчатка, стяжка. 370 сом кв метр, тез жана сапаттуу',
+    ad_kind: 'service',
+    ad_category: 'home',
+    budget: 370,
+  };
+  const id = await imports.create({ source: 'channel', rawText: 'текст', parsed, chatId: 1 });
+  const ad = await one('SELECT * FROM ads WHERE id = $1', [(await imports.publish(id)).id]);
+  assert.equal(ad.category, 'build');
+  assert.equal(ad.price_unit, 'm2');
+  assert.equal(ad.status, 'open');
 });

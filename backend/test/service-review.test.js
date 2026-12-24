@@ -1,0 +1,163 @@
+// «Подтвердить» и «Отклонить» под новой услугой в боте (src/telegram/serviceReview.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { install, at } = require('./helpers/stub');
+const { memoryDb } = require('./helpers/pglite');
+
+const db = memoryDb();
+const requireSrc = install({ [at('db/index.js')]: db });
+const review = requireSrc('telegram/serviceReview.js');
+const repo = requireSrc('adsRepo.js');
+
+function makeDeps(extra = {}) {
+  const log = { sent: [], albums: [], answers: [], edits: [] };
+  return {
+    log,
+    adminIds: ['11', '22'],
+    send: async (chatId, text, opts) => log.sent.push({ chatId, text, opts }),
+    album: async (chatId, urls) => log.albums.push({ chatId, urls }),
+    answer: async (_id, text) => log.answers.push(text),
+    edit: async (_chatId, _messageId, text, opts) => log.edits.push({ text, opts }),
+    link: (id) => `https://site.test/ads/${id}`,
+    ...extra,
+  };
+}
+
+let userId;
+test.before(async () => {
+  const { rows } = await db.query(
+    `INSERT INTO users (name, email, phone, password_hash, email_verified, role)
+     VALUES ('Нурлан', 'review@test.kg', '+996700006201', 'x', true, 'customer') RETURNING id`
+  );
+  userId = rows[0].id;
+});
+
+async function pending(extra = {}) {
+  const id = await repo.create(
+    userId,
+    {
+      kind: 'service',
+      category: 'repair',
+      title: 'Шпаклёвка <b>стен</b>',
+      description: 'Инструмент свой',
+      price: 100,
+      price_unit: 'm2',
+      prices: [
+        { name: 'Шпаклёвка', price: 100, unit: 'm2' },
+        { name: 'Выезд', price: 1500, unit: 'total' },
+      ],
+      city: 'Бишкек',
+      address: 'Асанбай',
+      whatsapp_phone: '+996700123456',
+      photos: ['u1/a.jpg', 'u1/b.jpg'],
+      ...extra,
+    },
+    'pending'
+  );
+  const ad = await repo.get(id);
+  return { ...ad, photos: ad.photos.map((path) => ({ path, url: `https://cdn.test/${path}` })) };
+}
+const buttons = (opts) => opts.reply_markup.inline_keyboard.flat();
+const press = (data, deps) =>
+  review.onCallback({ id: 'q', data, message: { chat: { id: 11 }, message_id: 5, text: 'Карточка' } }, deps);
+const find = (opts, re) => buttons(opts).find((b) => re.test(b.text)).callback_data;
+
+test('карточка: фото, прайс, район, номер и две кнопки — каждому админу', async () => {
+  const deps = makeDeps();
+  const ad = await pending();
+  await review.announce(ad, deps);
+  assert.deepEqual(deps.log.albums.map((a) => a.chatId), ['11', '22']);
+  assert.deepEqual(deps.log.albums[0].urls, ['https://cdn.test/u1/a.jpg', 'https://cdn.test/u1/b.jpg']);
+  const { text, opts } = deps.log.sent[0];
+  for (const part of ['Шпаклёвка', '100 сом за м²', '1 500 сом за всё', 'Бишкек, Асанбай', '+996700123456', 'Нурлан', '&lt;b&gt;']) {
+    assert.ok(text.replace(/\u00a0/g, ' ').includes(part), `${part}: ${text}`);
+  }
+  assert.deepEqual(buttons(opts).map((b) => b.text), ['✅ Подтвердить', '❌ Отклонить']);
+  for (const b of buttons(opts)) assert.ok(Buffer.byteLength(b.callback_data) <= 64);
+});
+
+test('фото не ушли — карточка всё равно приходит, со ссылками на них', async () => {
+  const deps = makeDeps({
+    album: async () => {
+      throw new Error('wrong file');
+    },
+  });
+  await review.announce(await pending(), deps);
+  assert.equal(deps.log.sent.length, 2);
+  assert.match(deps.log.sent[0].text, /cdn\.test\/u1\/a\.jpg/);
+});
+
+test('«Подтвердить» — на сайте, со ссылкой и возможностью снять', async () => {
+  const deps = makeDeps();
+  const ad = await pending();
+  await review.announce(ad, deps);
+  assert.equal(await press(find(deps.log.sent[0].opts, /Подтвердить/), deps), true);
+  assert.equal((await repo.get(ad.id)).status, 'open');
+  const { text, opts } = deps.log.edits.at(-1);
+  assert.match(text, /На сайте/);
+  assert.match(text, new RegExp(`ads/${ad.id}`));
+  assert.ok(find(opts, /Снять/));
+});
+
+test('«Отклонить» спрашивает причину; её увидит мастер; можно вернуться назад', async () => {
+  const deps = makeDeps();
+  const ad = await pending();
+  await review.announce(ad, deps);
+  await press(find(deps.log.sent[0].opts, /Отклонить/), deps);
+  assert.equal((await repo.get(ad.id)).status, 'pending');
+  const ask = deps.log.edits.at(-1);
+  assert.ok(buttons(ask.opts).length >= 4);
+  await press(find(ask.opts, /Назад/), deps);
+  assert.deepEqual(buttons(deps.log.edits.at(-1).opts).map((b) => b.text), ['✅ Подтвердить', '❌ Отклонить']);
+
+  await press(find(ask.opts, /фото/i), deps);
+  const row = await repo.get(ad.id);
+  assert.equal(row.status, 'rejected');
+  assert.match(row.review_note, /фото/);
+  assert.match(deps.log.edits.at(-1).text, /Не опубликована/);
+  // Нажал не туда — подтверждает отсюда же.
+  await press(find(deps.log.edits.at(-1).opts, /Подтвердить/), deps);
+  assert.equal((await repo.get(ad.id)).status, 'open');
+});
+
+test('мастер успел поменять услугу — старая карточка ничего не публикует', async () => {
+  const deps = makeDeps();
+  const ad = await pending();
+  await review.announce(ad, deps);
+  await repo.update(ad.id, { title: 'Другое' }, { review: true });
+  await press(find(deps.log.sent[0].opts, /Подтвердить/), deps);
+  assert.equal((await repo.get(ad.id)).status, 'pending');
+  assert.match(deps.log.edits.at(-1).text, /изменил/);
+});
+
+test('удалённая услуга и чужие кнопки', async () => {
+  const deps = makeDeps();
+  const ad = await pending();
+  await repo.remove(ad.id, userId);
+  assert.equal(await press(`sr:ok:${ad.id}:${ad.review_round}`, deps), true);
+  assert.match(deps.log.edits.at(-1).text, /удалил/);
+  assert.equal(await press('sv:share:5', deps), false);
+});
+
+test('забытые карточки приходят снова', async () => {
+  await db.query('DELETE FROM ads');
+  const ad = await pending();
+  const deps = makeDeps({ photoUrl: (path) => `https://cdn.test/${path}` });
+  // Только что подана — карточка уже пришла, второй не нужно.
+  assert.equal(await review.remind(deps), 0);
+  await db.query("UPDATE ads SET updated_at = NOW() - INTERVAL '3 hours' WHERE id = $1", [ad.id]);
+  assert.equal(await review.remind(deps), 1);
+  assert.match(deps.log.sent[0].text, /ждёт/i);
+  assert.deepEqual(deps.log.albums[0].urls[0], 'https://cdn.test/u1/a.jpg');
+});
+
+// Заявки «Нужен мастер», которым никто не нашёлся, ждут новых мастеров (src/findMaster.js).
+test('подтвердили — сообщаем, что появился мастер; отклонили — нет', async () => {
+  const approved = [];
+  const deps = makeDeps({ approved: async (ad) => approved.push(ad) });
+  const [good, bad] = [await pending(), await pending()];
+  await press(`sr:ok:${good.id}:${good.review_round}`, deps);
+  await press(`sr:no:${bad.id}:${bad.review_round}:photo`, deps);
+  assert.deepEqual(approved.map((ad) => [ad.id, ad.status]), [[good.id, 'open']]);
+});

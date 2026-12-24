@@ -21,7 +21,7 @@ function fakeTg({ description = '', short = '' } = {}) {
   };
 }
 
-test('подписчику — три команды подписки, админу — его список в своей личке', async () => {
+test('подписчику — подписка и свои услуги, админу — его список в своей личке', async () => {
   const tg = fakeTg();
   await commands.setCommands(tg, ['111', '222']);
   const sets = tg.calls.filter((c) => c.method === 'setMyCommands');
@@ -30,7 +30,7 @@ test('подписчику — три команды подписки, адми�
   const everyone = sets.find((c) => !c.payload.scope);
   assert.deepEqual(
     everyone.payload.commands.map((c) => c.command),
-    ['start', 'subs', 'stop'],
+    ['start', 'subs', 'usluga', 'stop'],
     'никаких /ad, /products и /spam у всех'
   );
 
@@ -85,11 +85,13 @@ test('описание бота: «Запустить», а наше старо�
   assert.match(updated.payload.description, /Нажмите «Запустить»/);
 });
 
-test('постороннему — не больше десяти действий в минуту', () => {
+// Анкета мастера — это до шести фото подряд и пять ответов: прежние десять обрывали её на середине.
+test('постороннему — норма действий в минуту, но анкета мастера с фото в неё помещается', () => {
+  assert.ok(throttle.LIMIT >= 20);
   throttle.reset();
   const t0 = 1_000_000;
-  const got = Array.from({ length: 15 }, (_, i) => throttle.allow(42, t0 + i));
+  const got = Array.from({ length: throttle.LIMIT + 5 }, (_, i) => throttle.allow(42, t0 + i));
   assert.equal(got.filter(Boolean).length, throttle.LIMIT);
-  assert.equal(throttle.allow(43, t0 + 20), true, 'у другого свой счёт');
-  assert.equal(throttle.allow(42, t0 + throttle.WINDOW_MS + 15), true, 'через минуту — снова можно');
+  assert.equal(throttle.allow(43, t0 + 40), true, 'у другого свой счёт');
+  assert.equal(throttle.allow(42, t0 + throttle.WINDOW_MS + 40), true, 'через минуту — снова можно');
 });

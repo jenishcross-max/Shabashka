@@ -8,6 +8,7 @@ import Icon from '../components/Icon';
 import OrderCard from '../components/OrderCard';
 import { SkeletonOrderCard } from '../components/Skeleton';
 import { SocialGlyph } from '../components/SocialLinks';
+import { TradeInvite } from '../components/MasterInvite';
 import SubscribeButton from '../components/SubscribeButton';
 import VacancyCard from '../components/VacancyCard';
 import { telLink, trackContact } from '../contact';
@@ -74,6 +75,7 @@ export default function Podborka() {
 }
 
 function PostRow({ row: { n, item }, orders }) {
+  const [contacted, setContacted] = useState(false);
   if (!item) {
     return (
       <li className="post-item post-item-closed">
@@ -84,12 +86,16 @@ function PostRow({ row: { n, item }, orders }) {
   const numbered = { ...item, title: `${n}. ${item.title}` };
   const type = orders ? 'order' : 'vacancy';
   const phone = item.whatsapp_phone;
+  const respond = (how) => {
+    trackContact(type, item.id, how);
+    setContacted(true);
+  };
   return (
     <li className="post-item">
       {orders ? <OrderCard order={numbered} /> : <VacancyCard vacancy={numbered} />}
       {phone && (
         <div className="post-contacts">
-          <a className="contact-call" href={telLink(phone)} onClick={() => trackContact(type, item.id, 'tel')}>
+          <a className="contact-call" href={telLink(phone)} onClick={() => respond('tel')}>
             <Icon name="phone" size={18} /> {localPhone(phone)}
           </a>
           <a
@@ -97,12 +103,13 @@ function PostRow({ row: { n, item }, orders }) {
             href={waLink(phone, item.title)}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => trackContact(type, item.id, 'wa')}
+            onClick={() => respond('wa')}
           >
             <SocialGlyph id="whatsapp" size={18} /> WhatsApp
           </a>
         </div>
       )}
+      <TradeInvite show={contacted} category={item.category} />
     </li>
   );
 }

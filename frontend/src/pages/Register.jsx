@@ -12,7 +12,7 @@ export default function Register() {
   const { login } = useAuth();
   const cities = useCities();
   const navigate = useNavigate();
-  // С биржи сюда приходят откликнуться — после регистрации обратно к задаче.
+  // Сюда приходят с нужной страницы — после регистрации обратно к ней.
   const from = useLocation().state?.from;
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', city: '' });
   const [error, setError] = useState('');
@@ -41,7 +41,7 @@ export default function Register() {
       <div className="card-body">
         <h1>Регистрация</h1>
         <p className="subtitle">
-          Аккаунт нужен, чтобы размещать заказы и откликаться на бирже. Почту подтверждать не нужно.
+          Аккаунт нужен, чтобы размещать заказы, вакансии и объявления. Почту подтверждать не нужно.
           На вакансии и заказы откликаются в WhatsApp — там регистрация не нужна.
         </p>
         <form onSubmit={handleSubmit}>

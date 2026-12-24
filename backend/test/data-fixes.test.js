@@ -186,3 +186,25 @@ test('номер карточки из чата сверяется с посто
   assert.equal(await phone(paid), '+996700123457', 'рекламу не трогаем');
   assert.equal(await phone(cook), '+996507222333', 'в посте две вакансии — у каждой свой номер');
 });
+
+// Услуги, вышедшие до 23 декабря 2026, лежали в рубриках для вещей («Дом и стройка», «Транспорт»).
+test('старым услугам — рубрики услуг и единица цены; второй проход ничего не меняет', async () => {
+  const add = async (kind, category, title, price) =>
+    (
+      await db.query(
+        `INSERT INTO ads (user_id, kind, category, title, description, price, price_unit, city, is_imported)
+         VALUES ((SELECT id FROM users LIMIT 1), $1, $2, $3, $4, $5, 'total', 'Бишкек', true) RETURNING id`,
+        [kind, category, title, `${title}, ${price} сом кв метр`, price]
+      )
+    ).rows[0].id;
+  const tiles = await add('service', 'home', 'Кафель', 370);
+  const cargo = await add('service', 'transport', 'Портер, грузчики', 900);
+  const sell = await add('sell', 'home', 'Кафель', 370);
+  const rowOf = async (id) => (await db.query('SELECT category, price_unit FROM ads WHERE id = $1', [id])).rows[0];
+  for (let i = 0; i < 2; i += 1) {
+    await dataFixes.run(db.query);
+    assert.deepEqual(await rowOf(tiles), { category: 'repair', price_unit: 'm2' });
+    assert.deepEqual(await rowOf(cargo), { category: 'cargo', price_unit: 'm2' });
+    assert.deepEqual(await rowOf(sell), { category: 'home', price_unit: 'total' });
+  }
+});

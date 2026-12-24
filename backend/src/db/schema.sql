@@ -584,3 +584,80 @@ ALTER TABLE task_offers ADD COLUMN IF NOT EXISTS guest_name TEXT;
 ALTER TABLE task_offers ADD COLUMN IF NOT EXISTS guest_phone TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_task_offers_guest_phone
   ON task_offers(guest_phone) WHERE user_id IS NULL;
+
+-- Услуги с прайсом (см. serviceRules.js). prices — строки { name, price, unit }, первая из них же в
+-- price и price_unit: по ним сортировка и карточки. Услугу с сайта сначала смотрит владелец в боте:
+-- status — ещё и pending | rejected, approved_at — когда подтвердил, review_note — причина отказа для
+-- автора. review_round растёт с каждой отправкой: кнопка под старой карточкой решает только про то,
+-- что в ней показано.
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS prices JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_note TEXT;
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_round INTEGER NOT NULL DEFAULT 0;
+
+-- Мастера (см. mastersRepo.js). Строка появляется, когда владелец подтвердил первую услугу человека.
+-- phones — номера, под которыми он выходил: второй аккаунт с таким номером услугу не подаст, и плохие
+-- отзывы новой регистрацией не сбросить. photo — своё фото, по желанию. ads.owner_photo — фото, которое
+-- прислали вместе с услугой и которого владелец ещё не видел: после «Подтвердить» оно переезжает сюда.
+CREATE TABLE IF NOT EXISTS masters (
+  user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  photo      TEXT,
+  phones     TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS owner_photo TEXT;
+
+-- Отзывы: от человека мастеру — один, поправить можно. removed — убрал владелец в боте.
+CREATE TABLE IF NOT EXISTS master_reviews (
+  id         SERIAL PRIMARY KEY,
+  master_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  author_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating     SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  text       TEXT NOT NULL,
+  reply      TEXT,
+  status     TEXT NOT NULL DEFAULT 'open', -- open | removed
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (master_id, author_id)
+);
+
+-- Услуга через бота, без регистрации (см. telegram/serviceForm.js). telegram_id — чей это аккаунт,
+-- telegram_phone — номер, который прислал сам Telegram: такой номер не выдуман. service_drafts —
+-- недописанная анкета: чат, на каком вопросе остановились и что уже ответили.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_id BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_phone TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_telegram ON users(telegram_id);
+CREATE TABLE IF NOT EXISTS service_drafts (
+  chat_id    BIGINT PRIMARY KEY,
+  step       TEXT NOT NULL,
+  data       JSONB NOT NULL DEFAULT '{}',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- «Нужен мастер» в WhatsApp (см. findMaster.js). Заявка: что нужно и на каком шаге разговор —
+-- category | work | place | search | chosen | closed. service_asks — кого из мастеров спросили «свободны?» и
+-- что ответил: asked | free | busy | chosen | lost; n — номер, под которым его видит заказчик.
+CREATE TABLE IF NOT EXISTS service_requests (
+  id         SERIAL PRIMARY KEY,
+  chat       TEXT NOT NULL,
+  phone      TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  category   TEXT,
+  work       TEXT NOT NULL DEFAULT '',
+  place      TEXT NOT NULL DEFAULT '',
+  step       TEXT NOT NULL,
+  last_n     INTEGER NOT NULL DEFAULT 0,
+  asked_at   TIMESTAMPTZ,
+  told_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_service_requests_chat ON service_requests(chat, id DESC);
+CREATE TABLE IF NOT EXISTS service_asks (
+  request_id INTEGER NOT NULL REFERENCES service_requests(id) ON DELETE CASCADE,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ad_id      INTEGER NOT NULL REFERENCES ads(id) ON DELETE CASCADE,
+  chat_id    BIGINT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'asked',
+  n          INTEGER,
+  PRIMARY KEY (request_id, user_id)
+);

@@ -86,6 +86,24 @@ const adLimiter = rateLimit({
   message: { error: 'Слишком много объявлений за час. Попробуйте позже.' },
 });
 
+// Отзывы о мастерах: о каждом бот пишет владельцу.
+const reviewLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Слишком много отзывов за час. Попробуйте позже.' },
+});
+
+// Правки: услуга после правки снова приходит владельцу в бот, и без предела его завалило бы карточками.
+const adEditLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Слишком много правок за час. Попробуйте позже.' },
+});
+
 const photoLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 40,
@@ -118,5 +136,7 @@ module.exports = {
   taskLimiter,
   offerLimiter,
   adLimiter,
+  adEditLimiter,
+  reviewLimiter,
   photoLimiter,
 };

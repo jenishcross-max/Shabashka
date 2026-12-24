@@ -160,6 +160,13 @@ async function sendPhoto(chatId, buffer, caption, extra = {}) {
   return post('sendPhoto', { body: form }, UPLOAD_TIMEOUT_MS);
 }
 
+// Фото по ссылкам — работы мастера из хранилища (см. serviceReview.js): Telegram скачивает их сам.
+function sendPhotoUrls(chatId, urls) {
+  return urls.length === 1
+    ? call('sendPhoto', { chat_id: chatId, photo: urls[0] })
+    : call('sendMediaGroup', { chat_id: chatId, media: urls.map((media) => ({ type: 'photo', media })) });
+}
+
 // Копия чужого сообщения — со всем, что в нём было: видео, картинкой, кружком,
 // альбомом. Нужна для рекламы «как есть» (см. publishRawAd в bot.js): своей
 // отправкой мы бы пересобирали контент и теряли то, чего не умеем, а копия
@@ -197,6 +204,7 @@ module.exports = {
   sendVideo,
   sendPhoto,
   copyMessage,
+  sendPhotoUrls,
   downloadFile,
   RETRY_DELAYS_MS,
   hasToken: () => Boolean(TOKEN),

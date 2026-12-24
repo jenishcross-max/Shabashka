@@ -1,5 +1,6 @@
 const { abroadWork } = require('./abroad');
 const { normalizePhone } = require('./phone');
+const service = require('./serviceRules');
 const spam = require('./spam');
 
 // Раздел «Объявления»: правила без базы (запросы — в adsRepo.js). Что примет
@@ -13,7 +14,8 @@ const spam = require('./spam');
 const KINDS = ['rent_out', 'rent', 'sell', 'buy', 'free', 'service', 'job_search'];
 const CATEGORIES = ['housing', 'rest', 'transport', 'tech', 'home', 'things', 'animals', 'other'];
 const PRICE_UNITS = ['total', 'day', 'month', 'hour'];
-const STATUSES = ['open', 'closed', 'removed'];
+// pending и rejected — только у услуг: ждёт «Подтвердить» в боте и отклонена (serviceRules.js).
+const STATUSES = ['open', 'closed', 'removed', 'pending', 'rejected'];
 
 const MAX_PHOTOS = 6;
 // Квартира или машина стоят миллионы сомов — предел только против опечаток в
@@ -38,14 +40,15 @@ function photoPattern(userId) {
 
 // Полная проверка и для создания, и для правки: форма всегда шлёт все поля, а
 // цена зависит от вида — частичная правка разошлась бы с ним.
-function validateAd(body, { userId }) {
+function validateAd(body, { userId, needPhotos = true }) {
   const errors = [];
   const result = {};
+  const isService = body.kind === 'service';
 
   if (!KINDS.includes(body.kind)) errors.push('Выберите, что вы делаете: сдаёте, продаёте, ищете…');
   else result.kind = body.kind;
 
-  if (!CATEGORIES.includes(body.category)) errors.push('Выберите рубрику из списка');
+  if (!(isService ? service.CATEGORIES : CATEGORIES).includes(body.category)) errors.push('Выберите рубрику из списка');
   else result.category = body.category;
 
   const title = text(body.title);
@@ -59,8 +62,18 @@ function validateAd(body, { userId }) {
     errors.push(`Описание слишком длинное (макс. ${LIMITS.description} символов)`);
   } else result.description = description;
 
-  // «Отдам даром» без цены по смыслу; у остальных пустая цена — «договорная».
-  if (body.kind === 'free' || !text(body.price)) {
+  // «Отдам даром» без цены по смыслу; у остальных пустая цена — «договорная». У услуги — прайс, а цена
+  // объявления (сортировка, карточка) — его первая строка.
+  result.prices = [];
+  if (isService) {
+    const { error, prices } = service.validatePrices(body.prices, toPrice);
+    if (error) errors.push(error);
+    else {
+      result.prices = prices;
+      result.price = prices[0].price;
+      result.price_unit = prices[0].unit;
+    }
+  } else if (body.kind === 'free' || !text(body.price)) {
     result.price = null;
     result.price_unit = null;
   } else {
@@ -99,14 +112,29 @@ function validateAd(body, { userId }) {
   else if (photos.length > MAX_PHOTOS) errors.push(`Можно прикрепить не больше ${MAX_PHOTOS} фото`);
   else result.photos = photos;
 
+  // Своё фото мастера — по желанию. Нет в форме — остаётся прежнее; убирают его отдельно (routes/masters.js).
+  const face = isService ? text(body.owner_photo) : '';
+  if (face && (!own.test(face) || result.photos?.includes(face))) errors.push('Не удалось прикрепить ваше фото — загрузите его заново');
+  else if (face) result.owner_photo = face;
+
+  if (isService) errors.push(...service.missing(result, { needPhotos }));
+
   // Те же два запрета, что у заказов и вакансий. Город не смотрим: у вещи он — где она лежит.
-  const words = [result.title, result.description].filter(Boolean).join('\n');
+  const words = [result.title, result.description, ...result.prices.map((row) => row.name)].filter(Boolean).join('\n');
   const abroad = abroadWork(words);
   if (abroad) errors.push(`Шабашка публикует только работу в Кыргызстане, а здесь указано «${abroad}»`);
   const banned = spam.forbidden(words);
   if (banned) errors.push(banned);
 
   return { errors, result };
+}
+
+// Кому показывать страницу объявления. Ждущую проверки и отклонённую услугу видят автор и админ, снятое
+// модератором — только автор: ему важно понять, куда оно делось. Остальным — «не найдено».
+function visibleTo(ad, user) {
+  if (ad.status === 'open' || ad.status === 'closed') return true;
+  if (user?.id === ad.user_id) return true;
+  return ad.status !== 'removed' && user?.role === 'admin';
 }
 
 // Действия автора: edit | close | reopen | bump | delete. null — можно, иначе
@@ -117,6 +145,12 @@ function ownerBlocker(ad, userId, action) {
   if (action === 'delete') return null;
   if (ad.status === 'removed') {
     return { status: 409, error: 'Объявление снято модератором — его можно только удалить' };
+  }
+  if (action !== 'edit' && ad.status === 'pending') {
+    return { status: 409, error: 'Услуга ещё на проверке — подождите, пока мы её посмотрим' };
+  }
+  if (action !== 'edit' && ad.status === 'rejected') {
+    return { status: 409, error: 'Услугу не опубликовали — исправьте её и отправьте снова' };
   }
   if (action === 'close' && ad.status !== 'open') return { status: 409, error: 'Объявление уже закрыто' };
   if (action === 'reopen' && ad.status !== 'closed') return { status: 409, error: 'Объявление и так открыто' };
@@ -136,5 +170,6 @@ module.exports = {
   LIMITS,
   photoPattern,
   validateAd,
+  visibleTo,
   ownerBlocker,
 };

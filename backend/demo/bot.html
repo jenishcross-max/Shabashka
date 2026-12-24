@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Чат бота (проба)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #cfe0ea; font: 15px/1.45 system-ui, sans-serif; color: #111; }
+  header { position: sticky; top: 0; z-index: 1; padding: 12px 16px; background: #fff; border-bottom: 1px solid #dbe3e8; font-weight: 600; }
+  header small { display: block; font-weight: 400; color: #6b7a84; }
+  main { display: flex; flex-direction: column; gap: 8px; padding: 12px; max-width: 460px; }
+  .bubble { max-width: 100%; border-radius: 14px; background: #fff; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 3px; border-radius: 14px; overflow: hidden; }
+  .photos img { width: 100%; height: 150px; object-fit: cover; display: block; }
+  .rows { display: grid; gap: 4px; margin: -4px 0 6px; }
+  .row { display: flex; gap: 4px; }
+  .row button { flex: 1; min-height: 44px; border: 0; border-radius: 10px; background: #5b8fb0; color: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .row button:hover { background: #4a7d9d; }
+  .mine { align-self: flex-end; background: #e2f7cb; }
+  .photos.mine { width: 200px; }
+  form { position: sticky; bottom: 0; display: grid; gap: 6px; padding: 10px 12px; background: #fff; border-top: 1px solid #dbe3e8; }
+  form[hidden] { display: none; }
+  textarea { width: 100%; min-height: 64px; padding: 10px; border: 1px solid #c3d0d8; border-radius: 10px; font: inherit; resize: vertical; }
+  .send { display: flex; flex-wrap: wrap; gap: 6px; }
+  .send button, .send label { flex: 1 1 auto; display: grid; place-items: center; min-height: 44px; padding: 0 12px; border: 1px solid #c3d0d8; border-radius: 10px; background: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .send .go { background: #2f7fae; border-color: #2f7fae; color: #fff; }
+  .send input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .key { min-height: 48px; border: 0; border-radius: 10px; background: #dfe9ef; font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  .command { padding: 0; border: 0; background: none; color: #1d6fa5; font: inherit; cursor: pointer; }
+  .empty { padding: 32px 16px; text-align: center; color: #41525c; }
+</style>
+<header>Бот Шабашки<small>проба: так это придёт вам в Telegram</small></header>
+<main></main>
+<form hidden>
+  <button type="button" class="key" hidden></button>
+  <textarea aria-label="Сообщение боту" placeholder="Напишите боту"></textarea>
+  <div class="send">
+    <button type="button" data-photo>Пробное фото</button>
+    <label>Своё фото<input type="file" accept="image/*" /></label>
+    <button type="submit" class="go">Отправить</button>
+  </div>
+</form>
+<script>
+  const main = document.querySelector('main');
+  const params = new URLSearchParams(location.search);
+  const master = params.get('who') === 'master';
+  const at = (path) => `/api/demo/bot/${path}${master ? '?who=master' : ''}`;
+  const EMPTY = master
+    ? 'Это бот глазами мастера. Напишите /usluga или нажмите /start.'
+    : 'Пока пусто. Подайте услугу на сайте или в боте мастера, и карточка придёт сюда.';
+  let seen = '';
+  function draw(list) {
+    main.replaceChildren(
+      ...(list.length ? list.flatMap(view) : [Object.assign(document.createElement('p'), { className: 'empty', textContent: EMPTY })])
+    );
+    scrollTo(0, document.body.scrollHeight);
+  }
+  function view(m) {
+    if (m.photos) {
+      const box = document.createElement('div');
+      box.className = m.mine === undefined ? 'photos' : 'photos mine';
+      for (const src of m.photos) box.append(Object.assign(new Image(), { src, alt: 'Фото работы' }));
+      return [box];
+    }
+    const text = document.createElement('div');
+    text.className = 'bubble';
+    if (m.mine !== undefined) {
+      text.classList.add('mine');
+      text.textContent = m.mine;
+      return [text];
+    }
+    // Разметку собирает сам бот, чужие слова в ней уже экранированы.
+    text.innerHTML = master ? m.html.replace(/(^|\s)(\/(?:usluga|start|subs|stop))\b/g, '$1<button type="button" class="command" data-command="$2">$2</button>') : m.html;
+    const rows = document.createElement('div');
+    rows.className = 'rows';
+    for (const row of m.buttons) {
+      const line = document.createElement('div');
+      line.className = 'row';
+      for (const b of row) {
+        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: b.text });
+        button.onclick = async () => {
+          // Номера выдуманные, но похожи на живые: в чужой WhatsApp из пробы не ведём.
+          if (b.url) return void (button.textContent = 'В пробе WhatsApp не открывается');
+          await fetch(at('press'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: m.id, data: b.callback_data }) });
+          load();
+        };
+        line.append(button);
+      }
+      rows.append(line);
+    }
+    return [text, rows];
+  }
+  async function load() {
+    const { list, key } = await (await fetch(at('messages'))).json();
+    const now = JSON.stringify([list, key]);
+    if (now === seen) return;
+    seen = now;
+    keyButton.hidden = !key;
+    keyButton.textContent = key || '';
+    draw(list);
+  }
+
+  const form = document.querySelector('form');
+  const keyButton = form.querySelector('.key');
+  const field = form.querySelector('textarea');
+  const post = async (path, body, type) => {
+    await fetch(at(path), { method: 'POST', headers: { 'Content-Type': type }, body });
+    load();
+  };
+  const say = (body) => post('say', JSON.stringify(body), 'application/json');
+  if (master) {
+    document.querySelector('header small').textContent = 'проба: так бот отвечает мастеру Азамату';
+    form.hidden = false;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const text = field.value.trim();
+      field.value = '';
+      if (text) say({ text });
+    };
+    field.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    };
+    keyButton.onclick = () => say({ contact: true });
+    form.querySelector('[data-photo]').onclick = () => post('photo', '', 'text/plain');
+    form.querySelector('input').onchange = (e) => {
+      const [file] = e.target.files;
+      e.target.value = '';
+      if (file) post('photo', file, file.type);
+    };
+    // Команды в тексте нажимаются, как в Telegram.
+    main.onclick = (e) => {
+      const command = e.target.dataset.command;
+      if (command) say({ text: command });
+    };
+    if (params.has('start')) {
+      history.replaceState(null, '', '?who=master');
+      say({ text: `/start ${params.get('start')}`.trim() });
+    }
+  }
+  load();
+  setInterval(() => load().catch(() => {}), 1500); // сервер перезапускают — просто ждём
+</script>
+</html>

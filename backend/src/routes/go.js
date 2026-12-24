@@ -10,6 +10,7 @@ const { BOT_UA_RE } = require('../bots');
 const { inviteCode } = require('../whatsapp/channel');
 const { telegramGroup } = require('../telegramGroup');
 const whatsapp = require('../whatsapp');
+const { GROUP_LABELS, byCode } = require('../serviceWorks');
 
 const router = express.Router();
 
@@ -46,6 +47,25 @@ router.get('/whatsapp/:from?', (req, res) => {
 router.get('/chat/:from?', async (req, res) => {
   count(req, 'chat.click', ['threads', 'instagram', 'site', 'telegram']);
   res.redirect(302, (await whatsapp.groupUrl()) || channelUrl());
+});
+
+// Бот «Нужен мастер» (findMaster.js): шабашка.com/master/<откуда>, с сайта — ещё и группа (?c=plumbing)
+// или работа (?c=putty).
+// WA_MASTER_PHONE — его номер. Пока не задан, ведём в «Услуги».
+const masterPhone = () => String(process.env.WA_MASTER_PHONE || '').replace(/\D/g, '');
+function masterUrl(wanted) {
+  const phone = masterPhone();
+  if (!phone) return '/uslugi';
+  const label = byCode.get(wanted)?.label || (Object.hasOwn(GROUP_LABELS, wanted) && GROUP_LABELS[wanted]);
+  return `https://wa.me/${phone}?text=${encodeURIComponent(label ? `Нужен мастер: ${label}` : 'Нужен мастер')}`;
+}
+
+// Подключён ли бот: пока нет, сайт зовёт не в WhatsApp, а к списку мастеров (components/FindMaster.jsx).
+router.get('/master-ready', (_req, res) => res.json({ ready: Boolean(masterPhone()) }));
+
+router.get('/master/:from?', (req, res) => {
+  count(req, 'master.click', ['threads', 'instagram', 'site', 'telegram']);
+  res.redirect(302, masterUrl(String(req.query.c || '')));
 });
 
 module.exports = router;

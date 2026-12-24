@@ -2,9 +2,18 @@ import { Link } from 'react-router-dom';
 import Logo from './Logo';
 import { SOCIALS, SocialIcon } from './SocialLinks';
 
+// О новых условиях предупреждаем за месяц (docs/research/2026-12-24-zakony.md); после этой даты строка пропадёт сама.
+const NEW_TERMS = '2027-01-24';
+
 export default function Footer() {
   return (
     <footer className="site-footer">
+      {Date.now() < Date.parse(NEW_TERMS) && (
+        <p className="terms-notice">
+          <b>Обновили условия и политику.</b> Для тех, кто зарегистрировался раньше, они действуют с 24 января 2027 года.{' '}
+          <Link to="/terms">Условия</Link>, <Link to="/privacy">политика</Link>
+        </p>
+      )}
       <div className="site-footer-cols">
         <div>
           <div className="footer-brand">
@@ -23,10 +32,10 @@ export default function Footer() {
               <Link to="/day">Вакансии дня</Link>
             </li>
             <li>
-              <Link to="/tasks">Биржа услуг</Link>
+              <Link to="/orders">Все заказы</Link>
             </li>
             <li>
-              <Link to="/orders">Все заказы</Link>
+              <Link to="/uslugi">Услуги мастеров с ценами</Link>
             </li>
             <li>
               <Link to="/ads">Объявления: сдам, продам</Link>

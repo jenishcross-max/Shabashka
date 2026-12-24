@@ -97,12 +97,11 @@ test('ownerBlocker: закрыть открытое, открыть закрыт
   assert.equal(rules.ownerBlocker(closed, 7, 'edit'), null, 'закрытое можно поправить');
 });
 
-test('услуги и «ищу работу» — обычные виды с ценой', () => {
-  for (const kind of ['service', 'job_search']) {
-    const { errors, result } = rules.validateAd({ ...OK, kind, price: '1500', price_unit: 'hour' }, { userId: 7 });
-    assert.deepEqual(errors, [], kind);
-    assert.equal(result.kind, kind);
-    assert.equal(result.price, 1500);
-    assert.equal(result.price_unit, 'hour');
-  }
+// Услуги — с прайсом и проверкой, см. service-rules.test.js.
+test('«ищу работу» — обычный вид с ценой', () => {
+  const { errors, result } = rules.validateAd({ ...OK, kind: 'job_search', price: '1500', price_unit: 'hour' }, { userId: 7 });
+  assert.deepEqual(errors, []);
+  assert.equal(result.kind, 'job_search');
+  assert.equal(result.price, 1500);
+  assert.equal(result.price_unit, 'hour');
 });

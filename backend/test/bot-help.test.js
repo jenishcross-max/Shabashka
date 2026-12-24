@@ -12,6 +12,8 @@ process.env.PUBLIC_URL = 'https://xn--80aaac0cyed.com';
 
 const { install, dmStub, statsStub, at, chat, adGroupsStub, adRaisesStub, productStoreStub, subscriptionsStub, exchangeStubs } = require('./helpers/stub');
 
+const throttle = require('../src/telegram/throttle');
+
 const tg = chat();
 const stats = statsStub();
 
@@ -125,7 +127,7 @@ test('справка называет то, что бот делает на са
   assert.match(text, /\/ads/, 'отчёты по рекламе');
   assert.match(text, /\/threads/, 'статистика Threads');
   assert.match(text, /1000 просмотров/, 'гарантия названа числом');
-  assert.match(text, /⚡ Биржа/, 'про раздачу задач биржи');
+  assert.doesNotMatch(text, /бирж/i, 'биржи больше нет (владелец, 23.12.2026)');
   assert.match(text, /\/outreach/, '«кому написать»');
   assert.match(text, /Не больше 10 в день/);
   assert.match(text, /\/find 6683/, 'найти и снять объявление');
@@ -261,6 +263,7 @@ test('постороннему — подписка и зов разместит
   assert.equal(tg.sent.length, 1);
   assert.match(tg.sent[0], /Я присылаю новые вакансии — выберите свою работу: \/start/);
   assert.match(tg.sent[0], /Нужен работник\? Разместите вакансию бесплатно: <a href="[^"]+\/vacancies\/new">/);
+  assert.match(tg.sent[0], /мастер\? .*\/usluga/i);
   assert.doesNotMatch(tg.sent[0], /администратор|Ваш ID/);
 
   tg.clear();
@@ -270,22 +273,38 @@ test('постороннему — подписка и зов разместит
   assert.deepEqual(tg.sent, ['Ваш ID: 777']);
 });
 
+// Свои услуги мастер подаёт в боте сам (см. serviceForm.js): и по команде, и по ссылке с сайта, и кнопкой.
+test('анкета мастера открыта всем, и ссылка с сайта ведёт в неё, а не в подписку', async () => {
+  tg.clear();
+  exchangeCalls.length = 0;
+  subscriptions.calls.length = 0;
+  for (const text of ['/usluga', '/start sub_usluga']) {
+    await bot.handleUpdate({ message: { chat: { id: 99, type: 'private' }, from: { id: 777 }, message_id: 4, text } });
+  }
+  await bot.handleUpdate({
+    callback_query: { id: 'q', data: 'sf:new', from: { id: 777 }, message: { chat: { id: 99 }, message_id: 5 } },
+  });
+  assert.deepEqual(exchangeCalls, [{ form: '/usluga' }, { form: '/start sub_usluga' }, { form: 'sf:new' }]);
+  assert.deepEqual(subscriptions.calls, []);
+  assert.deepEqual(tg.sent, []);
+});
+
 // Бот открыт всем ради подписки — завалить его сообщениями нельзя: сверх
-// десяти в минуту посторонний не получает ответа (см. src/telegram/throttle.js).
+// нормы в минуту посторонний не получает ответа (см. src/telegram/throttle.js).
 // Админа норма не касается.
 test('посторонний не может завалить бота, админ — может писать сколько угодно', async () => {
   tg.clear();
-  for (let i = 0; i < 15; i += 1) {
+  for (let i = 0; i < throttle.LIMIT + 5; i += 1) {
     await bot.handleUpdate({
       message: { chat: { id: 888, type: 'private' }, from: { id: 888 }, message_id: 10 + i, text: '/products' },
     });
   }
-  assert.equal(tg.sent.length, 10, tg.sent.join('\n'));
+  assert.equal(tg.sent.length, throttle.LIMIT, tg.sent.join('\n'));
   assert.ok(tg.sent.every((t) => /Нужен работник\?/.test(t)), 'к продуктам посторонний не попал');
 
   tg.clear();
-  for (let i = 0; i < 12; i += 1) await say('/help');
-  assert.ok(tg.sent.length >= 12, 'админу норма не мешает');
+  for (let i = 0; i < throttle.LIMIT + 2; i += 1) await say('/help');
+  assert.ok(tg.sent.length >= throttle.LIMIT + 2, 'админу норма не мешает');
 });
 
 // Подписка на вакансии (см. src/telegram/subscriptions.js) — публичная часть

@@ -9,6 +9,13 @@
       "cwd": "backend"
     },
     {
+      "name": "demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["demo/server.js"],
+      "port": 4000,
+      "cwd": "backend"
+    },
+    {
       "name": "frontend-dev",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],

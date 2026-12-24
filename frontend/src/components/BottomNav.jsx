@@ -22,7 +22,7 @@ function Icon({ name }) {
   );
 }
 
-const WORK_PATHS = ['/orders', '/vacancies', '/tasks', '/day', '/podborka'];
+const WORK_PATHS = ['/orders', '/vacancies', '/day', '/podborka'];
 const PROFILE_PATHS = ['/messages', '/favorites', '/my-', '/login', '/register', '/admin'];
 
 // Нижняя панель на телефоне — вместо бургера: пять кнопок под большим пальцем,
@@ -30,7 +30,7 @@ const PROFILE_PATHS = ['/messages', '/favorites', '/my-', '/login', '/register',
 // личное — в панели «Профиль». На компьютере скрыта (см. index.css).
 export default function BottomNav() {
   const { user, logout } = useAuth();
-  const { unread, newOffers } = useUnread();
+  const { unread } = useUnread();
   const location = useLocation();
   const navigate = useNavigate();
   const [sheet, setSheet] = useState(null);
@@ -44,7 +44,7 @@ export default function BottomNav() {
   const item = (active) => `bottom-nav-item${active ? ' active' : ''}`;
 
   const profile = user
-    ? [{ to: '/messages', label: 'Сообщения', badge: unread }, ...profileItems(user, newOffers)]
+    ? [{ to: '/messages', label: 'Сообщения', badge: unread }, ...profileItems(user)]
     : profileItems(null);
 
   return (
@@ -63,14 +63,14 @@ export default function BottomNav() {
             <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
           </svg>
         </button>
-        <NavLink to="/ads" className={({ isActive }) => item(isActive)}>
+        <NavLink to="/ads" className={({ isActive }) => item(isActive || /^\/(uslugi|mastera)/.test(path))}>
           <Icon name="ads" />
           <span>Объявления</span>
         </NavLink>
         <button type="button" className={item(isProfile)} onClick={() => setSheet('profile')}>
           <Icon name="user" />
           <span>Профиль</span>
-          {(unread > 0 || newOffers > 0) && <span className="bottom-nav-dot" aria-label="Есть новое" />}
+          {unread > 0 && <span className="bottom-nav-dot" aria-label="Есть новое" />}
         </button>
       </nav>
 

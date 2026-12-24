@@ -137,7 +137,15 @@ test('доска: записку со схемой не вешает', async () 
 
 // Раздел «Объявления» и биржа задач открылись позже фильтра, и форма их не проверяла: схема, которую
 // не берёт «Вакансия», спокойно выходила услугой или задачей (проверка 22 декабря 2026).
-const AD = { kind: 'service', category: 'other', title: 'Подработка', city: 'Бишкек' };
+const AD = {
+  kind: 'service',
+  category: 'other',
+  title: 'Подработка',
+  prices: [{ name: 'Выезд', price: 500, unit: 'total' }],
+  city: 'Бишкек',
+  address: 'Асанбай',
+  whatsapp_phone: '0700 123 456',
+};
 test('объявление: схему и работу за границей не принимает ни при подаче, ни при правке', async () => {
   const res = await call('/ads', { ...AD, description: SCAM });
   assert.equal(res.status, 400);

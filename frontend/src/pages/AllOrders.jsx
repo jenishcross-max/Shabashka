@@ -16,6 +16,8 @@ import Icon from '../components/Icon';
 import ListNote from '../components/ListNote';
 import WorkSwitcher from '../components/WorkSwitcher';
 import QuickFilters, { cityChip } from '../components/QuickFilters';
+import { WorkFilter, useWorkCounts, workChip } from '../components/WorkFilter';
+import { findWork } from '../serviceWorks';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
 
 const SORTS = [
@@ -30,6 +32,7 @@ const SORTS = [
 const FILTERS = {
   q: '',
   city: '',
+  work: '', // группа или работа из serviceWorks.js
   category: [],
   budgetMin: '',
   budgetMax: '',
@@ -54,10 +57,13 @@ export default function AllOrders() {
   const cities = useCities();
   const phone = useMediaQuery(PHONE);
   const { filters, change, items: orders, meta, loading, error } = useListPage(FILTERS, load);
-  const { q, city, category: selectedCategories, budgetMin, budgetMax, hasBudget, workFormat, students, sort, page } =
+  const { q, city, work: wantedWork, category: selectedCategories, budgetMin, budgetMax, hasBudget, workFormat, students, sort, page } =
     filters;
+  const { group, work: oneWork, label: workLabel } = findWork(wantedWork);
+  const work = oneWork || group;
   const [categories, setCategories] = useState([]);
   const [counts, setCounts] = useState(null);
+  const workCounts = useWorkCounts('orders');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [studentCount, setStudentCount] = useState(0);
@@ -107,13 +113,13 @@ export default function AllOrders() {
   }
 
   const activeFilters =
-    selectedCategories.length + (workFormat ? 1 : 0) + (budgetMin || budgetMax ? 1 : 0) + (hasBudget ? 1 : 0);
-  const resetFilters = () => change({ category: [], budgetMin: '', budgetMax: '', hasBudget: false, workFormat: '' });
+    selectedCategories.length + (work ? 1 : 0) + (workFormat ? 1 : 0) + (budgetMin || budgetMax ? 1 : 0) + (hasBudget ? 1 : 0);
+  const resetFilters = () => change({ work: '', category: [], budgetMin: '', budgetMax: '', hasBudget: false, workFormat: '' });
 
   const query = q.trim();
   function emptyText() {
-    if (!query && !students) return 'Пока нет заказов по этим фильтрам.';
-    const what = `Подработок${students ? ' для студентов' : ''}${query ? ` по запросу «${query}»` : ''} сейчас нет`;
+    if (!query && !students && !work) return 'Пока нет заказов по этим фильтрам.';
+    const what = `Подработок${students ? ' для студентов' : ''}${work ? ` «${workLabel}»` : ''}${query ? ` по запросу «${query}»` : ''} сейчас нет`;
     if (crossTotal > 0) return `${what} — зато есть ${crossTotal} ${vacancyWord(crossTotal)}:`;
     if (crossTotal === 0) return `${what}. Попробуйте другое слово или уберите фильтры.`;
     return `${what}.`;
@@ -161,6 +167,7 @@ export default function AllOrders() {
           <QuickFilters
             items={[
               cityChip(city, change),
+              workChip(work, change, () => setFiltersOpen(true)),
               { label: 'Студентам', count: studentCount + studentVacancies, active: students, onClick: () => change({ students: !students }) },
               { label: 'С суммой', active: hasBudget, onClick: () => change({ hasBudget: !hasBudget }) },
               {
@@ -191,6 +198,7 @@ export default function AllOrders() {
           ) : (
             studentFilter
           )}
+          <WorkFilter counts={workCounts} value={work} onChange={(value) => change({ work: value })} />
           <div className="admin-card">
             <h3 className="filter-heading">Формат работы</h3>
             <div className="format-toggle">
@@ -317,6 +325,7 @@ export default function AllOrders() {
             q={q}
             city={city}
             students={students}
+            work={work}
             alone={!loading && !error && orders.length === 0}
             onTotal={setCrossTotal}
           />

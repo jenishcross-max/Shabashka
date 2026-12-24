@@ -12,10 +12,12 @@ const IMPORTED_HINT =
 // Строка списка — одна для заказа, вакансии и задачи биржи: рисунок профессии, заголовок с
 // «где и когда» и сумма крупно справа, чтобы список пробегали глазами по ней (дизайн «Плакат»,
 // 23 декабря 2026, docs/plans). Описания здесь нет, оно на странице объявления.
-export default function ListingCard({ to, category, city, terms, date, favorite, title, detail, pay, imported, flags }) {
+//
+// art — своя картинка вместо рисунка профессии: у услуги это фото работы (ServiceCard.jsx).
+export default function ListingCard({ to, category, art, city, terms, date, favorite, title, detail, pay, imported, flags }) {
   return (
     <div className="order-card">
-      <ProfessionArt category={category} />
+      {art || <ProfessionArt category={category} />}
       <div className="order-card-body">
         {/* Ссылка растянута на всю строку (см. CSS): звёздочка лежит рядом с ней, а не
             внутри — кнопка в ссылке сбивает с толку чтецов с экрана. */}
@@ -52,9 +54,10 @@ export function Pay({ edge, sum, unit }) {
 }
 
 // Значки карточки — только по делу: «офлайн» не показываем, так работает большинство.
-// online, students, pinned, example, imported — булевы.
-export function CardFlags({ online, students, pinned, example, imported } = {}) {
-  if (!online && !students && !pinned && !example && !imported) return null;
+// online, students, pinned, example, imported, phoneOk — булевы. «Проверено» не пишем: личность мы не
+// проверяем, а такая метка читается как ручательство.
+export function CardFlags({ online, students, pinned, example, imported, phoneOk } = {}) {
+  if (!online && !students && !pinned && !example && !imported && !phoneOk) return null;
   return (
     <span className="order-card-flags">
       {pinned && <TopBadge />}
@@ -62,6 +65,11 @@ export function CardFlags({ online, students, pinned, example, imported } = {}) 
       {online && (
         <span className="card-flag">
           <FormatIcon name="online" size={14} /> Онлайн
+        </span>
+      )}
+      {phoneOk && (
+        <span className="card-flag card-flag-ok">
+          <Icon name="phone" size={14} /> Номер подтверждён
         </span>
       )}
       {imported && (

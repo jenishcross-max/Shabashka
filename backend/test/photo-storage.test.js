@@ -72,6 +72,21 @@ test('удаление — DELETE по хранилищу со списком п
   assert.deepEqual(calls[0].body, { prefixes: [PATH] });
 });
 
+test('фото из бота: файл уходит прямо в папку мастера', async () => {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url, ...init });
+    return { ok: calls.length === 1, status: 413, text: async () => 'велик' };
+  };
+  const storage = createStorage({ url: URL, key: 'sb_secret_abc', fetch });
+  await storage.put(PATH, Buffer.from('jpg'));
+  assert.equal(calls[0].url, `${URL}/storage/v1/object/ads/${PATH}`);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].headers['Content-Type'], 'image/jpeg');
+  assert.equal(String(calls[0].body), 'jpg');
+  await assert.rejects(storage.put(PATH, Buffer.from('jpg')), /413/);
+});
+
 test('ошибка Supabase — исключение с кодом ответа', async () => {
   const storage = createStorage({ url: URL, key: 'k', fetch: fakeFetch({ status: 400, body: { message: 'Bucket not found' } }).fetch });
   await assert.rejects(storage.signUpload(PATH), /400/);

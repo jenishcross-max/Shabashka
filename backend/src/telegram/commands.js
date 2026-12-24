@@ -2,19 +2,20 @@
 // вакансии (см. subscriptions.js), а список команд был один на всех: подписчик
 // видел админские /ad, /products, /spam. Нажать их он мог, но получал отказ —
 // бот пускает к ним только TELEGRAM_ADMIN_IDS. Теперь у каждого свой список:
-// всем — три команды подписки, админу в его личке — админские.
+// всем — подписка и свои услуги (serviceForm.js), админу в его личке — админские.
 const { COMMANDS } = require('./menu');
 
 const PUBLIC_COMMANDS = [
-  { command: 'start', description: 'Вакансии и задачи биржи' },
+  { command: 'start', description: 'Новые вакансии по профессии' },
   { command: 'subs', description: 'Мои подписки' },
+  { command: 'usluga', description: 'Я мастер: выложить свои услуги' },
   { command: 'stop', description: 'Отписаться от всех' },
 ];
 
 const ADMIN_COMMANDS = [
   ...COMMANDS,
   { command: 'outreach', description: 'Кому написать: авторы объявлений из групп' },
-  { command: 'subs', description: 'Подписка на вакансии и задачи' },
+  { command: 'subs', description: 'Подписка на вакансии' },
   { command: 'whatsapp', description: 'WhatsApp-канал: состояние и привязка' },
 ];
 

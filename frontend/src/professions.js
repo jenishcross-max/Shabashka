@@ -41,6 +41,24 @@ export const AD_ART = {
   things: 'wear',
   animals: 'paw',
   other: 'other',
+  // Рубрики услуг (services.js).
+  repair: 'repair',
+  build: 'build',
+  plumbing: 'plumbing',
+  electric: 'electric',
+  cargo: 'truck',
+  cleaning: 'clean',
+  appliance: 'tech',
+  beauty: 'beauty',
+  lessons: 'study',
+  digital: 'design',
+  furniture: 'furniture',
+  auto: 'drive',
+  garden: 'garden',
+  care: 'care',
+  events: 'events',
+  sewing: 'sew',
+  office: 'calc',
 };
 
 export const artFor = (category) => PROFESSION_ART[category] || PROFESSION_ART['Другое'];

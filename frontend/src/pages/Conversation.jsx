@@ -15,7 +15,8 @@ function messageTime(iso) {
   });
 }
 
-const LISTING_PATHS = { order: 'orders', vacancy: 'vacancies', task: 'tasks', ad: 'ads' };
+// Задачи биржи остались только в старых переписках: страницы у них больше нет.
+const LISTING_PATHS = { order: 'orders', vacancy: 'vacancies', ad: 'ads' };
 
 // Кем приходится собеседник — зависит от типа объявления и того, кто я в этой переписке
 function otherPersonLabel(listingType, myRole) {
@@ -101,9 +102,13 @@ export default function Conversation() {
           <h1>{conversation.other_name}</h1>
           <p className="conversation-subtitle">
             {otherPersonLabel(conversation.listing_type, conversation.my_role)} ·{' '}
-            <Link to={`/${LISTING_PATHS[conversation.listing_type]}/${conversation.listing_id}`}>
-              {conversation.listing_title}
-            </Link>
+            {LISTING_PATHS[conversation.listing_type] ? (
+              <Link to={`/${LISTING_PATHS[conversation.listing_type]}/${conversation.listing_id}`}>
+                {conversation.listing_title}
+              </Link>
+            ) : (
+              conversation.listing_title
+            )}
           </p>
           {conversation.phone_after_reply && (
             <p className="conversation-subtitle">Номер откроется, когда автор ответит</p>

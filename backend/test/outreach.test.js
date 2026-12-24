@@ -51,10 +51,10 @@ async function vacancy(title, phone) {
 
 const urls = (message) => (message.extra ? message.extra.reply_markup.inline_keyboard.flat().map((b) => b.url).filter(Boolean) : []);
 
-test('текст для WhatsApp: ссылка на объявление и приглашение на биржу', () => {
+test('текст для WhatsApp: ссылка на объявление и приглашение разместить самому', () => {
   const text = outreach.messageFor({ type: 'order', id: 7, title: 'Шпаклёвка' }, deps);
   assert.match(text, /^Саламатсызбы! Ваше объявление «Шпаклёвка» из Telegram-группы есть на нашем сайте Шабашка: шабашка\.com\/orders\/7/);
-  assert.match(text, /шабашка\.com\/tasks\/new/);
+  assert.match(text, /шабашка\.com\/orders\/new/);
   assert.match(text, /ответьте, уберём/, 'есть как отказаться');
   assert.equal(text.split('\n').length, 3, 'три строки, не больше');
 
@@ -96,7 +96,7 @@ test('объявление на кыргызском — и текст на кы
 
   const order = outreach.messageFor({ type: 'order', id: 7, title: 'Үй тазалоо', description: '' }, deps);
   assert.match(order, /^Саламатсызбы! Telegram'дагы топтон алынган «Үй тазалоо» жарыяңыз Шабашка сайтында жарыяланды: шабашка\.com\/orders\/7/);
-  assert.match(order, /усталар өздөрү жазып.*шабашка\.com\/tasks\/new/);
+  assert.match(order, /усталар өздөрү жазып.*шабашка\.com\/orders\/new/);
   assert.match(order, /алып салабыз/);
   const vac = outreach.messageFor({ type: 'vacancy', id: 9, title: 'Сатуучу', description: 'Дүкөнгө кыз керек' }, deps);
   assert.match(vac, /«Сатуучу» вакансияңыз.*шабашка\.com\/vacancies\/9/);

@@ -309,7 +309,7 @@ test('главная отдаёт свежие объявления со ссы�
 // разделе. Тот же один запрос /home, отдельного эндпоинта нет.
 test('главная отдаёт счётчики открытого по разделам', async () => {
   const { counts } = (await call('/home')).body;
-  for (const key of ['orders', 'vacancies', 'tasks', 'ads']) {
+  for (const key of ['orders', 'vacancies', 'services', 'ads']) {
     assert.ok(Number.isInteger(counts[key]), `${key}: ${JSON.stringify(counts)}`);
   }
   const open = (await db.query("SELECT COUNT(*)::int AS n FROM ads WHERE status = 'open'")).rows[0].n;

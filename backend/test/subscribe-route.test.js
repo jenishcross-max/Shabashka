@@ -44,6 +44,8 @@ test('профессия и «Студентам» — сразу в подпи�
   assert.equal(await go('studentam'), 'https://t.me/shabashka_test_bot?start=sub_studentam');
   assert.equal(await go('nochnaya'), 'https://t.me/shabashka_test_bot?start');
   assert.equal(await go('net-takoy'), 'https://t.me/shabashka_test_bot?start');
+  // Анкета мастера — кнопка «Выложить свои услуги» и посты (telegram/serviceForm.js).
+  assert.equal(await go('usluga'), 'https://t.me/shabashka_test_bot?start=sub_usluga');
   // Задачи биржи — кнопка «Новые задачи в Telegram» на странице биржи.
   assert.equal(await go('birzha'), 'https://t.me/shabashka_test_bot?start=sub_birzha');
   assert.equal(asked, 1, 'имя бота спрашиваем у Telegram один раз');

@@ -6,6 +6,7 @@ import { relativeDate } from '../formatDate';
 import { viewWord } from '../plural';
 import { bumpHint } from '../bump';
 import { KIND_LABELS, STATUS_LABELS, priceLabel } from '../ads';
+import { editPath } from '../services';
 import MyListingsTabs from '../components/MyListingsTabs';
 import { SkeletonMyOrderRow } from '../components/Skeleton';
 
@@ -78,7 +79,7 @@ export default function MyAds() {
                 <div className="my-ad-main">
                   <div className="my-order-title-row">
                     <Link to={`/ads/${ad.id}`}>{ad.title}</Link>
-                    <span className={`badge ${ad.status === 'open' ? 'status-open' : 'status-closed'}`}>
+                    <span className={`badge ${ad.status === 'open' ? 'status-open' : ad.status === 'pending' ? 'status-wait' : 'status-closed'}`}>
                       {STATUS_LABELS[ad.status]}
                     </span>
                   </div>
@@ -87,6 +88,7 @@ export default function MyAds() {
                     {ad.kind === 'free' ? '' : ` · ${priceLabel(ad)}`} · {ad.city} · {ad.views} {viewWord(ad.views)} ·{' '}
                     {relativeDate(ad.created_at)}
                   </div>
+                  {ad.review_note && <div className="my-order-meta">{ad.review_note}</div>}
                   {notes[ad.id] && <div className="my-order-meta">{notes[ad.id]}</div>}
                 </div>
                 <div className="my-order-actions">
@@ -105,7 +107,7 @@ export default function MyAds() {
                       Открыть снова
                     </button>
                   )}
-                  {ad.status !== 'removed' && <Link to={`/ads/${ad.id}/edit`}>Изменить</Link>}
+                  {ad.status !== 'removed' && <Link to={editPath(ad)}>{ad.status === 'rejected' ? 'Исправить' : 'Изменить'}</Link>}
                 </div>
               </div>
             );

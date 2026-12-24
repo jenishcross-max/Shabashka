@@ -44,7 +44,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   const data = isJson ? await res.json() : null;
 
   if (!res.ok) {
-    // code — для ответов, на которые сайт реагирует по-своему (GUEST_USED на бирже).
+    // code — для ответов, на которые сайт реагирует по-своему.
     const err = new Error(data?.error || 'Что-то пошло не так');
     // status — чтобы страница отличала «такого нет» (404) и «вход устарел» (401)
     // от временной ошибки, когда сервер просыпается (502/503).
@@ -123,6 +123,9 @@ export const api = {
   // WhatsApp-группа для общения и Telegram-группа — так же, через бэкенд.
   chatUrl: (from = 'site') => `${API_BASE}/go/chat/${from}`,
   groupUrl: (from = 'site') => `${API_BASE}/go/group/${from}`,
+  // Бот «Нужен мастер» в WhatsApp, с рубрикой — сразу к вопросу «что сделать».
+  masterReady: () => request('/go/master-ready'),
+  masterUrl: (from = 'site', work = '') => `${API_BASE}/go/master/${from}${work ? `?c=${work}` : ''}`,
   vacanciesBatch: (ids) => request(`/vacancies/batch?ids=${ids.join(',')}`),
   myVacancies: (token) => request('/vacancies/mine', { token }),
   createVacancy: (payload, token) => request('/vacancies', { method: 'POST', body: payload, token }),
@@ -147,25 +150,10 @@ export const api = {
   sendMessage: (id, body, token) =>
     request(`/conversations/${id}/messages`, { method: 'POST', body: { body }, token }),
 
-  // Биржа услуг (см. backend/src/routes/tasks.js)
-  tasks: (params = {}) => request(`/tasks${toQueryString(params)}`),
-  task: (id, token) => request(`/tasks/${id}`, { token }),
-  myTasks: (token) => request('/tasks/mine', { token }),
-  myOffers: (token) => request('/tasks/my-offers', { token }),
-  createTask: (payload, token) => request('/tasks', { method: 'POST', body: payload, token }),
-  updateTask: (id, payload, token) => request(`/tasks/${id}`, { method: 'PATCH', body: payload, token }),
-  taskStep: (id, step, token) => request(`/tasks/${id}/${step}`, { method: 'POST', token }),
-  taskOffers: (id, token) => request(`/tasks/${id}/offers`, { token }),
-  saveOffer: (id, payload, token) => request(`/tasks/${id}/offers`, { method: 'POST', body: payload, token }),
-  withdrawOffer: (id, token) => request(`/tasks/${id}/offers/withdraw`, { method: 'POST', token }),
-  acceptOffer: (id, offerId, token) =>
-    request(`/tasks/${id}/offers/${offerId}/accept`, { method: 'POST', token }),
-  reportTask: (id, reason) => request(`/tasks/${id}/report`, { method: 'POST', body: { reason } }),
-  reportOffer: (id, offerId, reason, token) =>
-    request(`/tasks/${id}/offers/${offerId}/report`, { method: 'POST', body: { reason }, token }),
-
   // Объявления: сдам, сниму, продам, куплю, отдам даром (см. backend/src/routes/ads.js)
   ads: (params = {}) => request(`/ads${toQueryString(params)}`),
+  // Сколько открытых заказов, вакансий или услуг в каждом виде работ (serviceWorks.js).
+  workCounts: (kind) => request(`/works/${kind}`),
   ad: (id, token) => request(`/ads/${id}`, { token }),
   adsBatch: (ids) => request(`/ads/batch?ids=${ids.join(',')}`),
   myAds: (token) => request('/ads/mine', { token }),
@@ -173,6 +161,15 @@ export const api = {
   updateAd: (id, payload, token) => request(`/ads/${id}`, { method: 'PATCH', body: payload, token }),
   adStep: (id, step, token) => request(`/ads/${id}/${step}`, { method: 'POST', token }),
   deleteAd: (id, token) => request(`/ads/${id}`, { method: 'DELETE', token }),
+  // Мастера: страница человека, отзывы и своё фото (см. backend/src/routes/masters.js)
+  masters: (params = {}) => request(`/masters${toQueryString(params)}`),
+  master: (id, token) => request(`/masters/${id}`, { token }),
+  myMaster: (token) => request('/masters/me', { token }),
+  deleteMyPhoto: (token) => request('/masters/me/photo', { method: 'DELETE', token }),
+  saveReview: (id, payload, token) => request(`/masters/${id}/review`, { method: 'PUT', body: payload, token }),
+  deleteReview: (id, token) => request(`/masters/${id}/review`, { method: 'DELETE', token }),
+  replyReview: (id, reviewId, text, token) =>
+    request(`/masters/${id}/reviews/${reviewId}/reply`, { method: 'PUT', body: { text }, token }),
   reportAd: (id, body) => request(`/ads/${id}/report`, { method: 'POST', body }),
 
   adminStats: (token) => request('/admin/stats', { token }),

@@ -11,6 +11,7 @@ const { LIMITS, asText, MAX_PAGE } = require('../listingFields');
 const reportsRepo = require('../reportsRepo');
 const { VACANCY_FIELDS } = require('../sqlFields');
 const { invalidate } = require('../cache');
+const works = require('../worksRepo');
 const moderation = require('../moderation');
 const { forReader, forList, forBatch, onlyCloses } = require('../closedView');
 const { closedOnSite } = require('../staleListings');
@@ -96,6 +97,9 @@ router.get(
       const placeholders = categories.map((c) => addParam(c)).join(',');
       clauses.push(`vacancies.category IN (${placeholders})`);
     }
+    // Вид работы — по словам объявления (worksRepo.js): «шпаклёвка» и целиком «ремонт и отделка».
+    const work = works.filter('vacancies', String(req.query.work || ''), addParam);
+    if (work) clauses.push(work);
     if (students) clauses.push('vacancies.for_students');
     if (employmentType && EMPLOYMENT_VALUES.includes(employmentType)) {
       clauses.push(`vacancies.employment_type = ${addParam(employmentType)}`);
@@ -112,7 +116,8 @@ router.get(
     }
     if (q) {
       const p = addParam(`%${q}%`);
-      clauses.push(`(vacancies.title ILIKE ${p} OR vacancies.description ILIKE ${p})`);
+      const named = works.matching('vacancies', String(q), addParam);
+      clauses.push(`(vacancies.title ILIKE ${p} OR vacancies.description ILIKE ${p}${named ? ` OR ${named}` : ''})`);
     }
     // Любое из слов через запятую — страница работодателя (/rabota/globus):
     // «Глобус» пишут и кириллицей, и латиницей. Обычный поиск q так не умеет.

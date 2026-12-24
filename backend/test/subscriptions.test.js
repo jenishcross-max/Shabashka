@@ -90,6 +90,21 @@ test('кнопка включает и выключает профессию, «
   assert.equal(await subs.onCallback(callback('ad:5'), deps), false, 'чужие кнопки не трогаем');
 });
 
+// Мастера сидят среди подписчиков: зовём их выложить свои услуги (serviceInvite.js) — один раз, после первой
+// рабочей профессии, а не после каждой.
+test('отметил рабочую профессию — приглашаем выложить услуги, официанта не зовём', async () => {
+  const invites = () => sent.filter((m) => buttons(m.extra || { reply_markup: { inline_keyboard: [] } }).some((b) => b.callback_data === 'sf:new') && /на себя/i.test(m.text));
+  sent.length = 0;
+  await subs.onMessage(message('/start sub_obshchepit', 511), deps);
+  assert.equal(invites().length, 0);
+  assert.ok(buttons(sent[0].extra).some((b) => b.callback_data === 'sf:new'), 'но кнопка в меню есть у всех');
+  await subs.onCallback(callback('sub:stroyka', 511), deps);
+  assert.equal(invites().length, 1, sent.map((m) => m.text).join('\n---\n'));
+  await subs.onCallback(callback('sub:uborka', 511), deps);
+  assert.equal(invites().length, 1);
+  await subs.onMessage(message('/stop', 511), deps);
+});
+
 test('/stop отписывает от всего, остальное — не наше', async () => {
   await subs.onMessage(message('/start sub_ohrana'), deps);
   sent.length = 0;

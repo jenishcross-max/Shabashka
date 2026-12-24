@@ -18,6 +18,8 @@ import SubscribeButton from '../components/SubscribeButton';
 import ChannelButton from '../components/ChannelButton';
 import GroupButtons, { fromWhatsapp } from '../components/GroupButtons';
 import QuickFilters, { cityChip } from '../components/QuickFilters';
+import { WorkFilter, useWorkCounts, workChip } from '../components/WorkFilter';
+import { findWork } from '../serviceWorks';
 import { PHONE, useMediaQuery } from '../useMediaQuery';
 
 const SORTS = [
@@ -28,7 +30,7 @@ const SORTS = [
 
 // Фильтры списка — в адресе (см. listState.js): ссылки с главной и из шапки
 // ведут на готовый список, а «назад» с карточки его не сбрасывает.
-const FILTERS = { q: '', city: '', category: [], employmentType: '', experience: '', students: false, sort: 'new', page: 1 };
+const FILTERS = { q: '', city: '', work: '', category: [], employmentType: '', experience: '', students: false, sort: 'new', page: 1 };
 
 const load = ({ students, ...filters }) =>
   api
@@ -44,10 +46,13 @@ export default function Vacancies() {
   const cities = useCities();
   const phone = useMediaQuery(PHONE);
   const { filters, change, items: vacancies, meta, loading, error } = useListPage(FILTERS, load);
-  const { q, city, category: selectedCategories, employmentType, experience, students, sort, page } = filters;
+  const { q, city, work: wantedWork, category: selectedCategories, employmentType, experience, students, sort, page } = filters;
+  const { group, work: oneWork, label: workLabel } = findWork(wantedWork);
+  const work = oneWork || group; // группа или работа из serviceWorks.js
   const [categories, setCategories] = useState([]);
   const [counts, setCounts] = useState(null);
   const [employmentTypes, setEmploymentTypes] = useState([]);
+  const workCounts = useWorkCounts('vacancies');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [studentCount, setStudentCount] = useState(0);
@@ -97,13 +102,13 @@ export default function Vacancies() {
     change({ page: p });
   }
 
-  const activeFilters = selectedCategories.length + (employmentType ? 1 : 0) + (experience ? 1 : 0);
-  const resetFilters = () => change({ category: [], employmentType: '', experience: '' });
+  const activeFilters = selectedCategories.length + (work ? 1 : 0) + (employmentType ? 1 : 0) + (experience ? 1 : 0);
+  const resetFilters = () => change({ work: '', category: [], employmentType: '', experience: '' });
 
   const query = q.trim();
   function emptyText() {
-    if (!query && !students) return 'Пока нет вакансий по этим фильтрам.';
-    const what = `Вакансий${students ? ' для студентов' : ''}${query ? ` по запросу «${query}»` : ''} сейчас нет`;
+    if (!query && !students && !work) return 'Пока нет вакансий по этим фильтрам.';
+    const what = `Вакансий${students ? ' для студентов' : ''}${work ? ` «${workLabel}»` : ''}${query ? ` по запросу «${query}»` : ''} сейчас нет`;
     if (crossTotal > 0) return `${what} — зато есть ${crossTotal} ${orderWord(crossTotal)} на подработку:`;
     if (crossTotal === 0) return `${what}. Попробуйте другое слово или уберите фильтры.`;
     return `${what}.`;
@@ -151,6 +156,7 @@ export default function Vacancies() {
           <QuickFilters
             items={[
               cityChip(city, change),
+              workChip(work, change, () => setFiltersOpen(true)),
               { label: 'Студентам', count: studentCount + studentOrders, active: students, onClick: () => change({ students: !students }) },
               {
                 label: 'Без опыта',
@@ -185,6 +191,7 @@ export default function Vacancies() {
           ) : (
             studentFilter
           )}
+          <WorkFilter counts={workCounts} value={work} onChange={(value) => change({ work: value })} />
           <CategoryFilter
             categories={categories}
             counts={counts}
@@ -307,6 +314,7 @@ export default function Vacancies() {
             q={q}
             city={city}
             students={students}
+            work={work}
             alone={!loading && !error && vacancies.length === 0}
             onTotal={setCrossTotal}
           />

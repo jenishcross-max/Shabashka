@@ -9,6 +9,7 @@ const reportsRepo = require('../reportsRepo');
 const asyncHandler = require('../asyncHandler');
 const { ORDER_FIELDS } = require('../sqlFields');
 const { invalidate } = require('../cache');
+const works = require('../worksRepo');
 const moderation = require('../moderation');
 const { forReader, forList, forBatch, onlyCloses } = require('../closedView');
 const { closedOnSite } = require('../staleListings');
@@ -136,6 +137,9 @@ router.get(
       const placeholders = categories.map((c) => addParam(c)).join(',');
       clauses.push(`orders.category IN (${placeholders})`);
     }
+    // Вид работы — по словам объявления (worksRepo.js): «шпаклёвка» и целиком «ремонт и отделка».
+    const work = works.filter('orders', String(req.query.work || ''), addParam);
+    if (work) clauses.push(work);
     if (workFormat === 'online' || workFormat === 'offline') {
       clauses.push(`orders.work_format = ${addParam(workFormat)}`);
     }
@@ -144,7 +148,8 @@ router.get(
     }
     if (q) {
       const p = addParam(`%${q}%`);
-      clauses.push(`(orders.title ILIKE ${p} OR orders.description ILIKE ${p})`);
+      const named = works.matching('orders', String(q), addParam);
+      clauses.push(`(orders.title ILIKE ${p} OR orders.description ILIKE ${p}${named ? ` OR ${named}` : ''})`);
     }
     if (hasBudget) {
       clauses.push('orders.budget IS NOT NULL');

@@ -70,6 +70,17 @@
   to = "https://shabashka-zvkc.onrender.com/api/go/chat/:from"
   status = 302
 
+# Бот «Нужен мастер» в WhatsApp: короткий адрес — для постов и роликов.
+[[redirects]]
+  from = "/master"
+  to = "https://shabashka-zvkc.onrender.com/api/go/master/instagram"
+  status = 302
+
+[[redirects]]
+  from = "/master/:from"
+  to = "https://shabashka-zvkc.onrender.com/api/go/master/:from"
+  status = 302
+
 # WhatsApp-канал (см. backend/src/routes/go.js): шабашка.com/w — из постов Threads,
 # шабашка.com/w/<откуда> — с сайта, из шапки Instagram и Threads, из группы.
 # Бэкенд считает переход и ведёт в канал.
@@ -123,6 +134,26 @@
 
 [[redirects]]
   from = "/ads/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/uslugi"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/uslugi/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/mastera"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/mastera/*"
   to = "/index.html"
   status = 200
 

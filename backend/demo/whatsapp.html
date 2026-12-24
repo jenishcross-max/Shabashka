@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WhatsApp заказчика (проба)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { display: flex; flex-direction: column; margin: 0; min-height: 100vh; background: #efe7dd; font: 15px/1.45 system-ui, sans-serif; color: #111; }
+  header { position: sticky; top: 0; z-index: 1; padding: 12px 16px; background: #075e54; color: #fff; font-weight: 600; }
+  header small { display: block; font-weight: 400; color: #d3ece8; }
+  main { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; max-width: 460px; padding: 12px; }
+  .bubble { max-width: 88%; border-radius: 10px; background: #fff; padding: 8px 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bubble img { display: block; width: 100%; height: 170px; margin-bottom: 8px; border-radius: 7px; object-fit: cover; }
+  .bubble a { color: #02709b; }
+  .bubble u { color: #02709b; text-decoration: none; }
+  .mine { align-self: flex-end; background: #dcf8c6; }
+  form { position: sticky; bottom: 0; display: grid; gap: 6px; padding: 10px 12px; background: #f0f0f0; }
+  textarea { width: 100%; min-height: 60px; padding: 10px; border: 1px solid #ccc; border-radius: 10px; font: inherit; resize: vertical; }
+  .send { display: flex; gap: 6px; }
+  .send button { flex: 1; min-height: 44px; border: 1px solid #c4c4c4; border-radius: 10px; background: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .send .go { background: #0b7a4b; border-color: #0b7a4b; color: #fff; }
+  .empty { padding: 32px 16px; text-align: center; color: #54483c; }
+</style>
+<header>Шабашка · Нужен мастер<small>проба: WhatsApp заказчицы Айгуль</small></header>
+<main></main>
+<form>
+  <textarea aria-label="Сообщение" placeholder="Напишите, какая работа нужна"></textarea>
+  <div class="send">
+    <button type="button" data-later>Прошло 10 минут</button>
+    <button type="submit" class="go">Отправить</button>
+  </div>
+</form>
+<script>
+  const main = document.querySelector('main');
+  const field = document.querySelector('textarea');
+  const post = async (path, body = {}) => {
+    await fetch(`/api/demo/wa/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    load();
+  };
+  // Как WhatsApp: *жирный* и ссылки. Чужие номера в пробе не открываем: они выдуманные, но похожи на живые.
+  function fill(box, text) {
+    for (const part of text.split(/(\*[^*\n]+\*|https?:\/\/\S+)/)) {
+      if (/^\*.+\*$/.test(part)) box.append(Object.assign(document.createElement('b'), { textContent: part.slice(1, -1) }));
+      else if (/^https:\/\/wa\.me/.test(part)) box.append(Object.assign(document.createElement('u'), { textContent: part.replace('https://', ''), title: 'В пробе не открывается' }));
+      else if (/^http/.test(part)) box.append(Object.assign(document.createElement('a'), { href: part, target: '_blank', textContent: part.replace(/^https?:\/\/[^/]+/, 'шабашка.com') }));
+      else box.append(part);
+    }
+  }
+  let seen = '';
+  async function load() {
+    const list = await (await fetch('/api/demo/wa/messages')).json();
+    const now = JSON.stringify(list);
+    if (now === seen && main.children.length) return;
+    seen = now;
+    main.replaceChildren(
+      ...(list.length
+        ? list.map((m) => {
+            const box = document.createElement('div');
+            box.className = `bubble${m.mine ? ' mine' : ''}`;
+            if (m.photo) box.append(Object.assign(new Image(), { src: m.photo, alt: 'Фото работы' }));
+            fill(box, m.text);
+            return box;
+          })
+        : [Object.assign(document.createElement('p'), { className: 'empty', textContent: 'Напишите «Здравствуйте» или сразу что нужно: «поклеить обои, 18 м², Бишкек, Джал».' })])
+    );
+    scrollTo(0, document.body.scrollHeight);
+  }
+  const form = document.querySelector('form');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const text = field.value.trim();
+    field.value = '';
+    if (text) post('say', { text });
+  };
+  field.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  };
+  form.querySelector('[data-later]').onclick = () => post('later');
+  // С сайта текст уже набран, как у настоящей ссылки wa.me: остаётся «Отправить».
+  field.value = new URLSearchParams(location.search).get('text') || '';
+  load();
+  setInterval(() => load().catch(() => {}), 1200);
+</script>
+</html>

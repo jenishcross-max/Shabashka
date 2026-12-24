@@ -360,6 +360,23 @@ function exchangeStubs() {
     [at('tasksRepo.js')]: { get: async () => null },
     // Вакансии с сайта — в группу и соцсети (siteShare.js) — ходит в базу; у него свой тест.
     [at('telegram/siteShare.js')]: { share: async () => false, onCallback: async () => false, DAILY_LIMIT: 3 },
+    // Проверка услуг (serviceReview.js) — тоже, тест service-review.test.js.
+    [at('telegram/serviceReview.js')]: { announce: async () => {}, remind: async () => 0, onCallback: async () => false },
+    // Услуга прямо в боте (serviceForm.js) — тоже, тест service-form.test.js.
+    [at('telegram/serviceForm.js')]: {
+      onMessage: async (message) => {
+        if (!/usluga/.test(message.text || '')) return false;
+        calls.push({ form: message.text });
+        return true;
+      },
+      onCallback: async (query) => {
+        if (!String(query.data || '').startsWith('sf:')) return false;
+        calls.push({ form: query.data });
+        return true;
+      },
+    },
+    // Отзывы о мастерах (masterReviews.js) — тоже, тест masters.test.js.
+    [at('telegram/masterReviews.js')]: { announce: async () => {}, onCallback: async () => false },
     // WhatsApp-канал (см. whatsapp/index.js) грузит Baileys и ходит в базу; боту
     // в тестах хватает того, что команда до него доходит.
     [at('whatsapp/index.js')]: {

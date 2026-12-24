@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { orderWord, vacancyWord } from '../plural';
+import { findWork } from '../serviceWorks';
 import OrderCard from './OrderCard';
 import VacancyCard from './VacancyCard';
 
 // Соседний список под основным: на «Подработке» — вакансии, на «Вакансиях» —
-// подработка, с тем же поиском, городом и пометкой «для студентов».
+// подработка, с тем же поиском, городом, видом работы и пометкой «для студентов».
 //
 // Вакансий на сайте вдевятеро больше, чем разовых заказов, а поиск с главной
 // вёл только в заказы: «продавец» — 0 заказов при 154 вакансиях, «курьер» — 0
@@ -35,7 +36,7 @@ const PREVIEW = 6;
 // onTotal — сколько нашлось (null, пока ищем): по нему страница пишет над
 // пустым списком «зато есть 154 вакансии», а не «попробуйте другое слово».
 // alone — основной список пуст, и этот встаёт сразу под той строкой.
-export default function CrossResults({ kind, q = '', city = '', students = false, alone = false, onTotal }) {
+export default function CrossResults({ kind, q = '', city = '', students = false, work = '', alone = false, onTotal }) {
   const other = KINDS[kind];
   const query = q.trim();
   const [data, setData] = useState(null);
@@ -45,12 +46,12 @@ export default function CrossResults({ kind, q = '', city = '', students = false
   useEffect(() => {
     setData(null);
     report.current?.(null);
-    if (!query && !students) return undefined;
+    if (!query && !students && !work) return undefined;
     let alive = true;
     // Пауза — как у основного списка: поиск идёт по мере набора.
     const handle = setTimeout(() => {
       other
-        .load({ q: query, city, students: students ? 1 : '', limit: PREVIEW })
+        .load({ q: query, city, work, students: students ? 1 : '', limit: PREVIEW })
         .then((res) => {
           if (!alive) return;
           setData({ items: res[other.key] || [], total: res.total || 0 });
@@ -62,7 +63,7 @@ export default function CrossResults({ kind, q = '', city = '', students = false
       alive = false;
       clearTimeout(handle);
     };
-  }, [other, query, city, students]);
+  }, [other, query, city, students, work]);
 
   if (!data || !data.total) return null;
 
@@ -70,8 +71,10 @@ export default function CrossResults({ kind, q = '', city = '', students = false
   if (query) params.set('q', query);
   if (city) params.set('city', city);
   if (students) params.set('students', '1');
+  if (work) params.set('work', work);
   const title = [
     students ? `${other.name} для студентов` : other.name,
+    work && `«${findWork(work).label}»`,
     query && `по запросу «${query}»`,
   ]
     .filter(Boolean)

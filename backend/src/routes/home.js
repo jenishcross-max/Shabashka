@@ -5,7 +5,6 @@ const asyncHandler = require('../asyncHandler');
 const { cached } = require('../cache');
 const { ORDER_FIELDS, VACANCY_FIELDS } = require('../sqlFields');
 const instagram = require('../social/instagram');
-const tasksRepo = require('../tasksRepo');
 const adsRepo = require('../adsRepo');
 const { withPhotoUrls } = require('../adsView');
 const { forList } = require('../closedView');
@@ -30,7 +29,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     // Общей статистики здесь нет: главная её не показывает, а это был полный
     // проход по users на каждое истечение кэша.
-    const [cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digests] = await Promise.all([
+    const [cityCounts, orders, vacancies, cities, instagramFollowers, ads, counts, categoryCounts, digests] = await Promise.all([
       cached('home:city-counts', REFERENCE_TTL, async () => {
         const { rows } = await db.query(
           "SELECT city, COUNT(*)::int AS count FROM orders WHERE status = 'open' GROUP BY city ORDER BY count DESC LIMIT 8"
@@ -74,10 +73,7 @@ router.get(
         }
       }),
 
-      // Четыре свежие задачи биржи — для блока наверху главной.
-      cached('home:tasks', FEED_TTL, async () => (await tasksRepo.list({ limit: 4 })).tasks),
-
-      // Четыре свежих объявления «сдам/продам» — для блока под биржей.
+      // Четыре свежих объявления «сдам/продам».
       cached('home:ads', FEED_TTL, async () => (await adsRepo.list({ limit: 4 })).ads.map((ad) => withPhotoUrls(forList(ad)))),
 
       // Плитки «Что ищете?»: сколько открыто в каждом разделе. Четыре счёта по
@@ -89,8 +85,8 @@ router.get(
         const { rows } = await db.query(
           `SELECT (SELECT COUNT(*)::int FROM orders WHERE status = 'open') AS orders,
                   (SELECT COUNT(*)::int FROM vacancies WHERE status = 'open') AS vacancies,
-                  (SELECT COUNT(*)::int FROM tasks WHERE status = 'open') AS tasks,
                   (SELECT COUNT(*)::int FROM ads WHERE status = 'open') AS ads,
+                  (SELECT COUNT(*)::int FROM ads WHERE status = 'open' AND kind = 'service') AS services,
                   (SELECT COUNT(*)::int FROM orders
                     WHERE status = 'open' AND created_at > now() - interval '24 hours') AS today_orders,
                   (SELECT COUNT(*)::int FROM vacancies
@@ -120,7 +116,7 @@ router.get(
 
     // digest — вкладкам, открытым до 23 декабря 2026: они знают только последний выпуск.
     const digest = digests[0] || null;
-    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, tasks, ads, counts, categoryCounts, digests, digest });
+    res.json({ cityCounts, orders, vacancies, cities, instagramFollowers, ads, counts, categoryCounts, digests, digest });
   })
 );
 

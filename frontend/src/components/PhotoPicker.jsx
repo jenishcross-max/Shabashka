@@ -9,7 +9,7 @@ import Icon from './Icon';
 // value — список { path, url }; первое фото — обложка в ленте, поэтому порядок
 // можно менять. Грузим по одному: шесть параллельных загрузок по мобильной
 // сети чаще обрываются, чем шесть подряд.
-export default function PhotoPicker({ value, onChange, onBusyChange }) {
+export default function PhotoPicker({ value, onChange, onBusyChange, label = 'Фото' }) {
   const { token } = useAuth();
   const input = useRef(null);
   const [progress, setProgress] = useState('');
@@ -47,7 +47,7 @@ export default function PhotoPicker({ value, onChange, onBusyChange }) {
   return (
     <div className="field">
       <span className="label">
-        Фото (до {MAX_PHOTOS}, первое — обложка)
+        {label} (до {MAX_PHOTOS}, первое — обложка)
       </span>
       <div className="photo-picker">
         {value.map((photo, i) => (

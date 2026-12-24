@@ -11,7 +11,8 @@ const seesAll = (row, user) => Boolean(user && (user.role === 'admin' || user.id
 
 function forReader(row, user = null) {
   if (row.status !== 'closed' || seesAll(row, user)) return row;
-  const view = { ...row, whatsapp_phone: null };
+  // owner_photo — фото мастера, которого владелец ещё не видел (adsRepo.approve): до проверки его не показываем.
+  const view = { ...row, whatsapp_phone: null, ...(row.owner_photo && { owner_photo: null }) };
   for (const key of TEXTS) if (view[key]) view[key] = withoutPhones(view[key]);
   return view;
 }
@@ -19,7 +20,7 @@ function forReader(row, user = null) {
 // Объявление для списка: номера нет вовсе, только отметка, что он есть. Списки отдавали телефоны всех
 // открытых объявлений разом, а в карточке списка номера и так не видно — он на странице объявления.
 function forList(row) {
-  const view = { ...row, whatsapp_phone: null, has_phone: Boolean(row.whatsapp_phone) };
+  const view = { ...row, whatsapp_phone: null, has_phone: Boolean(row.whatsapp_phone), ...(row.owner_photo && { owner_photo: null }) };
   for (const key of TEXTS) if (view[key]) view[key] = withoutPhones(view[key]);
   return view;
 }

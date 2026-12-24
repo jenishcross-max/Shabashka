@@ -11,8 +11,8 @@ export function PosterArt({ category }) {
 }
 
 // Обложка объявления без фото — рисунок рубрики, обрезанный по месту (см. .ad-card-cover).
-export function AdArt({ category }) {
-  return <img src={FILES[`../art/${AD_ART[category] || AD_ART.other}.svg`]} alt="" />;
+export function AdArt({ category, className }) {
+  return <img className={className} src={FILES[`../art/${AD_ART[category] || AD_ART.other}.svg`]} alt="" />;
 }
 
 // Рисунок профессии. alt пустой: рядом всегда есть название, а «картинка: Общепит» перед

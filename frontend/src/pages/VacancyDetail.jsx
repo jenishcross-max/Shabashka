@@ -25,6 +25,7 @@ import { landingForCategory, landingPath } from '../landings';
 import { StudentBadge } from '../components/StudentField';
 import { salaryUnit, JUNK_BELOW } from '../salary';
 import { trackContact, telLink } from '../contact';
+import { TradeInvite } from '../components/MasterInvite';
 import { lastList } from '../listState';
 import { copyLink } from '../share';
 import LoadError from '../components/LoadError';
@@ -65,6 +66,8 @@ export default function VacancyDetail() {
   const [error, setError] = useState(null);
   const [shareMsg, setShareMsg] = useState('');
   const [reporting, setReporting] = useState(false);
+  // Откликнулся: номер объявления, а не «да» — на соседнем приглашать ещё рано.
+  const [contacted, setContacted] = useState(null);
   const closeReport = useCallback(() => setReporting(false), []);
   const [closeError, setCloseError] = useState('');
   const [draft, setDraft] = useState('');
@@ -93,6 +96,11 @@ export default function VacancyDetail() {
     // Вход известен с первого кадра (AuthContext), а повтор запроса накрутил бы просмотры.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  function respond(how) {
+    trackContact('vacancy', vacancy.id, how);
+    setContacted(vacancy.id);
+  }
 
   async function handleShare() {
     const url = window.location.href;
@@ -295,7 +303,7 @@ export default function VacancyDetail() {
             // хотя в посте номер есть и звонят оттуда в одно касание (аудит
             // 12 ноября 2026, см. docs/research).
             <div className="contact-bar">
-              <a className="contact-call" href={telLink(vacancy.whatsapp_phone)} onClick={() => trackContact('vacancy', vacancy.id, 'tel')}>
+              <a className="contact-call" href={telLink(vacancy.whatsapp_phone)} onClick={() => respond('tel')}>
                 <Icon name="phone" size={20} /> Позвонить
               </a>
               <a
@@ -303,7 +311,7 @@ export default function VacancyDetail() {
                 href={waLink(vacancy.whatsapp_phone, vacancy.title)}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => trackContact('vacancy', vacancy.id, 'wa')}
+                onClick={() => respond('wa')}
               >
                 <SocialGlyph id="whatsapp" size={20} /> WhatsApp
               </a>
@@ -311,6 +319,7 @@ export default function VacancyDetail() {
           )
         )}
 
+        <TradeInvite show={!isOwner && contacted === vacancy.id} category={vacancy.category} />
         {!vacancy.is_example && !closed && !isOwner && <ReportLine onClick={() => setReporting(true)} />}
 
         {/* Повод вернуться — сразу под контактом, а не после блока «Войдите»:

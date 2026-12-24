@@ -4,6 +4,7 @@ const { requireAuth } = require('../middleware/auth');
 const { messageLimiter } = require('../rateLimit');
 const asyncHandler = require('../asyncHandler');
 const tasksRepo = require('../tasksRepo');
+const ads = require('../adsRepo');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -136,6 +137,11 @@ router.post(
     // автор о нём не узнал бы. Номер автора на карточке есть — туда и пишут.
     if (listing.is_imported && listing.whatsapp_phone) {
       return res.status(400).json({ error: 'Это объявление из чата — автор не увидит сообщение на сайте. Позвоните или напишите ему в WhatsApp' });
+    }
+
+    // Услугу из бота подал человек, который на сайт не заходит (telegram/serviceForm.js).
+    if (listingType === 'ad' && (await ads.get(listingId))?.from_bot) {
+      return res.status(400).json({ error: 'Мастер не читает сообщения на сайте. Напишите ему в WhatsApp' });
     }
 
     // ON CONFLICT DO UPDATE (а не DO NOTHING) — чтобы RETURNING отдал строку

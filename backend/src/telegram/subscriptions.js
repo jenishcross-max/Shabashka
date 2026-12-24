@@ -21,6 +21,7 @@ const { groupLink, parseStart: splitStart } = require('./groupLink');
 const feedStats = require('./feedStats');
 const { isRide } = require('./groupSeekers');
 const { isSeekerListing } = require('../seekers');
+const serviceInvite = require('./serviceInvite');
 
 const PROFESSIONS = landings.filter((l) => l.category);
 // Задачи биржи — не профессия, а отдельная подписка для исполнителей: заказчик
@@ -116,6 +117,7 @@ function keyboard(chosen) {
     [{ text: `${set.has(STUDENTS.category) ? '✅ ' : ''}🎓 Студентам`, callback_data: `sub:${STUDENTS.slug}` }],
   ];
   for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
+  rows.push([serviceInvite.BUTTON]);
   if (set.size) rows.push([{ text: '🔕 Отписаться от всех', callback_data: 'sub:off' }]);
   return { reply_markup: { inline_keyboard: rows } };
 }
@@ -137,6 +139,12 @@ function menuText(chosen, lead = '') {
 async function showMenu(chatId, { send }, lead = '') {
   const chosen = await categoriesOf(chatId);
   await send(chatId, esc(menuText(chosen, lead)), keyboard(chosen));
+}
+
+// Первая рабочая профессия — зовём выложить свои услуги (см. serviceInvite.js). Один раз, а не после каждой.
+async function inviteMaster(chatId, profession, before, deps) {
+  if (!serviceInvite.TRADES.has(profession.category) || before.some((c) => serviceInvite.TRADES.has(c))) return;
+  await serviceInvite.invite(chatId, deps);
 }
 
 // Ссылка из группы в бота — прямо в Telegram (см. groupLink.js).
@@ -229,9 +237,13 @@ async function onMessage(message, deps, { admin = false } = {}) {
       await feedStats.bump(`sub.group.${from}`);
     }
     const profession = bySlug(slug);
+    const before = await categoriesOf(chatId);
     if (profession) await subscribe(chatId, profession.category);
     await showMenu(chatId, deps, profession ? `✅ Подписал: ${profession.category}` : '');
-    if (profession) await sample(chatId, profession, deps);
+    if (profession) {
+      await sample(chatId, profession, deps);
+      await inviteMaster(chatId, profession, before, deps);
+    }
     return true;
   }
   if (text === '/subs' || (!admin && text === '/start')) {
@@ -284,6 +296,7 @@ async function onCallback(query, deps) {
 
   let note = '';
   let added = null;
+  let before = [];
   if (slug === 'off') {
     await unsubscribeAll(chatId);
     note = 'Отписал от всех';
@@ -293,8 +306,8 @@ async function onCallback(query, deps) {
       await answer(query.id, 'Такой подписки уже нет');
       return true;
     }
-    const chosen = await categoriesOf(chatId);
-    if (chosen.includes(profession.category)) {
+    before = await categoriesOf(chatId);
+    if (before.includes(profession.category)) {
       await unsubscribe(chatId, profession.category);
       note = `Отписал: ${profession.category}`;
     } else {
@@ -306,7 +319,10 @@ async function onCallback(query, deps) {
   await answer(query.id, note);
   const chosen = await categoriesOf(chatId);
   await edit(chatId, query.message.message_id, keyboard(chosen));
-  if (added) await sample(chatId, added, deps);
+  if (added) {
+    await sample(chatId, added, deps);
+    await inviteMaster(chatId, added, before, deps);
+  }
   return true;
 }
 

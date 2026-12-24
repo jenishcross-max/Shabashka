@@ -7,6 +7,7 @@ import Footer from './components/Footer';
 import BottomNav from './components/BottomNav';
 import WakingBanner from './components/WakingBanner';
 import ProtectedRoute from './components/ProtectedRoute';
+import MasterInvite from './components/MasterInvite';
 import ProtectedAdminRoute from './components/ProtectedAdminRoute';
 import Home from './pages/Home';
 import AllOrders from './pages/AllOrders';
@@ -21,7 +22,7 @@ import { SkeletonPage } from './components/Skeleton';
 
 // Всё, что не нужно человеку, пришедшему из поиска или соцсетей на вакансию,
 // заказ или посадочную, — отдельными чанками: формы, кабинет, переписка, вход,
-// биржа и объявления. Первая загрузка с телефона легче, а Google по скорости
+// услуги и объявления. Первая загрузка с телефона легче, а Google по скорости
 // (Core Web Vitals) судит именно о ней.
 // После выкладки старые чанки с прежними хешами исчезают, и вкладка, открытая
 // до неё, не смогла бы догрузить страницу. Тогда один раз перезагружаемся —
@@ -56,13 +57,13 @@ const MyOrders = lazyPage(() => import('./pages/MyOrders'));
 const Favorites = lazyPage(() => import('./pages/Favorites'));
 const Messages = lazyPage(() => import('./pages/Messages'));
 const Conversation = lazyPage(() => import('./pages/Conversation'));
-const Tasks = lazyPage(() => import('./pages/Tasks'));
-const TaskDetail = lazyPage(() => import('./pages/TaskDetail'));
-const NewTask = lazyPage(() => import('./pages/NewTask'));
-const MyTasks = lazyPage(() => import('./pages/MyTasks'));
 const Ads = lazyPage(() => import('./pages/Ads'));
 const AdDetail = lazyPage(() => import('./pages/AdDetail'));
 const NewAd = lazyPage(() => import('./pages/NewAd'));
+const Services = lazyPage(() => import('./pages/Services'));
+const Masters = lazyPage(() => import('./pages/Masters'));
+const Master = lazyPage(() => import('./pages/Master'));
+const NewService = lazyPage(() => import('./pages/NewService'));
 const MyAds = lazyPage(() => import('./pages/MyAds'));
 const Terms = lazyPage(() => import('./pages/Terms'));
 const Privacy = lazyPage(() => import('./pages/Privacy'));
@@ -93,10 +94,15 @@ function PublicSite() {
             {/* «Доска» стала «Объявлениями» (октябрь 2026): ссылки из старых постов
                 в соцсетях — /board#p123 — ведут в раздел, а не в пустоту. */}
             <Route path="/board" element={<Navigate to="/ads" replace />} />
-            <Route path="/tasks" element={<Tasks />} />
-            <Route path="/tasks/:id" element={<TaskDetail />} />
+            {/* Биржу убрали (владелец, 23 декабря 2026): мастера ищет бот в WhatsApp, см. FindMaster. */}
+            {['/tasks/*', '/my-tasks'].map((path) => (
+              <Route key={path} path={path} element={<Navigate to="/uslugi" replace />} />
+            ))}
             <Route path="/ads" element={<Ads />} />
             <Route path="/ads/:id" element={<AdDetail />} />
+            <Route path="/mastera" element={<Masters />} />
+            <Route path="/mastera/:id" element={<Master />} />
+            <Route path="/uslugi" element={<Services />} />
             <Route path="/orders" element={<AllOrders />} />
             <Route path="/orders/:id" element={<OrderDetail />} />
             <Route path="/vacancies" element={<Vacancies />} />
@@ -158,30 +164,6 @@ function PublicSite() {
               }
             />
             <Route
-              path="/tasks/new"
-              element={
-                <ProtectedRoute>
-                  <NewTask />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/tasks/:id/edit"
-              element={
-                <ProtectedRoute>
-                  <NewTask />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/my-tasks"
-              element={
-                <ProtectedRoute>
-                  <MyTasks />
-                </ProtectedRoute>
-              }
-            />
-            <Route
               path="/ads/new"
               element={
                 <ProtectedRoute>
@@ -194,6 +176,22 @@ function PublicSite() {
               element={
                 <ProtectedRoute>
                   <NewAd />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/uslugi/new"
+              element={
+                <ProtectedRoute guest={<MasterInvite as="h1" title="Предложить услугу" />}>
+                  <NewService />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/uslugi/:id/edit"
+              element={
+                <ProtectedRoute>
+                  <NewService />
                 </ProtectedRoute>
               }
             />

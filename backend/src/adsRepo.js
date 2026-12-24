@@ -1,5 +1,6 @@
 const db = require('./db');
 const { LIMITS } = require('./adsRules');
+const works = require('./worksRepo');
 
 // Раздел «Объявления»: все запросы к ads. Правила «можно или нельзя» — в
 // adsRules.js. Условия на статус и автора стоят в самих UPDATE и DELETE, а не
@@ -9,10 +10,14 @@ const { LIMITS } = require('./adsRules');
 const AD_FIELDS = `
   ads.id, ads.user_id, ads.kind, ads.category, ads.title, ads.description, ads.price,
   ads.price_unit, ads.city, ads.address, ads.whatsapp_phone, ads.photos, ads.status, ads.views,
-  ads.bumped_at, ads.created_at, ads.updated_at, ads.is_imported, users.name AS owner_name
+  ads.bumped_at, ads.created_at, ads.updated_at, ads.is_imported, users.name AS owner_name,
+  ads.prices, ads.approved_at, ads.review_note, ads.review_round, ads.owner_photo,
+  COALESCE(ads.whatsapp_phone = users.telegram_phone, false) AS phone_confirmed,
+  (users.telegram_id IS NOT NULL) AS from_bot
 `;
 
-const EDITABLE = ['kind', 'category', 'title', 'description', 'price', 'price_unit', 'city', 'address', 'whatsapp_phone', 'photos'];
+const EDITABLE = ['kind', 'category', 'title', 'description', 'price', 'price_unit', 'city', 'address', 'whatsapp_phone', 'photos', 'prices', 'owner_photo'];
+const JSON_FIELDS = new Set(['photos', 'prices']);
 
 // «Дешевле» и «дороже» сравнивают суммы как есть: сутки в пансионате и месяц в
 // квартире так не сравнить, но вид и рубрика в фильтре почти всегда уже выбраны.
@@ -26,7 +31,7 @@ const SORTS = {
 const SELECT = `SELECT ${AD_FIELDS} FROM ads JOIN users ON users.id = ads.user_id`;
 const one = ({ rows }) => rows[0] || null;
 
-async function list({ kind, category, city, q, priceMin, priceMax, sort, page = 1, limit = 12 } = {}) {
+async function list({ kind, category, work, city, q, priceMin, priceMax, sort, page = 1, limit = 12 } = {}) {
   const clauses = ["ads.status = 'open'"];
   const params = [];
   const add = (value) => {
@@ -34,11 +39,14 @@ async function list({ kind, category, city, q, priceMin, priceMax, sort, page = 
     return `$${params.length}`;
   };
   if (kind) clauses.push(`ads.kind = ${add(kind)}`);
-  if (category) clauses.push(`ads.category = ${add(category)}`);
+  // Группа услуг: и те, где она рубрика, и те, где в прайсе есть её работа, — розетки у отделочника найдут и в «Электрике».
+  if (category) clauses.push((kind === 'service' && works.filter('services', category, add)) || `ads.category = ${add(category)}`);
+  if (work) clauses.push(works.filter('services', work, add) || 'true');
   if (city) clauses.push(`ads.city ILIKE ${add(`%${city}%`)}`);
   if (q) {
     const p = add(`%${q}%`);
-    clauses.push(`(ads.title ILIKE ${p} OR ads.description ILIKE ${p})`);
+    const named = kind === 'service' ? works.matching('services', q, add) : null;
+    clauses.push(`(ads.title ILIKE ${p} OR ads.description ILIKE ${p} OR ads.prices::text ILIKE ${p}${named ? ` OR ${named}` : ''})`);
   }
   if (Number.isFinite(priceMin)) clauses.push(`ads.price >= ${add(priceMin)}`);
   if (Number.isFinite(priceMax)) clauses.push(`ads.price <= ${add(priceMax)}`);
@@ -61,10 +69,11 @@ async function addView(id) {
   await db.query('UPDATE ads SET views = views + 1 WHERE id = $1', [id]);
 }
 
-async function create(userId, f) {
+// status — 'pending' у услуг: на сайт их выпускает владелец (см. approve).
+async function create(userId, f, status = 'open') {
   const { rows } = await db.query(
-    `INSERT INTO ads (user_id, kind, category, title, description, price, price_unit, city, address, whatsapp_phone, photos)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) RETURNING id`,
+    `INSERT INTO ads (user_id, kind, category, title, description, price, price_unit, city, address, whatsapp_phone, photos, prices, status, owner_photo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14) RETURNING id`,
     [
       userId,
       f.kind,
@@ -77,20 +86,32 @@ async function create(userId, f) {
       f.address,
       f.whatsapp_phone,
       JSON.stringify(f.photos || []),
+      JSON.stringify(f.prices || []),
+      status,
+      f.owner_photo || null,
     ]
   );
   return rows[0].id;
 }
 
-// false — объявления уже нет или его снял модератор.
-async function update(id, fields) {
+// false — объявления уже нет или его снял модератор. review — услуга снова ждёт владельца: с сайта она
+// уходит, а закрытая остаётся закрытой и отправится на проверку, когда автор её откроет.
+async function update(id, fields, { review = false } = {}) {
   const keys = EDITABLE.filter((k) => fields[k] !== undefined);
   if (!keys.length) return false;
-  const values = keys.map((k) => (k === 'photos' ? JSON.stringify(fields[k]) : fields[k]));
-  const sets = keys.map((k, i) => `${k} = $${i + 2}${k === 'photos' ? '::jsonb' : ''}`);
+  const values = keys.map((k) => (JSON_FIELDS.has(k) ? JSON.stringify(fields[k]) : fields[k]));
+  const sets = keys.map((k, i) => `${k} = $${i + 2}${JSON_FIELDS.has(k) ? '::jsonb' : ''}`);
+  if (review) {
+    sets.push(
+      "status = CASE status WHEN 'closed' THEN 'closed' ELSE 'pending' END",
+      'approved_at = NULL',
+      'review_note = NULL',
+      'review_round = review_round + 1'
+    );
+  }
   const { rows } = await db.query(
     `UPDATE ads SET ${sets.join(', ')}, updated_at = NOW()
-     WHERE id = $1 AND status IN ('open', 'closed') RETURNING id`,
+     WHERE id = $1 AND status <> 'removed' RETURNING id`,
     [id, ...values]
   );
   return rows.length > 0;
@@ -107,6 +128,56 @@ async function setStatus(id, ownerId, from, to) {
   return rows.length > 0;
 }
 
+// Решение владельца в боте (см. telegram/serviceReview.js). round — какую отправку он видел: мастер мог
+// всё поменять, пока карточка ждала. Обе кнопки можно нажать и после решения — если нажал не ту.
+// null — не вышло: уже решено, изменено или удалено.
+//
+// В ленту услуга встаёт сверху — датой подтверждения, а не подачи. Одним запросом заводим и мастера: его
+// фото и номер (см. mastersRepo.js). Номер уже у другого мастера — не выходит: это второй аккаунт того
+// же человека или чужой номер. replaced_photo — прежнее фото мастера, которое больше не нужно.
+async function approve(id, round) {
+  const { rows } = await db.query(
+    `WITH was AS (
+       SELECT ads.id, ads.user_id, ads.owner_photo, ads.whatsapp_phone, m.photo AS old_photo
+         FROM ads LEFT JOIN masters m ON m.user_id = ads.user_id
+        WHERE ads.id = $1 AND ads.review_round = $2 AND ads.kind = 'service' AND ads.status IN ('pending', 'rejected')
+          AND NOT EXISTS (SELECT 1 FROM masters o WHERE o.user_id <> ads.user_id AND ads.whatsapp_phone = ANY(o.phones))
+     ), done AS (
+       UPDATE ads SET status = 'open', approved_at = NOW(), review_note = NULL, owner_photo = NULL,
+                      bumped_at = COALESCE(ads.bumped_at, NOW()), updated_at = NOW()
+         FROM was WHERE ads.id = was.id AND ads.review_round = $2 AND ads.status IN ('pending', 'rejected')
+       RETURNING ads.id
+     ), known AS (
+       INSERT INTO masters (user_id, photo, phones)
+       SELECT was.user_id, was.owner_photo, array_remove(ARRAY[was.whatsapp_phone], NULL) FROM was JOIN done ON done.id = was.id
+       ON CONFLICT (user_id) DO UPDATE SET
+         photo = COALESCE(EXCLUDED.photo, masters.photo),
+         phones = CASE WHEN EXCLUDED.phones <@ masters.phones THEN masters.phones ELSE masters.phones || EXCLUDED.phones END
+     )
+     SELECT CASE WHEN was.owner_photo IS NOT NULL THEN was.old_photo END AS replaced FROM was JOIN done ON done.id = was.id`,
+    [id, round]
+  );
+  return rows.length ? { ...(await get(id)), replaced_photo: rows[0].replaced } : null;
+}
+
+async function reject(id, round, note) {
+  const { rows } = await db.query(
+    `UPDATE ads SET status = 'rejected', approved_at = NULL, review_note = $3, updated_at = NOW()
+     WHERE id = $1 AND review_round = $2 AND kind = 'service' AND status IN ('pending', 'open') RETURNING id`,
+    [id, round, note]
+  );
+  return rows.length ? get(id) : null;
+}
+
+// Ждут решения дольше часа: карточка могла не дойти или уехать вверх по чату.
+async function waiting(limit) {
+  const { rows } = await db.query(
+    `${SELECT} WHERE ads.status = 'pending' AND ads.updated_at < NOW() - INTERVAL '1 hour' ORDER BY ads.id LIMIT $1`,
+    [limit]
+  );
+  return rows;
+}
+
 async function bump(id) {
   await db.query("UPDATE ads SET bumped_at = NOW() WHERE id = $1 AND status = 'open'", [id]);
 }
@@ -114,8 +185,10 @@ async function bump(id) {
 // Удалить своё объявление. Возвращает пути его фото — их роут уберёт из
 // хранилища; null — удалять нечего или объявление чужое.
 async function remove(id, ownerId) {
-  const row = one(await db.query('DELETE FROM ads WHERE id = $1 AND user_id = $2 RETURNING photos', [id, ownerId]));
-  return row ? row.photos : null;
+  const row = one(
+    await db.query('DELETE FROM ads WHERE id = $1 AND user_id = $2 RETURNING photos, owner_photo', [id, ownerId])
+  );
+  return row ? [...row.photos, row.owner_photo].filter(Boolean) : null;
 }
 
 // Мои — все, включая закрытые и снятые: автор должен видеть, что случилось с
@@ -129,11 +202,20 @@ async function mine(userId) {
   return rows;
 }
 
-// Пакетом по id — для избранного. Снятые модератором не отдаём: в избранном их
-// показывать нечем, а ссылка на них всё равно ведёт в 404.
+// Услуги на странице мастера.
+async function openServices(userId) {
+  const { rows } = await db.query(
+    `${SELECT} WHERE ads.user_id = $1 AND ads.kind = 'service' AND ads.status = 'open' AND NOT ads.is_imported ORDER BY ${SORTS.new} LIMIT 50`,
+    [userId]
+  );
+  return rows;
+}
+
+// Пакетом по id — для избранного. Снятые модератором и ждущие проверки не отдаём: в
+// избранном их показывать нечем, а ссылка на них всё равно ведёт в 404.
 async function batch(ids) {
   if (!ids.length) return [];
-  const { rows } = await db.query(`${SELECT} WHERE ads.id = ANY($1::int[]) AND ads.status <> 'removed'`, [ids]);
+  const { rows } = await db.query(`${SELECT} WHERE ads.id = ANY($1::int[]) AND ads.status IN ('open', 'closed')`, [ids]);
   return rows;
 }
 
@@ -142,16 +224,16 @@ async function batch(ids) {
 async function removeByModerator(id) {
   const { rows } = await db.query(
     `UPDATE ads SET status = 'removed', updated_at = NOW()
-     WHERE id = $1 AND status IN ('open', 'closed') RETURNING id`,
+     WHERE id = $1 AND status <> 'removed' RETURNING id`,
     [id]
   );
   return rows.length > 0;
 }
 
 // Объявление из группы: бот публикует от имени владельца, фото нет, цена — за
-// всё. Пределы те же, что у формы (см. adsRules.LIMITS): модель иногда отдаёт
+// всё, а у услуг — за что сказано в посте (см. serviceText.js). Пределы те же, что у формы (см. adsRules.LIMITS): модель иногда отдаёт
 // описание длиннее.
-async function createImported({ userId, kind, category, title, description, price, city, whatsappPhone }) {
+async function createImported({ userId, kind, category, title, description, price, priceUnit = 'total', city, whatsappPhone }) {
   const { rows } = await db.query(
     `INSERT INTO ads (user_id, kind, category, title, description, price, price_unit, city, whatsapp_phone, is_imported)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true) RETURNING id`,
@@ -162,7 +244,7 @@ async function createImported({ userId, kind, category, title, description, pric
       String(title).slice(0, LIMITS.title),
       String(description).slice(0, LIMITS.description),
       price || null,
-      price ? 'total' : null,
+      price ? priceUnit : null,
       String(city).slice(0, LIMITS.city),
       whatsappPhone || null,
     ]
@@ -170,4 +252,21 @@ async function createImported({ userId, kind, category, title, description, pric
   return get(rows[0].id);
 }
 
-module.exports = { list, get, addView, create, createImported, update, setStatus, bump, remove, mine, batch, removeByModerator };
+module.exports = {
+  list,
+  get,
+  addView,
+  create,
+  createImported,
+  update,
+  setStatus,
+  approve,
+  reject,
+  waiting,
+  bump,
+  remove,
+  mine,
+  openServices,
+  batch,
+  removeByModerator,
+};

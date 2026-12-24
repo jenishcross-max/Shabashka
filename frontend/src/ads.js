@@ -2,6 +2,8 @@
 // публикации» должны называть одно и то же одинаково. Коды приходят с сервера
 // (см. backend/src/adsRules.js) и не меняются, подписи — только здесь.
 
+import { SERVICE_CATEGORIES, UNIT_LABELS as SERVICE_UNITS } from './services.js';
+
 export const KINDS = [
   ['rent_out', 'Сдам'],
   ['rent', 'Сниму'],
@@ -47,13 +49,15 @@ export const STATUS_LABELS = {
   open: 'Активно',
   closed: 'Закрыто',
   removed: 'Снято модератором',
+  pending: 'На проверке',
+  rejected: 'Не опубликовано',
 };
 
 export const MAX_PHOTOS = 6;
 
 const lookup = (pairs) => Object.fromEntries(pairs);
 export const KIND_LABELS = lookup(KINDS);
-export const CATEGORY_LABELS = lookup(CATEGORIES);
+export const CATEGORY_LABELS = lookup([...SERVICE_CATEGORIES, ...CATEGORIES]);
 const UNIT_LABELS = lookup(PRICE_UNITS);
 
 // «2 500 сом за сутки», «45 000 сом» (за всё подпись не нужна), «Договорная»,
@@ -62,16 +66,16 @@ export function priceLabel(ad) {
   if (ad.kind === 'free') return 'Даром';
   if (ad.price === null || ad.price === undefined) return 'Договорная';
   const sum = `${Number(ad.price).toLocaleString('ru-RU')} сом`;
-  const unit = ad.price_unit && ad.price_unit !== 'total' ? ` ${UNIT_LABELS[ad.price_unit]}` : '';
-  // Кто ищет, называет потолок; кто предлагает себя — нижнюю границу: у услуги
-  // цена «от», у «ищу работу» — оплата, ниже которой не согласен.
-  const prefix =
-    ad.kind === 'buy' || ad.kind === 'rent' ? 'до ' : ad.kind === 'service' || ad.kind === 'job_search' ? 'от ' : '';
+  const units = ad.kind === 'service' ? SERVICE_UNITS : UNIT_LABELS;
+  const unit = ad.price_unit && ad.price_unit !== 'total' ? ` ${units[ad.price_unit]}` : '';
+  // Кто ищет, называет потолок; кто предлагает себя — нижнюю границу: у услуги из чата цена «от» (с
+  // прайсом — точная), у «ищу работу» — оплата, ниже которой не согласен.
+  const least = ad.kind === 'job_search' || (ad.kind === 'service' && !ad.prices?.length);
+  const prefix = ad.kind === 'buy' || ad.kind === 'rent' ? 'до ' : least ? 'от ' : '';
   return `${prefix}${sum}${unit}`;
 }
 
-export function waLink(phone, title) {
+export function waLink(phone, title, message = `Здравствуйте! Пишу по объявлению «${title}» на Шабашка.`) {
   const digits = phone.replace(/[^\d]/g, '');
-  const text = encodeURIComponent(`Здравствуйте! Пишу по объявлению «${title}» на Шабашка.`);
-  return `https://wa.me/${digits}?text=${text}`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }

@@ -59,7 +59,7 @@ function OrdersMenu() {
 export default function Navbar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const { unread, newOffers } = useUnread();
+  const { unread } = useUnread();
 
   function handleLogout() {
     logout();
@@ -76,17 +76,12 @@ export default function Navbar() {
         <Logo onRed />
       </Link>
       <nav className="nav-sections" aria-label="Разделы">
-        <NavLink to="/tasks" className={navClass}>
-          Биржа
-          {newOffers > 0 && (
-            <span className="nav-unread-badge" title="Новые отклики на ваши задачи">
-              {newOffers}
-            </span>
-          )}
-        </NavLink>
         <OrdersMenu />
         <NavLink to="/vacancies" className={navClass}>
           Вакансии
+        </NavLink>
+        <NavLink to="/uslugi" className={navClass}>
+          Услуги
         </NavLink>
         <NavLink to="/ads" className={navClass}>
           Объявления
@@ -118,7 +113,7 @@ export default function Navbar() {
         )}
         <PostMenu />
         {user ? (
-          <ProfileMenu user={user} newOffers={newOffers} onLogout={handleLogout} />
+          <ProfileMenu user={user} onLogout={handleLogout} />
         ) : (
           <NavLink to="/login" className="nav-login">
             Войти

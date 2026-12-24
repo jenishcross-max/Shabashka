@@ -13,6 +13,7 @@ const tg = require('../telegram/api');
 const feedStats = require('../telegram/feedStats');
 const landings = require('../landings');
 const { TASKS, ORDERS, STUDENTS } = require('../telegram/subscriptions');
+const { SLUG: SERVICE_FORM } = require('../telegram/serviceInvite');
 const { BOT_UA_RE } = require('../bots');
 
 const router = express.Router();
@@ -33,10 +34,11 @@ router.get(
   asyncHandler(async (req, res) => {
     if (!tg.hasToken()) return res.status(404).json({ error: 'Telegram-бот не настроен' });
     // birzha — задачи биржи для исполнителей, studentam — вакансии для
-    // студентов (см. subscriptions.js), остальное — профессии посадочных страниц.
+    // студентов (см. subscriptions.js), usluga — анкета мастера (serviceForm.js),
+    // остальное — профессии посадочных страниц.
     const slug = req.params.slug;
     const known =
-      slug === TASKS.slug || slug === ORDERS.slug || slug === STUDENTS.slug || landings.some((l) => l.slug === slug && l.category);
+      [TASKS.slug, ORDERS.slug, STUDENTS.slug, SERVICE_FORM].includes(slug) || landings.some((l) => l.slug === slug && l.category);
     // Threads, Telegram и WhatsApp сами открывают ссылку, чтобы нарисовать
     // превью, — это не переход человека. Счётчик не ждём: редирект важнее, а
     // ошибку базы bump глотает сам.

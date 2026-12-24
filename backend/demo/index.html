@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Услуги: проба</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f2f3; font: 16px/1.45 system-ui, sans-serif; color: #1a1112; }
+  header { padding: 14px 20px; background: #fff; border-bottom: 1px solid #ede7e8; }
+  header p { margin: 0 0 10px; }
+  .who { display: flex; flex-wrap: wrap; gap: 8px; }
+  .who button { min-height: 44px; padding: 8px 16px; border: 1px solid #d9ced0; border-radius: 11px; background: #fff; font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  .who .on { background: #1a1112; border-color: #1a1112; color: #fff; }
+  main { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; padding: 20px; }
+  figure { margin: 0; width: 372px; max-width: 100%; }
+  figcaption { margin-bottom: 8px; font-weight: 600; }
+  iframe { width: 100%; height: calc(100vh - 190px); min-height: 560px; border: 1px solid #d9ced0; border-radius: 18px; background: #fff; }
+</style>
+<header>
+  <p><b>Проба «Услуг».</b> Всё только на этом компьютере: люди и объявления выдуманные, на сайт ничего не уходит.</p>
+  <div class="who" role="group" aria-label="Кто смотрит сайт">
+    <button type="button" data-who="client" data-to="/">Мне нужен мастер: главная</button>
+    <button type="button" data-who="client" data-to="/uslugi">Я заказчик: смотрю цены</button>
+    <button type="button" data-who="client" data-to="/mastera">Я заказчик: смотрю мастеров и отзывы</button>
+    <button type="button" data-who="master" data-to="/uslugi/new">Я мастер: подаю услугу</button>
+    <button type="button" data-who="master" data-to="/my-ads">Я мастер: мои услуги</button>
+    <button type="button" data-who="client" data-to="/orders">Я откликаюсь на заказ: где зовут мастеров</button>
+    <button type="button" data-who="twin" data-to="/uslugi/new">Второй аккаунт Бакыта: подаю с его номером 0700 000 003</button>
+  </div>
+</header>
+<main>
+  <figure><figcaption>Сайт на телефоне</figcaption><iframe id="site" title="Сайт"></iframe></figure>
+  <figure><figcaption>WhatsApp заказчика: «Нужен мастер»</figcaption><iframe src="/api/demo/wa" title="WhatsApp заказчика"></iframe></figure>
+  <figure><figcaption>Telegram мастера Азамата</figcaption><iframe src="/api/demo/bot?who=master" title="Бот у мастера"></iframe></figure>
+  <figure><figcaption>Ваш бот: проверка услуг</figcaption><iframe src="/api/demo/bot" title="Бот у вас"></iframe></figure>
+</main>
+<script>
+  const buttons = [...document.querySelectorAll('.who button')];
+  const open = (button) => {
+    buttons.forEach((b) => b.classList.toggle('on', b === button));
+    document.getElementById('site').src = `/api/demo/login/${button.dataset.who}?to=${button.dataset.to}`;
+  };
+  buttons.forEach((b) => (b.onclick = () => open(b)));
+  open(buttons[0]);
+</script>
+</html>

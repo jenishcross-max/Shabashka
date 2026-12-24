@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useCities } from '../useCities';
@@ -28,6 +28,7 @@ export default function Ads() {
   );
   const { user } = useAuth();
   const cities = useCities();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [ads, setAds] = useState([]);
   const [meta, setMeta] = useState({ total: 0, pages: 1 });
@@ -117,7 +118,8 @@ export default function Ads() {
               key={value}
               type="button"
               className={kind === value ? 'active' : ''}
-              onClick={() => applyFilters({ kind: value })}
+              // У услуг свой раздел: рубрики мастеров и прайс.
+              onClick={() => (value === 'service' ? navigate('/uslugi') : applyFilters({ kind: value }))}
             >
               {label}
             </button>

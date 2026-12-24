@@ -62,6 +62,10 @@ export default function Login() {
           </button>
         </form>
         <GoogleSignIn />
+        <p className="consent-line">
+          Вход через Google создаёт аккаунт, если его ещё нет: вы соглашаетесь с{' '}
+          <Link to="/terms">условиями использования</Link> и <Link to="/privacy">политикой конфиденциальности</Link>.
+        </p>
         <p className="switch-line">
           Нет аккаунта? <Link to="/register">Зарегистрироваться</Link>
         </p>

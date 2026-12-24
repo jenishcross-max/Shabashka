@@ -51,7 +51,7 @@ test('шабашка.com/chat — переход из Instagram', () => {
 });
 
 test('служебные адреса по-прежнему ведут на бэкенд', () => {
-  for (const path of ['/robots.txt', '/sitemap.xml', '/s/obshchepit', '/s/obshchepit/telegram', '/c/12/digest', '/c/12/telegram', '/co/12/telegram', '/g', '/g/whatsapp', '/chat', '/chat/telegram', '/w', '/w/site']) {
+  for (const path of ['/robots.txt', '/sitemap.xml', '/s/obshchepit', '/s/obshchepit/telegram', '/c/12/digest', '/c/12/telegram', '/co/12/telegram', '/g', '/g/whatsapp', '/chat', '/chat/telegram', '/w', '/w/site', '/master', '/master/threads']) {
     assert.match(ruleFor(path).to, /^https:\/\/shabashka-zvkc\.onrender\.com\//, path);
   }
 });
