@@ -156,12 +156,16 @@ const ask = {
       '',
       'Другое имя — просто напишите его. Имя, номер, район и фото увидят все на сайте.',
       '',
+      data.quiet
+        ? '🔕 В соцсетях не публикуем, услуга будет только на сайте.'
+        : '📣 Когда услуга выйдет на сайте, мы расскажем о ней в наших соцсетях: Telegram, WhatsApp, Threads и Instagram. Напишем имя, район, работы и цены — без номера и без фото.',
+      '',
       `Услуги пока в тестовом режиме, возможны ошибки. Отправляя, вы соглашаетесь с <a href="${esc(`${deps.siteUrl}/terms`)}">условиями</a> и <a href="${esc(`${deps.siteUrl}/privacy`)}">политикой</a>: фото и цены ваши, за работу перед заказчиком отвечаете вы.${process.env.WA_MASTER_PHONE ? ' Когда кому-то понадобится такая работа, бот спросит вас здесь.' : ''}`,
     ].join('\n');
     return deps.send(
       chatId,
       text,
-      inline([[button('✅ Отправить на проверку', 'send')], [button('📂 Сменить раздел', 'cat'), button('✏️ Заполнить заново', 'again')], [CANCEL]])
+      inline([[button('✅ Отправить на проверку', 'send')], [button('📂 Сменить раздел', 'cat'), button('✏️ Заполнить заново', 'again')], [data.quiet ? button('📣 Можно и в соцсетях', 'quiet:0') : button('🔕 Не публиковать в соцсетях', 'quiet:1')], [CANCEL]])
     );
   },
 };
@@ -268,7 +272,7 @@ const answers = {
       return deps.send(chatId, `Этот номер уже у другого мастера. Если это ваш аккаунт на сайте, добавьте услугу там: <a href="${esc(link)}">${esc(deps.pretty(link))}</a>. Или напишите другой номер.`);
     }
     await deps.send(chatId, 'Номер записал.', noKeyboard);
-    return go(chatId, 'confirm', { phone, confirmed: Boolean(contact) }, deps);
+    return go(chatId, 'confirm', { phone, confirmed: Boolean(contact), quiet: false }, deps);
   },
   confirm(chatId, { text }, deps) {
     const name = /\d/.test(text || '') ? null : nameFrom(text);
@@ -298,6 +302,7 @@ async function submit(chatId, from, deps) {
         address: data.address,
         whatsapp_phone: data.phone,
         photos,
+        share_ok: data.quiet === false, // анкета, начатая до 24.12.2026, о соцсетях не предупреждала
       },
       { userId: user.id, needPhotos: storage.configured }
     );
@@ -374,6 +379,8 @@ async function onCallback(query, deps) {
   } else if (action === 'cat' && draft.step === 'confirm') {
     if (service.CATEGORIES.includes(value)) await go(chatId, 'confirm', { category: value }, deps);
     else await deps.send(chatId, 'Выберите раздел', inline(groupKeys('cat')));
+  } else if (action === 'quiet' && draft.step === 'confirm') {
+    await go(chatId, 'confirm', { quiet: value === '1' }, deps);
   } else if (action === 'send') await submit(chatId, query.from, deps);
   return true;
 }

@@ -54,11 +54,13 @@ export default function NewService() {
     address: '',
     whatsapp_phone: '',
     photos: [],
+    share_ok: true,
   });
   // Своё фото — по желанию. saved — стоит на сайте или ждёт проверки, fresh — выбрано сейчас.
   const [savedPhoto, setSavedPhoto] = useState(null);
   const [freshPhoto, setFreshPhoto] = useState(null);
   const [status, setStatus] = useState('');
+  const [announced, setAnnounced] = useState(false); // пост в соцсетях уже был, второго не будет
   const [loaded, setLoaded] = useState(!editing);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -85,7 +87,9 @@ export default function NewService() {
           address: ad.address || '',
           whatsapp_phone: ad.whatsapp_phone || '',
           photos: ad.photos,
+          share_ok: ad.share_ok,
         });
+        setAnnounced(Boolean(ad.announced_at));
         if (ad.owner_photo) setSavedPhoto(ad.owner_photo);
         setStatus(ad.status);
         setLoaded(true);
@@ -287,6 +291,16 @@ export default function NewService() {
                 : 'Сначала услугу посмотрим мы: фото, цены и описание. После этого она появится в разделе.'}
             </span>
           </p>
+
+          {!announced && (
+            <label className="filter-checkbox share-check">
+              <input type="checkbox" checked={form.share_ok} onChange={(e) => put('share_ok', e.target.checked)} />
+              <span>
+                Рассказать обо мне в соцсетях Шабашки: Telegram, WhatsApp, Threads и Instagram. Напишем имя, район, работы и
+                цены — без номера и без фото.
+              </span>
+            </label>
+          )}
 
           {error && <p className="status-msg error">{error}</p>}
           {!live && (

@@ -51,6 +51,7 @@ const vacancyEvents = require('../vacancyEvents');
 const siteShare = require('./siteShare');
 const serviceEvents = require('../serviceEvents');
 const serviceReview = require('./serviceReview');
+const serviceShare = require('./serviceShare');
 const serviceForm = require('./serviceForm');
 const masterReviews = require('./masterReviews');
 const photoStorage = require('../photoStorage');
@@ -199,6 +200,21 @@ const siteShareDeps = {
   pretty: prettyLink,
 };
 
+// Новая услуга — пост «У нас появился новый мастер» во всех соцсетях (см. serviceShare.js).
+const serviceShareDeps = {
+  link: (id) => listingUrl('board', id),
+  pretty: prettyLink,
+  telegram: async (html) => {
+    if (!CHANNEL_ID) throw new Error('не задан TELEGRAM_CHANNEL_ID');
+    return channelPostLink((await tg.sendMessage(CHANNEL_ID, html)).message_id);
+  },
+  whatsapp: (text) => whatsapp.share(text),
+  social: (job) => social.shareProduct(job),
+  postLink: (platform, id) => (platform === 'threads' ? social.threadsPermalink(id) : social.instagramPermalink(id)),
+  report: (html) => tg.sendMessage(adminChat(), html),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
+};
+
 // Услуги с сайта (см. serviceReview.js): выходят только после «Подтвердить».
 const serviceReviewDeps = {
   adminIds: [...ADMIN_IDS],
@@ -212,6 +228,7 @@ const serviceReviewDeps = {
   tell: (chatId, text) => tg.sendMessage(chatId, text),
   forget: (paths) => photoStorage.remove(paths).catch((err) => console.error('[услуги] фото мастера не удалил:', err.message)),
   photoUrl: (path) => photoStorage.publicUrl(path),
+  approved: (ad) => serviceShare.share(ad, serviceShareDeps),
 };
 
 // Анкета мастера (см. serviceForm.js): услуги прямо в боте, без регистрации.

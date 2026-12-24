@@ -17,4 +17,9 @@ const VACANCY_FIELDS = `
   vacancies.user_id, users.name AS owner_name
 `;
 
-module.exports = { ORDER_FIELDS, VACANCY_FIELDS };
+const AD_PAGE_FIELDS = `
+  ads.id, ads.kind, ads.title, ads.description, ads.category, ads.city, ads.address, ads.price, ads.price_unit,
+  ads.prices, ads.whatsapp_phone, ads.status, ads.created_at, ads.user_id, users.name AS owner_name
+`;
+
+module.exports = { ORDER_FIELDS, VACANCY_FIELDS, AD_PAGE_FIELDS };

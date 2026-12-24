@@ -1,7 +1,9 @@
 const express = require('express');
 const db = require('./db');
 const asyncHandler = require('./asyncHandler');
-const { ORDER_FIELDS, VACANCY_FIELDS } = require('./sqlFields');
+const { ORDER_FIELDS, VACANCY_FIELDS, AD_PAGE_FIELDS } = require('./sqlFields');
+const { UNIT_LABELS } = require('./serviceRules');
+const { money } = require('./money');
 const EMPLOYMENT_TYPES = require('./employmentTypes');
 const EXPERIENCE_LEVELS = require('./experienceLevels');
 const landings = require('./landings');
@@ -234,11 +236,11 @@ function article({ title, facts, closed, sections, url }) {
 }
 
 // Как таблица называется в moderation_log (см. moderation.js).
-const LOG_TYPE = { orders: 'order', vacancies: 'vacancy' };
+const LOG_TYPE = { orders: 'order', vacancies: 'vacancy', ads: 'ad' };
 
 // Заказ и вакансия — одна страница: разное только то, что из записи достаём.
 // describe(item) → { description, facts, sections, jsonLd }.
-function listingPage({ path, table, fields, moreHeading, describe }) {
+function listingPage({ path, table, fields, moreHeading, describe, shown = () => true }) {
   router.get(
     `/${path}/:id`,
     asyncHandler(async (req, res, next) => {
@@ -254,7 +256,7 @@ function listingPage({ path, table, fields, moreHeading, describe }) {
         [id]
       );
       // Закрытое — без номера, как и на сайте (см. closedView.js).
-      const item = rows[0] && forReader(rows[0]);
+      const item = rows[0] && shown(rows[0]) && forReader(rows[0]);
       if (!item) {
         const { rows: log } = await db.query(
           `SELECT 1 FROM moderation_log
@@ -330,6 +332,29 @@ listingPage({
       // вакансий как открытую.
       // Примеру — тоже: такой вакансии нет.
       jsonLd: closed || vacancy.is_example ? null : jobPosting(vacancy),
+    };
+  },
+});
+
+// Объявление и услуга мастера: ссылку на неё ставим под постом «Новый мастер» (telegram/serviceShare.js), и
+// карточка ссылки должна быть её, а не главной страницы. Фото мастера в ней нет: в соцсетях его не публикуем.
+const PRICES_SHOWN = 3;
+listingPage({
+  path: 'ads',
+  table: 'ads',
+  fields: AD_PAGE_FIELDS,
+  moreHeading: 'Ещё объявления',
+  shown: (ad) => ['open', 'closed'].includes(ad.status), // ждущую проверки видит только автор
+  describe: (ad) => {
+    const where = [ad.city, ad.address].filter(Boolean).join(', ');
+    const priced = (row) => `${money(row.price)} сом ${UNIT_LABELS[row.unit]}`;
+    const prices = ad.prices.map((row) => `${row.name} — ${priced(row)}`);
+    const pay = ad.price ? priced({ price: ad.price, unit: ad.price_unit }) : ad.kind === 'free' ? 'Даром' : 'Договорная';
+    const facts = ad.kind === 'service' ? [ad.owner_name, where, prices.slice(0, PRICES_SHOWN).join(', ') || pay] : [where, pay];
+    return {
+      description: `${facts.join(' · ')} — ${ad.description}`,
+      facts: [...facts, `опубликовано ${posted(ad.created_at)}`],
+      sections: [section('Цены', prices.join('\n')), section('Описание', ad.description)],
     };
   },
 });

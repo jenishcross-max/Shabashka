@@ -33,6 +33,9 @@ const LOOKS = {
   // До 20.12.2026 — «Подработка на сегодня», но в списке заказы за сутки, а то и за двое.
   orders: { title: 'Свежая подработка', emoji: '🧰', tag: '#свежаяподработка' },
   day: { title: 'День на Шабашке', emoji: '☀️', tag: '#деньнашабашке' },
+  // Пост об услуге (см. telegram/serviceShare.js).
+  master: { title: 'Новый мастер', emoji: '🛠', tag: '#мастер' },
+  service: { title: 'Новая услуга', emoji: '🛠', tag: '#услуги' },
 };
 const lookOf = (look) => LOOKS[look] || LOOKS.morning;
 

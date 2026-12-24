@@ -362,6 +362,7 @@ function exchangeStubs() {
     [at('telegram/siteShare.js')]: { share: async () => false, onCallback: async () => false, DAILY_LIMIT: 3 },
     // Проверка услуг (serviceReview.js) — тоже, тест service-review.test.js.
     [at('telegram/serviceReview.js')]: { announce: async () => {}, remind: async () => 0, onCallback: async () => false },
+    [at('telegram/serviceShare.js')]: { share: async () => false }, // его тест — service-share.test.js
     // Услуга прямо в боте (serviceForm.js) — тоже, тест service-form.test.js.
     [at('telegram/serviceForm.js')]: {
       onMessage: async (message) => {

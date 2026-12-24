@@ -54,7 +54,7 @@ const requireSrc = install({
       if (/FROM moderation_log/.test(sql)) {
         return { rows: removed.has(`${params[0]}:${params[1]}`) ? [{ '?column?': 1 }] : [] };
       }
-      const table = /FROM (vacancies|orders)/.exec(sql)[1];
+      const table = /FROM (vacancies|orders|ads)/.exec(sql)[1];
       // Соседние объявления для ссылок внизу.
       if (/ORDER BY \(category/.test(sql)) {
         return { rows: [{ id: 131, title: 'Сама эта вакансия', city: 'Бишкек' }, { id: 200, title: 'Бариста в кофейню', city: 'Бишкек' }] };
@@ -217,4 +217,30 @@ test('разметка вакансии: работодатель из чата,
 
   const junk = await ldOf({ ...VACANCY, salary_min: 10 });
   assert.equal(junk.baseSalary, undefined, '«10 сом» — ошибка разбора, а не зарплата');
+});
+
+// Карточка ссылки на услугу — под постом «Новый мастер» в Threads (см. telegram/serviceShare.js), в WhatsApp
+// и Telegram: с её заголовком и ценами, а не «Шабашка — заказы и подработка». Картинка — общая: фото мастера
+// в соцсети не публикуем (владелец, 24.12.2026).
+test('объявление и услуга: свой заголовок и цены, фото нет; ждёт проверки — не показываем', async () => {
+  rows.ads = [
+    {
+      id: 12, title: 'Шпаклёвка и покраска', description: 'Работаю 7 лет', kind: 'service', category: 'repair', city: 'Бишкек', address: 'Асанбай',
+      price: 100, price_unit: 'm2', prices: [{ name: 'Шпаклёвка', price: 100, unit: 'm2' }, { name: 'Выезд', price: 1500, unit: 'total' }],
+      photos: ['u1/a.jpg'], status: 'open', owner_name: 'Нурлан', whatsapp_phone: '+996700123456', created_at: '2026-12-24T10:00:00Z',
+    },
+    { id: 13, title: 'Ждёт', description: 'x', kind: 'service', category: 'repair', city: 'Ош', prices: [], photos: [], status: 'pending', owner_name: 'А', created_at: '2026-12-24T10:00:00Z' },
+    { id: 14, title: 'Диван', description: 'Почти новый', kind: 'sell', category: 'home', city: 'Ош', price: null, prices: [], photos: [], status: 'open', owner_name: 'Б', created_at: '2026-12-24T10:00:00Z' },
+  ];
+  const res = await get('/ads/12?s=t', 'facebookexternalhit/1.1');
+  assert.equal(res.status, 200);
+  const html = (await res.text()).replace(/\u00a0/g, ' ');
+  assert.match(html, /og:title" content="Шпаклёвка и покраска — Шабашка"/);
+  assert.match(html, /og:description" content="Нурлан · Бишкек, Асанбай · Шпаклёвка — 100 сом за м², Выезд — 1 500 сом за всё/);
+  assert.match(html, /og:image" content="[^"]*og-image\.jpg"/);
+  assert.match(html, /canonical" href="https:\/\/xn--80aaac0cyed\.com\/ads\/12"/);
+  assert.doesNotMatch(html, /996/, 'номера в HTML нет');
+
+  assert.equal((await get('/ads/13')).status, 404);
+  assert.match(await (await get('/ads/14')).text(), /og:description" content="Ош · Договорная — Почти новый/);
 });

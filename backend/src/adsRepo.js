@@ -11,12 +11,12 @@ const AD_FIELDS = `
   ads.id, ads.user_id, ads.kind, ads.category, ads.title, ads.description, ads.price,
   ads.price_unit, ads.city, ads.address, ads.whatsapp_phone, ads.photos, ads.status, ads.views,
   ads.bumped_at, ads.created_at, ads.updated_at, ads.is_imported, users.name AS owner_name,
-  ads.prices, ads.approved_at, ads.review_note, ads.review_round, ads.owner_photo,
+  ads.prices, ads.approved_at, ads.review_note, ads.review_round, ads.owner_photo, ads.share_ok, ads.announced_at,
   COALESCE(ads.whatsapp_phone = users.telegram_phone, false) AS phone_confirmed,
   (users.telegram_id IS NOT NULL) AS from_bot
 `;
 
-const EDITABLE = ['kind', 'category', 'title', 'description', 'price', 'price_unit', 'city', 'address', 'whatsapp_phone', 'photos', 'prices', 'owner_photo'];
+const EDITABLE = ['kind', 'category', 'title', 'description', 'price', 'price_unit', 'city', 'address', 'whatsapp_phone', 'photos', 'prices', 'owner_photo', 'share_ok'];
 const JSON_FIELDS = new Set(['photos', 'prices']);
 
 // «Дешевле» и «дороже» сравнивают суммы как есть: сутки в пансионате и месяц в
@@ -72,8 +72,8 @@ async function addView(id) {
 // status — 'pending' у услуг: на сайт их выпускает владелец (см. approve).
 async function create(userId, f, status = 'open') {
   const { rows } = await db.query(
-    `INSERT INTO ads (user_id, kind, category, title, description, price, price_unit, city, address, whatsapp_phone, photos, prices, status, owner_photo)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14) RETURNING id`,
+    `INSERT INTO ads (user_id, kind, category, title, description, price, price_unit, city, address, whatsapp_phone, photos, prices, status, owner_photo, share_ok)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15) RETURNING id`,
     [
       userId,
       f.kind,
@@ -89,6 +89,7 @@ async function create(userId, f, status = 'open') {
       JSON.stringify(f.prices || []),
       status,
       f.owner_photo || null,
+      Boolean(f.share_ok),
     ]
   );
   return rows[0].id;
@@ -158,6 +159,21 @@ async function approve(id, round) {
     [id, round]
   );
   return rows.length ? { ...(await get(id)), replaced_photo: rows[0].replaced } : null;
+}
+
+// Пост в соцсетях — один на услугу (см. telegram/serviceShare.js). Занимаем до выхода: два нажатия не выложат
+// её дважды. first — других подтверждённых услуг у человека нет. null — уже решено или её нет на сайте.
+async function claimShare(id) {
+  return one(
+    await db.query(
+      `UPDATE ads SET announced_at = NOW()
+        WHERE id = $1 AND kind = 'service' AND status = 'open' AND announced_at IS NULL
+        RETURNING share_ok, NOT EXISTS (
+          SELECT 1 FROM ads o WHERE o.user_id = ads.user_id AND o.id <> ads.id AND o.kind = 'service' AND o.approved_at IS NOT NULL
+        ) AS first`,
+      [id]
+    )
+  );
 }
 
 async function reject(id, round, note) {
@@ -261,6 +277,7 @@ module.exports = {
   update,
   setStatus,
   approve,
+  claimShare,
   reject,
   waiting,
   bump,

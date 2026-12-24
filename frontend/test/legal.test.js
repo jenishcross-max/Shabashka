@@ -62,3 +62,13 @@ test('политика называет всё, чем сайт на самом 
   assert.match(privacy, /запис\S+ действий/);
   for (const what of [/открытых чат/, /WhatsApp/, /Telegram/, /Google/, /за пределами Кыргызстана/, /семи рабочих дней/, /90 дней/]) assert.match(privacy, what);
 });
+
+// Владелец, 24.12.2026: новые услуги сразу публикуем в соцсетях, и мастера об этом надо предупредить.
+test('о соцсетях мастер узнаёт до отправки и может отказаться; то же — в условиях и политике', () => {
+  const form = words('src/pages/NewService.jsx');
+  assert.match(form, /Telegram, WhatsApp, Threads и Instagram/);
+  assert.match(form, /без номера и без фото/);
+  assert.match(read('src/pages/NewService.jsx'), /type="checkbox"[^>]*share_ok/);
+  assert.match(terms, /нов\S+ услуг\S*[^.]*соцсет/);
+  assert.match(privacy, /[Уу]слуг\S*[^.]*соцсет[^.]*без номера/);
+});

@@ -161,3 +161,41 @@ test('подтвердили — сообщаем, что появился ма�
   await press(`sr:no:${bad.id}:${bad.review_round}:photo`, deps);
   assert.deepEqual(approved.map((ad) => [ad.id, ad.status]), [[good.id, 'open']]);
 });
+
+test('соцсети: владелец видит до решения, выйдет ли пост, а мастер узнаёт после', async () => {
+  const told = [];
+  const deps = makeDeps({ tell: async (_chat, text) => told.push(text) });
+  await db.query('UPDATE users SET telegram_id = 900 WHERE id = $1', [userId]);
+  const yes = await pending({ share_ok: true });
+  await review.announce(yes, deps);
+  assert.match(deps.log.sent.at(-1).text, /После «Подтвердить» выйдет и в соцсетях/);
+  await review.announce(await pending(), deps);
+  assert.match(deps.log.sent.at(-1).text, /Только на сайт/);
+
+  await press(`sr:ok:${yes.id}:${yes.review_round}`, deps);
+  assert.match(told.at(-1), /расскажем о ней в наших соцсетях/);
+  // Пост был — ни владельцу, ни мастеру второй раз его не обещаем.
+  await repo.claimShare(yes.id);
+  await repo.update(yes.id, { title: 'Другое' }, { review: true });
+  const again = await repo.get(yes.id);
+  await review.announce({ ...again, photos: [] }, deps);
+  assert.doesNotMatch(deps.log.sent.at(-1).text, /соцсет/);
+  await press(`sr:ok:${yes.id}:${again.review_round}`, deps);
+  assert.doesNotMatch(told.at(-1), /соцсет/);
+});
+
+// Threads ждёт своей очереди до десяти минут, а кнопка — нет.
+test('«Подтвердить» отвечает сразу, не дожидаясь постов; сбой поста её не роняет', async () => {
+  const ad = await pending({ share_ok: true });
+  let posted = () => {};
+  const posting = new Promise((resolve) => (posted = resolve));
+  let done = false;
+  const pressed = press(`sr:ok:${ad.id}:${ad.review_round}`, makeDeps({ approved: () => posting.then(() => (done = true)) }));
+  await Promise.race([pressed, new Promise((resolve) => setTimeout(resolve, 2000))]);
+  assert.equal(done, false);
+  posted();
+  assert.equal(await pressed, true);
+
+  const other = await pending();
+  assert.equal(await press(`sr:ok:${other.id}:${other.review_round}`, makeDeps({ approved: async () => { throw new Error('Meta'); } })), true);
+});

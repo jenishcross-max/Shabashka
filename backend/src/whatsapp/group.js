@@ -417,6 +417,14 @@ function createGroup({
     }
   }
 
+  // Пост вне расписания (см. telegram/serviceShare.js). null — группы нет.
+  async function post(text) {
+    await load();
+    if (!state) return null;
+    await use((sock) => sock.sendMessage(state.jid, { text }));
+    return true;
+  }
+
   // История группы: её сутки видят все участники. Личный статус второго номера не годится:
   // его видят только те, у кого номер в контактах. null — группы нет; не принял WhatsApp —
   // ошибка.
@@ -477,7 +485,7 @@ function createGroup({
     setTimeout(run, 4 * 60 * 1000).unref();
   }
 
-  return { start, link, create, attach, off, onMessages, allowAgain, tick, story, summaryLines };
+  return { start, link, create, attach, off, onMessages, allowAgain, tick, post, story, summaryLines };
 }
 
 module.exports = { createGroup, TOPICS };

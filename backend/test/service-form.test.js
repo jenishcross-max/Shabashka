@@ -66,6 +66,7 @@ test('весь путь: пять ответов — и услуга ждёт п
     assert.ok(last().text.replace(/\u00a0/g, ' ').includes(part), `${part}: ${last().text}`);
   }
   assert.match(last().text, /тестовом режиме/);
+  assert.match(last().text, /расскажем о ней в наших соцсетях[\s\S]*имя, район, работы и цены[\s\S]*без номера и без фото/, 'о соцсетях — до отправки');
   assert.match(last().text, /https:\/\/site\.test\/terms[\s\S]*https:\/\/site\.test\/privacy[\s\S]*за работу перед заказчиком отвечаете вы/);
   assert.deepEqual(await accounts(), [], 'пока не отправил, аккаунта нет');
   assert.equal(uploaded.length, 0, 'и фото в хранилище тоже');
@@ -265,4 +266,21 @@ test('решение владельца приходит мастеру в бо�
   assert.match(told[0].text, /На фото не видно ваших работ/);
   await decide(`sr:ok:${ad.id}:0`);
   assert.match(told[1].text, new RegExp(`шабашка.com/ads/${ad.id}`));
+});
+
+// Владелец, 24.12.2026: «нужно предупреждать этих людей, что мы будем публиковать в социальных сетях».
+test('соцсети: по умолчанию да, но мастер может отказаться и передумать', async () => {
+  const shareOf = async () => (await db.query('SELECT share_ok FROM ads ORDER BY id DESC LIMIT 1')).rows[0].share_ok;
+  await fill(171, { phone: '996700555171' });
+  await tap(171, /Не публиковать в соцсетях/);
+  assert.match(last().text, /В соцсетях не публикуем/);
+  await tap(171, /Отправить на проверку/);
+  assert.equal(await shareOf(), false);
+
+  await fill(172, { phone: '996700555172' });
+  await tap(172, /Не публиковать в соцсетях/);
+  await tap(172, /Можно и в соцсетях/);
+  assert.match(last().text, /расскажем о ней в наших соцсетях/);
+  await tap(172, /Отправить на проверку/);
+  assert.equal(await shareOf(), true);
 });

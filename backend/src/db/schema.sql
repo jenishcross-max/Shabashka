@@ -595,6 +595,12 @@ ALTER TABLE ads ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_note TEXT;
 ALTER TABLE ads ADD COLUMN IF NOT EXISTS review_round INTEGER NOT NULL DEFAULT 0;
 
+-- Новая услуга сама выходит в соцсетях (см. telegram/serviceShare.js). share_ok — мастер видел в форме, что
+-- так будет, и не отказался: у поданных раньше — false. announced_at — решено при первом «Подтвердить»:
+-- второй раз услугу новой не назовём.
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS share_ok BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE ads ADD COLUMN IF NOT EXISTS announced_at TIMESTAMPTZ;
+
 -- Мастера (см. mastersRepo.js). Строка появляется, когда владелец подтвердил первую услугу человека.
 -- phones — номера, под которыми он выходил: второй аккаунт с таким номером услугу не подаст, и плохие
 -- отзывы новой регистрацией не сбросить. photo — своё фото, по желанию. ads.owner_photo — фото, которое

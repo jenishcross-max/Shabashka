@@ -163,3 +163,17 @@ test('файлы сборки идут мимо обработки: они бе�
 test('старого файла сборки нет — 404, а не главная страница', () => {
   assert.match(read('../cloudflare/static/assets/404.html'), /^Файла нет/);
 });
+
+test('карточку ссылки на услугу рисует бэкенд: с её заголовком и ценой, а не общая', async () => {
+  await withFetch(
+    () => new Response('<h1>Шпаклёвка</h1>', { headers: { 'content-type': 'text/html' } }),
+    async (calls) => {
+      assert.match(await (await open('/ads/12?s=t', { ua: 'facebookexternalhit/1.1' })).text(), /Шпаклёвка/);
+      assert.deepEqual(calls, ['https://shabashka-zvkc.onrender.com/ads/12?s=t']);
+      calls.length = 0;
+      await open('/ads/new', { ua: 'facebookexternalhit/1.1' });
+      await open('/ads/12');
+      assert.deepEqual(calls, [], 'форме и людям — обычная страница');
+    }
+  );
+});

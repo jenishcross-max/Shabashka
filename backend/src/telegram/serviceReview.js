@@ -40,6 +40,7 @@ function cardText(ad, { title = '🛠 <b>Новая услуга на прове
     `📍 ${esc([ad.city, ad.address].filter(Boolean).join(', '))}`,
     `👤 ${esc(ad.owner_name || '—')} · ${esc(ad.whatsapp_phone || 'без номера')}${ad.phone_confirmed ? ' · подтверждён в Telegram' : ''}`,
     ...(ad.owner_photo && !photoLinks ? ['🖼 Первое фото — сам мастер, его увидят все'] : []),
+    ...(ad.announced_at ? [] : [ad.share_ok ? '📣 После «Подтвердить» выйдет и в соцсетях, без номера и фото' : '🔕 Только на сайт: на пост в соцсетях мастер не соглашался']),
     ...(alike.length ? ['', ...alike.map((who) => alikeLine(who, masterLink))] : []),
     ...(photoLinks ? ['', 'Фото не загрузились, вот ссылки:', ...allPhotos(ad).map(esc)] : []),
   ].join('\n');
@@ -146,9 +147,11 @@ async function onCallback(query, deps) {
       await show(`✅ На сайте: ${esc(deps.link(id))}`, keyboard([[button('❌ Снять с сайта', 'why', id, round)]]));
       // Мастер сменил фото — прежнее лицо не храним.
       if (ad.replaced_photo) await deps.forget?.([ad.replaced_photo]);
-      await tellMaster(ad, `✅ Ваша услуга на сайте: ${esc(deps.link(id))}\n\nЗаказчики видят цены и могут написать вам в WhatsApp. Закрыть или добавить ещё — /usluga`, deps);
-      // Вдруг его уже ждут: заявки «Нужен мастер» без ответа (findMaster.js).
-      await deps.approved?.(await repo.get(id));
+      await tellMaster(ad, `✅ Ваша услуга на сайте: ${esc(deps.link(id))}\n\nЗаказчики видят цены и могут написать вам в WhatsApp. ${ad.share_ok && !ad.announced_at ? 'Скоро расскажем о ней в наших соцсетях, без номера.\n\n' : ''}Закрыть или добавить ещё — /usluga`, deps);
+      // Дальше — пост в соцсетях (serviceShare.js), а с WhatsApp-ботом и заявки, которые ждут мастера
+      // (findMaster.js). Кнопка этого не ждёт: у Threads очередь до десяти минут.
+      const shown = await repo.get(id);
+      Promise.resolve(deps.approved?.(shown)).catch((err) => console.error(`[услуги] после «Подтвердить» ${id}:`, err.message));
     } else {
       const why = await whyNot(id, round);
       const still = (await repo.get(id))?.status === 'pending' && (await repo.get(id)).review_round === round;

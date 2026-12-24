@@ -853,6 +853,8 @@ const COFFEE = {
   cream: '#f6ead8',
   amber: '#f5b744',
 };
+// Новый мастер или услуга — красным, как верх сайта (см. telegram/serviceShare.js).
+const SERVICE = { bg: '#b81f1b', glow: '#ff7a5c', cream: '#ffffff', amber: '#ffd75e' };
 // С 16 декабря 2026 таким же списком открываются вечер (оплата за день) и
 // дневная подработка. Цвет у каждого свой, чтобы выпуски различались в сетке.
 const LOOK_COLORS = {
@@ -861,6 +863,8 @@ const LOOK_COLORS = {
   orders: { bg: '#10302a', glow: '#2fa37c', cream: '#eafaf3', amber: '#ffcf5c' },
   // С 18 декабря 2026 — «День на Шабашке», история в 17:00 со свежими вакансиями.
   day: { bg: '#3a1712', glow: '#e0603a', cream: '#fff1ea', amber: '#ffc24d' },
+  master: SERVICE,
+  service: SERVICE,
 };
 // Чашка рисуется кодом, как логотип и шапочка студентов: эмодзи на канвасе
 // Render без цветного шрифта стал бы пустым квадратом.
@@ -955,7 +959,7 @@ function sun(ctx, x, y, size, t, colors) {
   ctx.restore();
 }
 
-const LOOK_ICONS = { morning: coffeeCup, evening: moon, orders: toolbox, day: sun };
+const LOOK_ICONS = { morning: coffeeCup, evening: moon, orders: toolbox, day: sun, master: toolbox, service: toolbox };
 
 // «Требуется Медсестра в стоматологию» → «Медсестра в стоматологию»: в списке
 // «сумма — должность» слово «требуется» в каждой строке — шум, и из-за него

@@ -966,13 +966,16 @@ async function raiseAd({
 // рекламу, и площадки берут его как есть — перекодировать незачем.
 //
 // Возвращает обещание { threads, instagram } — оба в форме post().
-async function shareProduct({ text, threadsImages = [], instagramImages = [], video: clip = null }) {
+// Для услуги (см. telegram/serviceShare.js): caption — своя подпись в Instagram, link — нажимаемая карточка под
+// текстовым постом Threads (услугу сняли, пока ждали очереди, — не выходит), targets — куда.
+async function shareProduct({ text, caption = text, link = '', threadsImages = [], instagramImages = [], video: clip = null, targets = ['threads', 'instagram'] }) {
   const base = backendUrl();
   // Одно фото — пост картинкой, несколько — каруселью.
-  const publishPhotos = (api, buffers) => {
+  const publishPhotos = (api, buffers, words) => {
     const urls = buffers.map((buffer) => `${base}/api/social/image/${hosting.put(card.stillName(), buffer)}`);
-    return urls.length > 1 ? api.publishCarousel(urls, text) : api.publishImage(urls[0], text);
+    return urls.length > 1 ? api.publishCarousel(urls, words) : api.publishImage(urls[0], words);
   };
+  const skip = async () => (await isClosed(link)) && CLOSED;
   const clipUrl = () => `${base}/api/social/video/${hosting.put(video.fileName(), clip)}`;
   const what = clip ? 'видео' : 'фото';
 
@@ -983,9 +986,10 @@ async function shareProduct({ text, threadsImages = [], instagramImages = [], vi
     }
     const publish = () => {
       if (clip) return threads.publishVideo(clipUrl(), text);
-      return threadsImages.length ? publishPhotos(threads, threadsImages) : threads.publishText(text);
+      if (threadsImages.length) return publishPhotos(threads, threadsImages, text);
+      return link ? publishToThreads({ text, link }) : threads.publishText(text);
     };
-    return paceThreads(() => post('threads', publish), { priority: true });
+    return paceThreads(() => post('threads', publish), { priority: true, skip });
   };
 
   const toInstagram = async () => {
@@ -997,15 +1001,15 @@ async function shareProduct({ text, threadsImages = [], instagramImages = [], vi
         await quota.sync(instagram.publishingLimit);
         if (!quota.take(quota.adLimit())) return quotaFailure(quota.adLimit());
         return post('insta', () =>
-          clip ? instagram.publishReel(clipUrl(), text, video.COVER_MS) : publishPhotos(instagram, instagramImages)
+          clip ? instagram.publishReel(clipUrl(), caption, video.COVER_MS) : publishPhotos(instagram, instagramImages, caption)
         );
       },
-      { priority: true }
+      { priority: true, skip }
     );
   };
 
-  const [threadsResult, instagramResult] = await Promise.all([toThreads(), toInstagram()]);
-  return { threads: threadsResult, instagram: instagramResult };
+  const jobs = { threads: toThreads, instagram: toInstagram };
+  return Object.fromEntries(await Promise.all(targets.map(async (name) => [name, await jobs[name]()])));
 }
 
 // Рубрика (см. telegram/rubrics.js): подборка из базы по расписанию — пост в

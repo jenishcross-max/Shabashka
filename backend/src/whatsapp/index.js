@@ -203,4 +203,16 @@ async function groupLines(n, { waitMs = 10 * 1000 } = {}) {
 const channelStory = (picture) => channel.story(picture);
 const groupStory = async (picture) => (channel.enabled ? group.story(picture) : null);
 
-module.exports = { start, command, onCallback, followers, groupLines, groupUrl, channelStory, groupStory };
+// Один текст — и в канал, и в группу (см. telegram/serviceShare.js). [{ place, posted, reason }]; чего нет, того
+// нет и в ответе.
+async function share(text) {
+  if (!channel.enabled) return [];
+  const send = (place, sending) =>
+    sending.then(
+      (done) => done !== null && { place, posted: true },
+      (err) => ({ place, posted: false, reason: err.message })
+    );
+  return (await Promise.all([send('WhatsApp-канал', channel.post(text)), send('WhatsApp-группа', group.post(text))])).filter(Boolean);
+}
+
+module.exports = { share, start, command, onCallback, followers, groupLines, groupUrl, channelStory, groupStory };

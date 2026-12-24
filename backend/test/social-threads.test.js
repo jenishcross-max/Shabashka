@@ -291,6 +291,30 @@ test('выпуск не вышел — остаётся задание на по
   assert.equal(fine.threads.retryId, undefined);
 });
 
+// Новая услуга мастера (см. telegram/serviceShare.js): в Threads — текст с карточкой-ссылкой, в Instagram —
+// карточка со своей подписью.
+test('услуга: Threads — текстом с карточкой, Instagram — картинкой с подписью, повтор — только куда просят', async () => {
+  posted.length = 0;
+  const link = 'https://xn--80aaac0cyed.com/ads/12?s=t';
+  const job = { text: 'Новый мастер', caption: 'Новый мастер #шабашка', link, instagramImages: [Buffer.from('jpeg')] };
+  await social.shareProduct({ ...job, targets: ['threads', 'instagram'] });
+  const inThreads = posted.find((p) => p.kind === 'text');
+  assert.equal(inThreads.text, 'Новый мастер');
+  assert.equal(inThreads.opts.link, link);
+  assert.equal(posted.find((p) => p.kind === 'ig-image').text, 'Новый мастер #шабашка');
+
+  posted.length = 0;
+  const again = await social.shareProduct({ ...job, targets: ['instagram'] });
+  assert.deepEqual(posted.map((p) => p.kind), ['ig-image']);
+  assert.equal(again.threads, undefined);
+
+  posted.length = 0;
+  social.setOpenCheck(async (section, id) => !(section === 'ads' && id === 12));
+  const closed = await social.shareProduct({ ...job, targets: ['threads', 'instagram'] });
+  social.setOpenCheck(null);
+  assert.deepEqual([closed.threads.closed, closed.instagram.closed, posted.length], [true, true, 0], 'услугу сняли, пока пост ждал');
+});
+
 // Продукт — как платная реклама: в Threads встаёт перед обычными объявлениями
 // (но за рекламой, вставшей раньше), а в Instagram идёт под потолком площадки,
 // когда своя суточная норма уже выбрана роликами.

@@ -372,3 +372,11 @@ test('удалил ссылку или пересылку — объясняет
   assert.equal(sent.filter(([, content]) => content.delete).length, 2, 'займ удалён');
   assert.deepEqual(why(), [], 'за займы удаляем не из-за ссылок — про ссылки и не пишем');
 });
+
+test('post — текст в группу; группы нет — null', async () => {
+  const { group, sent } = await ready();
+  sent.length = 0;
+  assert.equal(await group.post('У нас новый мастер'), true);
+  assert.deepEqual(sent.map(([jid, content]) => [jid, content.text]), [[GROUP, 'У нас новый мастер']]);
+  assert.equal(await setup().make().post('У нас новый мастер'), null);
+});

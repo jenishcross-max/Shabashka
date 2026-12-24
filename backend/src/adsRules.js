@@ -117,6 +117,9 @@ function validateAd(body, { userId, needPhotos = true }) {
   if (face && (!own.test(face) || result.photos?.includes(face))) errors.push('Не удалось прикрепить ваше фото — загрузите его заново');
   else if (face) result.owner_photo = face;
 
+  // Галочка «рассказать в соцсетях». Старая форма её не шлёт — значит, мастера не предупредили.
+  if (isService && typeof body.share_ok === 'boolean') result.share_ok = body.share_ok;
+
   if (isService) errors.push(...service.missing(result, { needPhotos }));
 
   // Те же два запрета, что у заказов и вакансий. Город не смотрим: у вещи он — где она лежит.

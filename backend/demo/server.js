@@ -74,6 +74,7 @@ const form = requireSrc('telegram/serviceForm.js');
 const subscriptions = requireSrc('telegram/subscriptions.js');
 const mastersRepo = requireSrc('mastersRepo.js');
 const findMaster = requireSrc('findMaster.js');
+const serviceShare = requireSrc('telegram/serviceShare.js');
 const adsRepo = requireSrc('adsRepo.js');
 const findDeps = {
   customer: async (_chat, text, extra = {}) => void waChat.push({ text, ...extra }),
@@ -85,6 +86,26 @@ const findDeps = {
   daily: 1000, // в пробе заявок — сколько хочется
 };
 setInterval(() => findMaster.tick(findDeps).catch(console.error), 60_000);
+// Посты о новой услуге: в пробе никуда не уходят, их текст и карточка приходят в «Ваш бот».
+const showPost = (where, html) => send(OWNER, `<i>Так выйдет: ${where}</i>\n\n${html}`);
+const plainHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const shareDeps = {
+  link: (id) => `http://localhost:5173/ads/${id}`,
+  pretty: (link) => link.replace('http://localhost:5173', 'шабашка.com'),
+  telegram: async (html) => (await showPost('Telegram-группа, WhatsApp-канал и группа', html), ''),
+  whatsapp: async () => [{ place: 'WhatsApp-канал', posted: true }, { place: 'WhatsApp-группа', posted: true }],
+  social: async ({ text, caption, instagramImages }) => {
+    await showPost('Threads', plainHtml(text));
+    const fileId = `card-${files.size}`;
+    files.set(fileId, { type: 'image/jpeg', body: instagramImages[0] });
+    post(OWNER, { photos: [`/api/demo/photo/${fileId}`] });
+    await showPost('Instagram', plainHtml(caption));
+    return { threads: { posted: true, id: '1' }, instagram: { posted: true, id: '1' } };
+  },
+  postLink: async () => '',
+  report: (html) => send(OWNER, html),
+  wait: async () => {},
+};
 const reviewDeps = {
   adminIds: ['1'],
   send,
@@ -95,7 +116,7 @@ const reviewDeps = {
   link: (id) => `шабашка.com/ads/${id}`,
   masterLink: (id) => `шабашка.com/mastera/${id}`,
   forget: storage.remove,
-  approved: (ad) => findMaster.offer(ad, findDeps),
+  approved: (ad) => Promise.all([findMaster.offer(ad, findDeps), serviceShare.share(ad, shareDeps)]),
   photoUrl: storage.publicUrl,
 };
 const formDeps = {
