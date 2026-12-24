@@ -400,6 +400,35 @@ test('пост уже выходил на неделе — публикуем п
   assert.equal(ingested.at(-1)[0].phone, '+996700242424');
 });
 
+// Владелец, 24.12.2026: «может, мы не будем из чатов публиковать услуги?» Услуга на сайте — только от самого
+// мастера: с прайсом и проверкой. Остальные объявления и вакансии из того же поста выходят как раньше.
+test('услуги из группы не публикуем: ни по новому разбору, ни по прежнему', async () => {
+  const out = ingested.length;
+  const service = { is_listing: true, listing_type: 'board', ad_kind: 'service', title: 'Ремонт ванной', phone: '+996700454545' };
+  const flat = { is_listing: true, listing_type: 'board', ad_kind: 'rent_out', title: 'Сдаю комнату', phone: '+996700454545' };
+  answer = () => [service, flat];
+  await post('Делаем ремонт ванной под ключ, ещё сдаю комнату в Джале. 0700 454 545');
+  await tick();
+  assert.deepEqual(ingested.slice(out), [[flat]]);
+  assert.equal(stats.counters['grp.no.service'], 1);
+
+  answer = () => [service];
+  await post('Ремонт ванной комнаты под ключ, кафель, сантехника. 0700 454 545');
+  await tick();
+  assert.equal(ingested.length, out + 1);
+  assert.equal(stats.counters['grp.no.service'], 2);
+
+  const before = parsed.length;
+  earlier = async () => [service];
+  await post('Ремонт ванных комнат под ключ, кафель и сантехника, Бишкек. 0700 454 545');
+  await tick();
+  earlier = async () => [];
+  answer = () => [];
+  assert.equal(parsed.length, before, 'пост знакомый — модель не зовём');
+  assert.equal(ingested.length, out + 1);
+  assert.equal(stats.counters['grp.no.service'], 3);
+});
+
 // Из больших чужих групп к модели идёт только «ищем работника»: две трети постов
 // там — такси, услуги и квартиры, и они съели бы суточную норму (см. hiring.js).
 test('дополнительная группа: вакансия идёт к модели, услуги — нет; в основной разбирается всё', async () => {

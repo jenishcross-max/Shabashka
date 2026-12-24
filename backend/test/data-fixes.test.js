@@ -187,6 +187,39 @@ test('номер карточки из чата сверяется с посто
   assert.equal(await phone(cook), '+996507222333', 'в посте две вакансии — у каждой свой номер');
 });
 
+// Владелец, 24 декабря 2026: услуги из чатов на сайте не нужны, их подают сами мастера.
+test('услуги из чатов закрываем один раз; рекламу, свои услуги и другие объявления не трогаем', async () => {
+  const add = async (kind, imported, { ad = null, updated = '2026-12-10' } = {}) => {
+    const { rows } = await db.query(
+      `INSERT INTO ads (user_id, kind, category, title, description, city, is_imported, updated_at)
+       VALUES ((SELECT id FROM users LIMIT 1), $1, 'other', 'Объявление', 'текст', 'Бишкек', $2, $3) RETURNING id`,
+      [kind, imported, updated]
+    );
+    if (ad !== null)
+      await db.query(
+        `INSERT INTO imported_listings (source, raw_text, parsed, status, is_ad, ad_id) VALUES ('telegram', 'текст', '{}', 'published', $1, $2)`,
+        [ad, rows[0].id]
+      );
+    return rows[0].id;
+  };
+  const statusOf = async (id) => (await db.query('SELECT status FROM ads WHERE id = $1', [id])).rows[0].status;
+  const chat = await add('service', true, { ad: false });
+  const paid = await add('service', true, { ad: true });
+  const own = await add('service', false);
+  const flat = await add('rent_out', true, { ad: false });
+
+  await dataFixes.run(db.query);
+  assert.equal(await statusOf(chat), 'closed');
+  assert.equal(await statusOf(paid), 'open', 'рекламу не трогаем');
+  assert.equal(await statusOf(own), 'open');
+  assert.equal(await statusOf(flat), 'open');
+
+  // Владелец открыл снова — следующий старт не закрывает.
+  await db.query("UPDATE ads SET status = 'open', updated_at = NOW() + INTERVAL '30 days' WHERE id = $1", [chat]);
+  await dataFixes.run(db.query);
+  assert.equal(await statusOf(chat), 'open');
+});
+
 // Услуги, вышедшие до 23 декабря 2026, лежали в рубриках для вещей («Дом и стройка», «Транспорт»).
 test('старым услугам — рубрики услуг и единица цены; второй проход ничего не меняет', async () => {
   const add = async (kind, category, title, price) =>

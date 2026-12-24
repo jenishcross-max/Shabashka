@@ -187,6 +187,22 @@ async function sortServices(query) {
   if (sorted) console.log(`[db] услуги разложены по своим рубрикам: ${sorted}`);
 }
 
+// Услуги из чатов на сайте не нужны (владелец, 24 декабря 2026): их подают сами мастера, с прайсом и проверкой, а
+// новые из групп не берёт sourceWatcher.js. Рекламу не трогаем. Открыли карточку снова — updated_at уже новее даты,
+// и второй раз мы её не закроем.
+const CHAT_SERVICES_BEFORE = '2026-12-25';
+
+async function closeChatServices(query) {
+  const { rows } = await query(
+    `UPDATE ads SET status = 'closed', updated_at = NOW()
+      WHERE kind = 'service' AND is_imported AND status = 'open' AND updated_at < $1
+        AND NOT EXISTS (SELECT 1 FROM imported_listings il WHERE il.ad_id = ads.id AND il.is_ad)
+      RETURNING id`,
+    [CHAT_SERVICES_BEFORE]
+  );
+  if (rows.length) console.log(`[db] услуги из чатов закрыты: ${rows.map((r) => r.id).join(', ')}`);
+}
+
 async function run(query) {
   await closeExamples(query);
   await markImported(query);
@@ -194,6 +210,7 @@ async function run(query) {
   await fixChatCards(query);
   await fixChatPhones(query);
   await sortServices(query);
+  await closeChatServices(query);
 }
 
 module.exports = { run };

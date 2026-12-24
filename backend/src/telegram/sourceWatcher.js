@@ -373,6 +373,17 @@ function expired(id, postedAt, held = false) {
   return true;
 }
 
+// Услуги из групп не публикуем (владелец, 24.12.2026): на сайте услуга — только от самого мастера, с прайсом и
+// проверкой (см. serviceForm.js). Присланное админом боту и реклама сюда не попадают. ad_kind разбор ставит всем,
+// поэтому смотрим и на тип.
+const isService = (p) => p.is_listing && p.listing_type === 'board' && p.ad_kind === 'service';
+
+function withoutServices(listings) {
+  const left = listings.filter((p) => !isService(p));
+  for (let i = left.length; i < listings.length; i += 1) feedStats.bump('grp.no.service');
+  return left;
+}
+
 // Тот же текст уже выходил из группы на неделе: модель второй раз не зовём, а
 // берём её прежний разбор (см. imports.earlierParse). Повтор пройдёт обычной
 // дорогой — с пометкой «🔁 Снова ищут». Не нашли или база не ответила — разбираем
@@ -392,8 +403,10 @@ async function reuseEarlier(text, message) {
   if (!listings.length) return false;
   console.log(`[источник] этот пост уже выходил — публикую по прежнему разбору, без модели (${listings.length})`);
   feedStats.bump('grp.reused');
+  const fresh = withoutServices(listings);
+  if (!fresh.length) return true;
   try {
-    await bot.ingestFromSource(REPORT_CHAT_ID, listings, {
+    await bot.ingestFromSource(REPORT_CHAT_ID, fresh, {
       source: 'channel',
       rawText: text,
       author: message ? await authorOf(message) : null,
@@ -448,7 +461,7 @@ function enqueue(post) {
 
       // background — посты из чужих групп. Последнюю, резервную модель лесенки
       // они не трогают: она отложена под рекламу (см. modelsFor в extract.js).
-      const listings = await extract.fromText(text, { background: true });
+      const all = await extract.fromText(text, { background: true });
       limitUntil = 0; // разбор прошёл — норма снова есть
       if (!(await take(post))) {
         console.log(`[источник] сообщение ${id} уже взял другой экземпляр — пропускаю`);
@@ -456,11 +469,12 @@ function enqueue(post) {
       }
 
       console.log(
-        `[источник] Groq разобрал: ${listings
+        `[источник] Groq разобрал: ${all
           .map((p) => `is_listing=${p.is_listing} type=${p.listing_type}`)
           .join('; ') || 'пусто'}`
       );
 
+      const listings = withoutServices(all);
       const filtered = FORCE_ALL
         ? listings.filter((p) => p.is_listing && p.listing_type !== 'other')
         : listings.filter((p) => p.is_listing && FORCE_TYPES.includes(p.listing_type));
