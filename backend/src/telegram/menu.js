@@ -54,7 +54,12 @@ const COMMANDS = [
   { command: 'help', description: 'Справка' },
 ];
 
-// Сверху — то, чем админ пользуется каждый день: сводка, кому написать, пост
+// «Кому написать» (outreach.js) остановлено: владелец по этим спискам никому не пишет (24 декабря 2026: «просто
+// остановить, в будущем можно использовать»). OUTREACH=on на Render возвращает кнопку, команду, справку и список
+// после сводки. Набранная руками /outreach работает и так.
+const OUTREACH_ON = process.env.OUTREACH === 'on';
+
+// Сверху — то, чем админ пользуется каждый день: сводка, пост
 // в группу, реклама, найти и снять объявление. Остальное — за «⋯ Ещё»: семнадцать кнопок на одном экране
 // приходилось читать целиком, чтобы найти нужную.
 function homeView() {
@@ -63,7 +68,7 @@ function homeView() {
     extra: keyboard([
       [
         { text: '📊 Сводка', callback_data: 'm:stats' },
-        { text: '📨 Кому написать', callback_data: 'or:more' },
+        ...(OUTREACH_ON ? [{ text: '📨 Кому написать', callback_data: 'or:more' }] : []),
       ],
       [{ text: '✍️ Написать в группу от Шабашки', callback_data: 'gp:start' }],
       [
@@ -590,6 +595,7 @@ module.exports = {
   KEYS,
   KEYBOARD,
   COMMANDS,
+  OUTREACH_ON,
   PAGE_SIZE,
   PUBLISHED_PAGE,
   keyboard,

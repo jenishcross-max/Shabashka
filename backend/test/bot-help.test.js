@@ -128,8 +128,8 @@ test('справка называет то, что бот делает на са
   assert.match(text, /\/threads/, 'статистика Threads');
   assert.match(text, /1000 просмотров/, 'гарантия названа числом');
   assert.doesNotMatch(text, /бирж/i, 'биржи больше нет (владелец, 23.12.2026)');
-  assert.match(text, /\/outreach/, '«кому написать»');
-  assert.match(text, /Не больше 10 в день/);
+  assert.doesNotMatch(text, /outreach|Кому написать/i, '«кому написать» остановлено (владелец, 24.12.2026)');
+  assert.match(text, /\/post/, 'написать в группу — на месте');
   assert.match(text, /\/find 6683/, 'найти и снять объявление');
   assert.match(text, /\/whatsapp/, 'WhatsApp-канал');
   assert.match(text, /🔔 Получать вакансии/, 'кнопка подписки под вакансиями в группе');

@@ -42,6 +42,33 @@ test('подписчику — подписка и свои услуги, адм
   }
 });
 
+// Владелец, 24.12.2026: «кому написать… нужно убрать, я никому из них не пишу. Просто остановить, в будущем
+// можно использовать». Включается переменной OUTREACH=on.
+test('«Кому написать» остановлено: нет ни в меню, ни в командах; OUTREACH=on возвращает', () => {
+  const load = (value) => {
+    if (value) process.env.OUTREACH = value;
+    else delete process.env.OUTREACH;
+    for (const name of ['menu', 'commands']) delete require.cache[require.resolve(`../src/telegram/${name}`)];
+    const menu = require('../src/telegram/menu');
+    return {
+      on: menu.OUTREACH_ON,
+      buttons: menu.homeView().extra.reply_markup.inline_keyboard.flat().map((b) => b.callback_data),
+      commands: require('../src/telegram/commands').ADMIN_COMMANDS.map((c) => c.command),
+    };
+  };
+  const off = load();
+  assert.equal(off.on, false);
+  assert.ok(!off.buttons.includes('or:more'));
+  assert.ok(off.buttons.includes('m:stats'), 'сводка на месте');
+  assert.ok(!off.commands.includes('outreach'));
+
+  const on = load('on');
+  assert.equal(on.on, true);
+  assert.ok(on.buttons.includes('or:more'));
+  assert.ok(on.commands.includes('outreach'));
+  load();
+});
+
 test('админ, с которым бот ещё не говорил, не ломает меню остальным', async () => {
   const tg = fakeTg();
   const call = tg.call;

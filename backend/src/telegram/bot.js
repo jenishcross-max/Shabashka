@@ -52,6 +52,7 @@ const siteShare = require('./siteShare');
 const serviceEvents = require('../serviceEvents');
 const serviceReview = require('./serviceReview');
 const serviceShare = require('./serviceShare');
+const announcement = require('./announcement');
 const serviceForm = require('./serviceForm');
 const masterReviews = require('./masterReviews');
 const photoStorage = require('../photoStorage');
@@ -201,13 +202,17 @@ const siteShareDeps = {
 };
 
 // Новая услуга — пост «У нас появился новый мастер» во всех соцсетях (см. serviceShare.js).
+// С ним же выходит объявление (announcement.js).
 const serviceShareDeps = {
+  site: SITE_URL,
   link: (id) => listingUrl('board', id),
   pretty: prettyLink,
-  telegram: async (html) => {
+  telegram: async (html, photo) => {
     if (!CHANNEL_ID) throw new Error('не задан TELEGRAM_CHANNEL_ID');
-    return channelPostLink((await tg.sendMessage(CHANNEL_ID, html)).message_id);
+    const sent = photo ? await tg.sendPhoto(CHANNEL_ID, photo, html) : await tg.sendMessage(CHANNEL_ID, html);
+    return channelPostLink(sent.message_id);
   },
+  whatsappReady: () => whatsapp.ready(),
   whatsapp: (text) => whatsapp.share(text),
   social: (job) => social.shareProduct(job),
   postLink: (platform, id) => (platform === 'threads' ? social.threadsPermalink(id) : social.instagramPermalink(id)),
@@ -1784,6 +1789,20 @@ function photoFileId(message) {
   return null;
 }
 
+// Раздел справки — только когда «Кому написать» включено (OUTREACH=on, см. menu.js).
+const outreachHelp = () => [
+  '📨 Кому написать',
+  '',
+  `/outreach — кому написать: по ${outreach.BATCH} авторов свежих объявлений из групп,`,
+  'у каждого кнопки Telegram (по нику автора из группы, иначе по номеру) и WhatsApp',
+  'с готовым текстом: «ваше объявление на Шабашке, вот ссылка» и приглашение',
+  'разместить следующее самому, а ниже — сам пост в группе. Отправляете вы сами, проверив текст.',
+  `Не больше ${outreach.DAILY} в день — WhatsApp блокирует номера, которые пачками`,
+  'пишут незнакомым. Одному номеру предлагаю написать только раз.',
+  `Пачки приходят и сами — следом за сводкой, пока за день не набралось ${outreach.DAILY}.`,
+  '',
+];
+
 // Справка. Первой частью едут кнопки внизу экрана: по /start их и ждут.
 async function sendHelp(chatId) {
   // Двумя сообщениями: одним справка не влезает в 4096 знаков Telegram. Делим
@@ -1974,16 +1993,7 @@ async function sendHelp(chatId) {
       'выпуском — первый экран «Вакансия для студентов», он же обложка.',
     ],
     [
-      '📨 Кому написать',
-      '',
-      `/outreach — кому написать: по ${outreach.BATCH} авторов свежих объявлений из групп,`,
-      'у каждого кнопки Telegram (по нику автора из группы, иначе по номеру) и WhatsApp',
-      'с готовым текстом: «ваше объявление на Шабашке, вот ссылка» и приглашение',
-      'разместить следующее самому, а ниже — сам пост в группе. Отправляете вы сами, проверив текст.',
-      `Не больше ${outreach.DAILY} в день — WhatsApp блокирует номера, которые пачками`,
-      'пишут незнакомым. Одному номеру предлагаю написать только раз.',
-      `Пачки приходят и сами — следом за сводкой, пока за день не набралось ${outreach.DAILY}.`,
-      '',
+      ...(menu.OUTREACH_ON ? outreachHelp() : ['✍️ Написать в группу', '']),
       '/post (или «☰ Меню → ✍️ Написать в группу») — ваше сообщение в группу',
       'с объявлениями от имени бота Шабашки, а не с вашего аккаунта. Текст, фото',
       'или видео с подписью; перед отправкой переспрошу.',
@@ -3302,8 +3312,8 @@ function startWatchers() {
   social.setOpenCheck(require('../moderation').isOpen);
   leader.whenLeader('заявки', () => social.leads.start({ onLead, onDenied: onLeadsDenied }));
   dm.start({ publish: publishFromDm, admin: onDmEvent });
-  // Следом за сводкой — «Кому написать»: админ открывает её и так, а помнить
-  // про /outreach не нужно. Пять авторов за раз и десять в день (outreach.js) —
+  // Следом за сводкой — «Кому написать», если включено (OUTREACH=on, см. menu.js): админ открывает её и так,
+  // а помнить про /outreach не нужно. Пять авторов за раз и десять в день (outreach.js) —
   // значит, в первых двух сводках дня.
   const reportChat = () => process.env.SOURCE_REPORT_CHAT_ID || adminChat();
   leader.whenLeader('сводка', () =>
@@ -3311,7 +3321,7 @@ function startWatchers() {
       extra: pendingLines,
       after: async () => {
         await serviceReview.remind(serviceReviewDeps).catch((err) => console.error('[услуги] не напомнил:', err.message));
-        await outreach.send(reportChat(), subscriptionDeps, { quiet: true });
+        if (menu.OUTREACH_ON) await outreach.send(reportChat(), subscriptionDeps, { quiet: true });
       },
     })
   );
@@ -3362,6 +3372,7 @@ function startWatchers() {
       allowed: ownUsernames,
     })
   );
+  if (SITE_URL) leader.whenLeader('объявление', () => announcement.start(serviceShareDeps));
   // Истории в Instagram и WhatsApp-группе (см. stories.js).
   leader.whenLeader('истории', () => stories.start(storyDeps));
   // Раз в день — пост в группу: как получать вакансии в боте и где WhatsApp-канал.

@@ -3,7 +3,7 @@
 // видел админские /ad, /products, /spam. Нажать их он мог, но получал отказ —
 // бот пускает к ним только TELEGRAM_ADMIN_IDS. Теперь у каждого свой список:
 // всем — подписка и свои услуги (serviceForm.js), админу в его личке — админские.
-const { COMMANDS } = require('./menu');
+const { COMMANDS, OUTREACH_ON } = require('./menu');
 
 const PUBLIC_COMMANDS = [
   { command: 'start', description: 'Новые вакансии по профессии' },
@@ -14,7 +14,7 @@ const PUBLIC_COMMANDS = [
 
 const ADMIN_COMMANDS = [
   ...COMMANDS,
-  { command: 'outreach', description: 'Кому написать: авторы объявлений из групп' },
+  ...(OUTREACH_ON ? [{ command: 'outreach', description: 'Кому написать: авторы объявлений из групп' }] : []),
   { command: 'subs', description: 'Подписка на вакансии' },
   { command: 'whatsapp', description: 'WhatsApp-канал: состояние и привязка' },
 ];

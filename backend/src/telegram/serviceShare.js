@@ -10,18 +10,14 @@ const card = require('../social/card');
 const { weight, THREADS_LIMIT } = require('../social/video');
 const { UNIT_LABELS } = require('../serviceRules');
 const { withoutPhones } = require('../phone');
-const { failText } = require('../connection');
 const { tag } = require('../sourceTag');
 const { money } = require('../money');
 const { plural } = require('./format');
+const { publish } = require('./socialPost');
 const { esc } = require('./api');
 
 const PRICES = 6; // строк прайса в посте, остальное — на сайте
 const ON_CARD = 5;
-// Threads и Instagram бывают заняты часами. Дольше не ждём: перезапуск сервера повторы всё равно забудет.
-const RETRIES = 2;
-const RETRY_MINUTES = 30;
-const NAMES = { threads: 'Threads', instagram: 'Instagram' };
 
 const pay = (row) => `${money(row.price)} сом ${UNIT_LABELS[row.unit]}`;
 const place = (ad) => [ad.city, ad.address].filter(Boolean).join(', ');
@@ -69,15 +65,9 @@ const picture = (ad, { first, link }) =>
     note: link,
   });
 
-const failed = (reason) => ({ posted: false, reason });
-const line = ({ name, posted, reason, link }) =>
-  posted ? `✅ ${name}${link ? `: ${esc(link)}` : ''}` : `❌ ${name}: ${esc(reason || 'не ответил')}`;
-
 // true — услуга вышла (или хотя бы пробовали), false — уже выходила или мастер просил только сайт.
 //
-// deps — от бота: link(id) и pretty(link) — адрес на сайте, telegram(html) — пост в группу, отдаёт ссылку на
-// него, whatsapp(text) — [{ place, posted, reason }], social(job) — shareProduct, postLink(площадка, id),
-// report(html) — владельцу, wait(ms).
+// deps — от бота, как у socialPost.js; ещё link(id) и pretty(link) — адрес услуги на сайте.
 async function share(raw, deps) {
   const claimed = await repo.claimShare(raw.id);
   if (!claimed?.share_ok) return false;
@@ -88,55 +78,19 @@ async function share(raw, deps) {
   const address = deps.pretty(url);
   const text = textOf(ad, { first, link: address });
 
-  const telegram = async () => {
-    // Метку вместо адреса мастер в своём тексте набрать не может.
-    const html = esc(textOf(ad, { first, link: '\u0001' })).replace('\u0001', () => `<a href="${esc(tag(url, 'telegram'))}">${esc(address)}</a>`);
-    return { name: 'Telegram-группа', posted: true, link: await deps.telegram(html) };
-  };
-  const whatsapp = async () =>
-    (await deps.whatsapp(textOf(ad, { first, link: deps.pretty(tag(url, 'whatsapp')) }))).map(({ place: name, ...result }) => ({ name, ...result }));
-  const chats = [
-    await telegram().catch((err) => ({ name: 'Telegram-группа', ...failed(failText(err)) })),
-    ...(await whatsapp().catch((err) => [{ name: 'WhatsApp', ...failed(failText(err)) }])),
-  ];
-
-  const image = await Promise.resolve()
-    .then(() => (deps.picture || picture)(ad, { first, link: address }))
-    .catch((err) => {
-      chats.push({ name: 'Instagram', ...failed(`карточка не нарисовалась (${err.message})`) });
-      return null;
-    });
-  const job = {
-    text: forThreads(ad, { first, link: address }),
-    link: tag(url, 'threads'),
-    caption: `${text}\n\n${hashtags(ad)}`,
-    instagramImages: image ? [image] : [],
-  };
-
-  let targets = ['threads', ...(image ? ['instagram'] : [])];
-  for (let attempt = 0; targets.length; attempt += 1) {
-    const result = await deps.social({ ...job, targets }).catch((err) => Object.fromEntries(targets.map((name) => [name, failed(failText(err))])));
-    const social = await Promise.all(
-      targets.map(async (name) => ({
-        name: NAMES[name],
-        ...result[name],
-        link: result[name].posted ? await deps.postLink(name, result[name].id).catch(() => '') : '',
-      }))
-    );
-    targets = targets.filter((name) => !result[name].posted && !result[name].closed);
-    const again = targets.length > 0 && attempt < RETRIES;
-    await deps
-      .report(
-        [
-          `📣 <b>${esc(ad.title)}</b> — в соцсетях`,
-          ...(attempt ? [] : chats).concat(social).map(line),
-          ...(again ? [`Попробую ещё раз через ${RETRY_MINUTES} минут.`] : []),
-        ].join('\n')
-      )
-      .catch((err) => console.error('[услуги] отчёт о постах:', err.message));
-    if (!again) break;
-    await deps.wait(RETRY_MINUTES * 60 * 1000);
-  }
+  // Метку вместо адреса мастер в своём тексте набрать не может.
+  const html = esc(textOf(ad, { first, link: '\u0001' })).replace('\u0001', () => `<a href="${esc(tag(url, 'telegram'))}">${esc(address)}</a>`);
+  await publish(
+    {
+      title: `📣 <b>${esc(ad.title)}</b> — в соцсетях`,
+      telegram: html,
+      whatsapp: textOf(ad, { first, link: deps.pretty(tag(url, 'whatsapp')) }),
+      picture: () => (deps.picture || picture)(ad, { first, link: address }),
+      threads: { text: forThreads(ad, { first, link: address }), link: tag(url, 'threads') },
+      caption: `${text}\n\n${hashtags(ad)}`,
+    },
+    deps
+  );
   return true;
 }
 
