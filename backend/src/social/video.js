@@ -291,6 +291,8 @@ function caption(items, credit, opts = {}) {
   if (opts.crosspost) lines.push(opts.crosspost);
   // Зов подписаться — следом за зовом на сайт (см. follow.js); у рекламы его нет.
   if (opts.follow) lines.push(opts.follow);
+  // Памятка тем, чей номер попал сюда без спроса (владелец, 25 декабря 2026). Рекламу заказал сам хозяин.
+  if (!opts.ad) lines.push('', 'Объявление ваше, а вы его не давали? Убрать: шабашка.com/ubrat');
   // Автора чужого трека называем обязательно: это условие лицензии. У своей музыки
   // credit пустой (см. music.js).
   if (credit) lines.push('', credit);

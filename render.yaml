@@ -102,6 +102,9 @@ services:
         sync: false
       - key: INSTAGRAM_ACCESS_TOKEN
         sync: false
+      # Ключ Facebook, которым бот удаляет посты в Instagram (README, «Ключи для удаления»).
+      - key: INSTAGRAM_DELETE_TOKEN
+        sync: false
       # Свой суточный потолок публикаций (по умолчанию 50 — сорок роликов) и как
       # часто выезжает ролик в минутах (по умолчанию 30). Если здесь заданы свои
       # числа, они главнее. См. README, «Сколько роликов в сутки».

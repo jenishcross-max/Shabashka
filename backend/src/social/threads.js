@@ -246,6 +246,12 @@ async function remove(postId) {
   await safeCall('удаление поста', 'DELETE', String(postId), {});
 }
 
+// Даст ли ключ удалять: ok | denied (см. removalKeys.js).
+async function removalState() {
+  const { data } = await safeCall('права ключа', 'GET', 'debug_token', { input_token: tokens.get('threads') });
+  return ((data && data.scopes) || []).includes('threads_delete') ? 'ok' : 'denied';
+}
+
 // Своя норма у Threads считается отдельно от инстаграмной и заметно щедрее —
 // 250 постов за скользящие сутки против сотни. Сюда ходим только по команде
 // /limits: коду это число не нужно, публикации в Threads в него не упираются.
@@ -370,7 +376,10 @@ module.exports = {
   publishCarousel,
   publishVideo,
   publishingLimit,
+  // Право threads_delete видно только по ответу Meta: ключ публикации пробуем всегда.
+  canRemove: isConfigured,
   remove,
+  removalState,
   insights,
   permalink,
   postText,

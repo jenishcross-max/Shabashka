@@ -314,6 +314,18 @@ async function seed() {
       [neighbor.id, title, category, salary, neighbor.phone]
     );
   }
+  // Взятое из групп: на /ubrat по номеру 0700 000 077 видно все три и как они закрываются.
+  for (const [table, title, category, pinned] of [
+    ['vacancies', 'Повар в столовую, центр', 'Общепит', 0],
+    ['orders', 'Уборка квартиры после ремонта', 'Уборка', 0],
+    ['vacancies', 'Кассир на вечернюю смену', 'Продажи', 1],
+  ]) {
+    await db.query(
+      `INSERT INTO ${table} (user_id, title, description, category, city, whatsapp_phone, is_imported, pinned${table === 'vacancies' ? ', employment_type' : ''})
+       VALUES ($1, $2, 'Из группы. Подробности по телефону.', $3, 'Бишкек', '+996700000077', TRUE, $4${table === 'vacancies' ? ", 'full'" : ''})`,
+      [owner.id, title, category, pinned]
+    );
+  }
   await adsRepo.createImported({
     userId: owner.id,
     kind: 'service',
@@ -419,7 +431,7 @@ demo.get('/', (_req, res) => res.sendFile('index.html', { root: __dirname }));
 const app = express();
 app.use('/api/demo', demo);
 app.use(express.json());
-for (const name of ['home', 'day', 'auth', 'orders', 'vacancies', 'conversations', 'tasks', 'ads', 'masters', 'works']) {
+for (const name of ['home', 'day', 'auth', 'orders', 'vacancies', 'conversations', 'tasks', 'ads', 'masters', 'works', 'mine']) {
   app.use(`/api/${name}`, requireSrc(`routes/${name}.js`));
 }
 // Кнопки «в Telegram»: вместо настоящего бота — его пробный чат.

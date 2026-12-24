@@ -41,6 +41,7 @@ export const RULES = [
   { from: '/favorites', to: '/index.html', status: 200 },
   { from: '/terms', to: '/index.html', status: 200 },
   { from: '/privacy', to: '/index.html', status: 200 },
+  { from: '/ubrat', to: '/index.html', status: 200 },
   { from: '/verify-email', to: '/index.html', status: 200 },
   { from: '/my-orders', to: '/index.html', status: 200 },
   { from: '/my-vacancies', to: '/index.html', status: 200 },

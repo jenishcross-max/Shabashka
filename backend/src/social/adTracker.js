@@ -156,11 +156,13 @@ async function refresh(campaign, { force = false } = {}) {
   return { posts, totals: totalsOf(posts) };
 }
 
-// Кампании, по которым ещё будет отчёт, — для обхода по таймеру.
+// Кампании, по которым ещё будет отчёт, — для обхода по таймеру. У снятой рекламы постов нет: отчёт
+// пришёл бы со словами «статистика недоступна».
 async function open() {
   const { rows } = await db.query(
     `SELECT * FROM ad_campaigns
       WHERE reported_at IS NULL AND created_at > NOW() - INTERVAL '${FORGET_AFTER_MS / HOUR_MS} hours'
+        AND NOT EXISTS (SELECT 1 FROM imported_listings i WHERE i.id = import_id AND i.status = 'rejected')
       ORDER BY created_at ASC`
   );
   return rows;

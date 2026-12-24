@@ -301,6 +301,7 @@ function adRaisesStub(extra = {}) {
       cancelled.push(importId);
       return 0;
     },
+    postIds: async () => ({ threads: [], instagram: [] }),
     rows: async () => [],
     summarize: () => ({ total: 0, done: 0, failed: 0, pending: 0, next: null, stopped: false }),
     period: (p) => ({ days: p.days || 3, times: p.times }),

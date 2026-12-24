@@ -7,6 +7,8 @@ const { invalidate } = require('./cache');
 const { jwtSecret } = require('./middleware/auth');
 const { closedOnSite } = require('./staleListings');
 const messages = require('./telegram/reports');
+const blocklist = require('./telegram/blocklist');
+const { normalizePhone } = require('./phone');
 
 // Причину обрезаем, а не отклоняем: человек, которого обманули, пишет длинно, и
 // терять его жалобу из-за лимита было бы худшим из возможных ответов.
@@ -82,6 +84,14 @@ async function enough(type, id, kind, visitor) {
   return rows[0].n >= 2;
 }
 
+async function block(rawPhone) {
+  const phone = normalizePhone(rawPhone);
+  if (!phone) return;
+  await blocklist
+    .add([phone], 'хозяин номера: объявления не давал')
+    .catch((err) => console.error('[жалобы] номер не в чёрном списке:', err.message));
+}
+
 // Жалоба вместе со снимком объявления. Снимок здесь, а не только в журнале
 // модерации: пока жалобу разбирают, автор успевает поправить текст или снять
 // объявление, и без копии непонятно, на что вообще жаловались.
@@ -116,6 +126,8 @@ async function create({ listingType, listingId, reason, kind = null, ip = null }
       await db.query('UPDATE reports SET resolved = 1 WHERE listing_type = $1 AND listing_id = $2', [listingType, snap.id]);
       invalidate('home:');
       closedOnSite(listingType, snap.id);
+      // Хозяин номера объявления не давал: завтра тот же пост пришёл бы из группы снова, и звонки тоже.
+      if (kind === 'mine') await block(snap.whatsapp_phone);
     }
   }
 
@@ -171,8 +183,8 @@ async function resolve(reportId, action, actor) {
 
 // «↩️ Вернуть»: закрылось само, а зря. Записи reopened хватает, чтобы оно больше само не закрылось.
 async function reopen(reportId, actor) {
-  const { rows } = await db.query('SELECT listing_type AS type, listing_id AS id FROM reports WHERE id = $1', [reportId]);
-  const { type, id } = rows[0] || {};
+  const { rows } = await db.query('SELECT listing_type AS type, listing_id AS id, kind, snapshot FROM reports WHERE id = $1', [reportId]);
+  const { type, id, kind, snapshot } = rows[0] || {};
   if (!['vacancy', 'order'].includes(type)) return false;
   const { rows: opened } = await db.query(
     `UPDATE ${type === 'vacancy' ? 'vacancies' : 'orders'} SET status = 'open' WHERE id = $1 AND status = 'closed' RETURNING id`,
@@ -180,6 +192,8 @@ async function reopen(reportId, actor) {
   );
   if (!opened.length) return false;
   await moderation.log({ listingType: type, listingId: id, action: 'reopened', actor, reason: 'жалоба зря' });
+  const phone = kind === 'mine' && normalizePhone(snapshot && snapshot.whatsapp_phone);
+  if (phone) await blocklist.remove([phone]);
   invalidate('home:');
   return true;
 }

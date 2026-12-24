@@ -72,3 +72,13 @@ test('о соцсетях мастер узнаёт до отправки и м�
   assert.match(terms, /нов\S+ услуг\S*[^.]*соцсет/);
   assert.match(privacy, /[Уу]слуг\S*[^.]*соцсет[^.]*без номера/);
 });
+
+// Владелец, 25.12.2026: «памятку, чтобы было прям видно: если ваше объявление выложили, то как его удалить».
+test('«Как убрать объявление» видно в подвале, у объявлений из чатов и в «Вакансиях дня»', () => {
+  for (const file of ['components/Footer', 'components/SafetyNote', 'pages/Day']) assert.match(read(`src/${file}.jsx`), /to="\/ubrat"/, file);
+  const page = words('src/pages/Remove.jsx');
+  assert.match(page, /из открытых групп/, 'откуда у нас номер');
+  assert.match(page, /30 дней не берём/, 'что будет завтра');
+  assert.match(page, /удаляет только админ/, 'чего мы не можем');
+  assert.ok(read('src/components/Footer.jsx').includes(read('src/pages/Remove.jsx').match(/[\w.+-]+@[\w-]+\.\w+/)[0]), 'почта та же');
+});

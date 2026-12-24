@@ -225,6 +225,11 @@
   status = 200
 
 [[redirects]]
+  from = "/ubrat"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
   from = "/verify-email"
   to = "/index.html"
   status = 200

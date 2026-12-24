@@ -270,7 +270,7 @@ function adInfoView({
     ad.status === 'published' ? [[{ text: `➕ Продлить на ${daysText(renewDays)}`, callback_data: `rz:a:${ad.id}:${page}` }]] : [];
   const mid = [{ text: '🔁 Поднятия', callback_data: `rz:v:${ad.id}:${page}` }];
   if (campaign) mid.push({ text: '📄 Отчёт для рекламодателя', callback_data: `ar:${campaign.id}` });
-  if (ad.status === 'published') mid.push({ text: '🗑 Снять', callback_data: `ax:${ad.id}:${page}` });
+  if (ad.status === 'published') mid.push({ text: '🗑 Удалить все посты', callback_data: `ax:${ad.id}:${page}` });
   return {
     text: lines.join('\n'),
     extra: keyboard([top, ...renew, mid, [{ text: '⬅️ К списку', callback_data: `al:${page}` }, BACK]]),
@@ -506,14 +506,14 @@ function confirmRemoveView(ad, page = 0) {
   const title = (ad.parsed && ad.parsed.title) || 'реклама';
   return {
     text: [
-      `🗑 Снять рекламу «${tg.esc(clamp(title, 80))}»?`,
+      `🗑 Удалить все посты рекламы «${tg.esc(clamp(title, 80))}»?`,
       '',
-      'Уберу с сайта, из канала, из Threads и из групп Telegram. Ролик в Instagram',
-      'через API не удалить — дам на него ссылку.',
+      'Уберу с сайта, из канала и групп Telegram, из Threads и Instagram вместе с поднятиями.',
+      'Что ещё не вышло — отменю. Вернуть удалённое нельзя.',
     ].join('\n'),
     extra: keyboard([
       [
-        { text: '🗑 Да, снять', callback_data: `del:${ad.id}` },
+        { text: '🗑 Да, удалить', callback_data: `del:${ad.id}` },
         { text: '↩️ Нет', callback_data: `ai:${ad.id}:${page}` },
       ],
     ]),

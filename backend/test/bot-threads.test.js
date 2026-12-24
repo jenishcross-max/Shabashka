@@ -16,6 +16,9 @@ const tracked = [];
 const added = [];
 const boosted = [];
 let campaign = null;
+let removePosts = async () => null;
+let retried = null;
+const saved = [];
 
 const HOUR = 3600 * 1000;
 
@@ -106,7 +109,10 @@ const requireSrc = install({
   [at('telegram/imports.js')]: {
     countThreadsPosts: async () => 400,
     get: async (id) => (id === 5 ? adRow : null),
-    setPosts: async () => {},
+    setPosts: async (id, posts) => {
+      saved.push([id, posts]);
+    },
+    remove: async () => {},
     countAds: async () => 8,
     listAds: async ({ limit, offset }) =>
       offset === 0
@@ -166,6 +172,9 @@ const requireSrc = install({
     leads: { start: () => {} },
     adLine: () => '📣 Реклама',
     threadsConfigured: () => true,
+    unpublish: async () => ({ threads: null, instagram: null }),
+    removePosts: (ids) => removePosts(ids),
+    retry: async () => retried,
     isPermissionError: () => false,
     accountInsights: async ({ since, until }) =>
       until - since > 2 * 24 * 3600
@@ -361,12 +370,62 @@ test('«➕ Продлить» сначала спрашивает, «Да» д�
   assert.match(edits.at(-1).text, /Поднятия «Требуются бариста»/);
 });
 
-test('«Снять» сначала спрашивает', async () => {
+test('«Удалить все посты» сначала спрашивает, «Да» удаляет всё и говорит, что осталось', async () => {
   edits.length = 0;
   await press('ax:5:0');
-  assert.match(edits.at(-1).text, /Снять рекламу «Требуются бариста»\?/);
-  assert.match(edits.at(-1).text, /из групп Telegram/);
+  assert.match(edits.at(-1).text, /Удалить все посты рекламы «Требуются бариста»\?/);
+  assert.match(edits.at(-1).text, /Threads и Instagram вместе с поднятиями/);
   assert.deepEqual(buttonsOf(edits.at(-1)), ['del:5', 'ai:5:0']);
+
+  // Первый пост, два поднятия; один ролик Instagram не отдал.
+  Object.assign(adRow, { threads_post_id: 't0', instagram_media_id: 'i0' });
+  const order = [];
+  raises.cancel = async () => {
+    order.push('поднятия');
+    return 4;
+  };
+  raises.postIds = async () => ({ threads: ['t0', 't1', 't2'], instagram: ['i1'] });
+  removePosts = async (ids) => {
+    order.push(ids);
+    return {
+      threads: { total: 3, gone: 0, left: [] },
+      instagram: { total: 2, gone: 0, left: [{ link: 'https://www.instagram.com/reel/i1/', reason: 'сбой' }] },
+    };
+  };
+  await press('del:5');
+  assert.deepEqual(order, ['поднятия', { threads: ['t0', 't1', 't2'], instagram: ['i0', 'i1'] }], 'сначала отмена поднятий');
+  const report = edits.at(-1);
+  assert.match(report.text, /🔁 Поднятия отменены: 4\./);
+  assert.match(report.text, /🧵 Threads: удалил все посты — 3\./);
+  assert.match(report.text, /⚠️ 📸 Instagram: удалил 1 из 2\. Ответ площадки: сбой\./);
+  assert.match(report.text, /<a href="https:\/\/www\.instagram\.com\/reel\/i1\/">1<\/a>/);
+  assert.deepEqual(buttonsOf(report), ['ap:5']);
+
+  // Второй заход: осталось — удалил, кнопки больше нет.
+  adRow.status = 'rejected';
+  removePosts = async () => ({ threads: { total: 3, gone: 3, left: [] }, instagram: { total: 2, gone: 1, left: [] } });
+  await press('ap:5');
+  await settle();
+  assert.match(edits.at(-1).text, /🧵 Threads: постов уже нет\.\n📸 Instagram: удалил 1, ещё 1 уже не было\./);
+  assert.equal(edits.at(-1).extra, undefined);
+  adRow.status = 'published';
+  Object.assign(adRow, { threads_post_id: null, instagram_media_id: null });
+});
+
+test('рекламу сняли, пока первый пост ждал очереди, — кампании нет, пост убран, об этом сказано', async () => {
+  tg.clear();
+  const before = tracked.length;
+  const asked = [];
+  removePosts = async (ids) => {
+    asked.push(ids);
+    return { threads: { total: 1, gone: 0, left: [] }, instagram: { total: 0, gone: 0, left: [] } };
+  };
+  adRow.status = 'rejected';
+  await threadsHandler({ posted: true, id: 'th-9', title: 'Требуются бариста', text: 'т', ctx: { chatId: 1, importId: 5, ad: true } });
+  adRow.status = 'published';
+  assert.deepEqual(asked, [{ threads: ['th-9'] }]);
+  assert.equal(tracked.length, before);
+  assert.ok(tg.has(/вышла уже после снятия.*\n?🧵 Threads: удалил пост\./s), tg.dump());
 });
 
 test('меню: /menu, кнопки внизу экрана и разделы на месте', async () => {
@@ -436,4 +495,37 @@ test('закрытое не вышло — это не сбой: без счёт
   await threadsHandler({ ...closed, ctx: { chatId: 1, quiet: true } });
   assert.equal(tg.sent.length, 0, 'из группы — молча');
   assert.equal(stats.counters['th.fail'] || 0, failed);
+});
+
+// Не вышло с первого раза, вышло с повтора: без записи этот пост потом не удалить и не посчитать.
+test('пост с повторной попытки записан: реклама — с кампанией, ролик — у каждого объявления', async () => {
+  saved.length = 0;
+  const before = tracked.length;
+  const card = { parsed: { title: 'Требуются бариста' }, listingType: 'vacancy' };
+  retried = {
+    title: 'Требуются бариста',
+    threadsItem: { text: 'пост рекламы' },
+    contexts: [{ chatId: 1, importId: 5, ad: true, card }],
+    threads: { posted: true, id: 'повтор' },
+    instagram: null,
+  };
+  await press('rt:abc');
+  await settle();
+  assert.deepEqual(saved, [[5, { threadsPostId: 'повтор' }]]);
+  assert.equal(tracked.length, before + 1);
+  assert.deepEqual([tracked.at(-1).postId, tracked.at(-1).threadsText, tracked.at(-1).importId], ['повтор', 'пост рекламы', 5]);
+
+  saved.length = 0;
+  retried = { contexts: [{ chatId: 1, importId: 5 }, { chatId: 1, importId: 6 }], threads: null, instagram: { posted: true, id: 'ролик' } };
+  await press('rt:abc');
+  await settle();
+  assert.deepEqual(saved, [[5, { instagramMediaId: 'ролик' }], [6, { instagramMediaId: 'ролик' }]]);
+
+  saved.length = 0;
+  added.length = 0;
+  retried = { contexts: [{ chatId: 1, importId: 5, campaignId: 7, ad: true }], threads: { posted: true, id: 'п2' }, instagram: null };
+  await press('rt:abc');
+  await settle();
+  assert.deepEqual(saved, [], 'первый пост не затираем');
+  assert.deepEqual(added, [{ id: 7, postId: 'п2' }]);
 });

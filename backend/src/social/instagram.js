@@ -27,13 +27,15 @@ function isConfigured() {
 // сплошь и рядом «An unknown error occurred»: по такой не понять ни этапа, ни
 // причины. Код нужен, чтобы решать, повторять ли (см. net.js), а fbtrace_id —
 // единственное, по чему Meta потом найдёт сам запрос.
-async function call(step, method, path, params) {
-  const url = new URL(`https://${HOST}/${VERSION}/${path}`);
-  const body = new URLSearchParams({ ...params, access_token: tokens.get('instagram') });
+async function call(step, method, path, params, { host = HOST, token = tokens.get('instagram') } = {}) {
+  const url = new URL(`https://${host}/${VERSION}/${path}`);
+  const body = new URLSearchParams({ ...params, access_token: token });
 
-  const res = await fetch(method === 'GET' ? `${url}?${body}` : url, {
+  // У DELETE тела нет: ключ идёт строкой запроса, как у GET.
+  const inUrl = method === 'GET' || method === 'DELETE';
+  const res = await fetch(inUrl ? `${url}?${body}` : url, {
     method,
-    body: method === 'GET' ? undefined : body,
+    body: inUrl ? undefined : body,
     // Без срока оборванный на середине запрос к Meta висит до бесконечности, а
     // за ним стоит очередь публикаций — см. TIMEOUT_MS в net.js.
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -235,11 +237,36 @@ async function followers() {
   return followers_count;
 }
 
-// Ссылка на опубликованный ролик. Нужна для снятия объявления: удалить медиа
-// через API мы не можем — Meta даёт DELETE /{media-id} только приложениям на
-// Facebook Login с разрешением instagram_manage_contents, а мы работаем через
-// Instagram Login (см. HOST выше). Поэтому даём админу прямую ссылку на пост:
-// в приложении это два касания, а искать ролик в ленте руками — минуты.
+// Удалить пост. Meta даёт это только ключу Facebook с правом instagram_manage_contents: адрес другой, и
+// ключ, которым публикуем, здесь не подходит (README, «Ключи для удаления»). Нет ключа — на посты даём
+// ссылки, см. removal.js.
+const deleteToken = () => process.env.INSTAGRAM_DELETE_TOKEN || '';
+const canRemove = () => Boolean(deleteToken());
+
+const facebook = (step, method, path, params = {}) =>
+  withRetry('insta', 3, () => call(step, method, path, params, { host: 'graph.facebook.com', token: deleteToken() }), isRetryable);
+
+const remove = (mediaId) => facebook('удаление поста', 'DELETE', String(mediaId));
+
+// Сможет ли ключ Facebook удалять: ok | none | blind | denied (см. removalKeys.js). blind — ключ не нашёл наш
+// последний пост: аккаунт к нему не подключён.
+async function removalState() {
+  if (!canRemove()) return 'none';
+  const { data = [] } = await safeCall('последний пост', 'GET', `${USER_ID}/media`, { fields: 'id', limit: 1 });
+  if (data[0]) {
+    try {
+      await facebook('пост по ключу Facebook', 'GET', data[0].id, { fields: 'id' });
+    } catch (err) {
+      if (isRetryable(err)) throw err;
+      return 'blind';
+    }
+  }
+  const rights = await facebook('права ключа', 'GET', 'me/permissions');
+  const granted = (rights.data || []).some((r) => r.permission === 'instagram_manage_contents' && r.status === 'granted');
+  return granted ? 'ok' : 'denied';
+}
+
+// Ссылка на опубликованный ролик — когда удалить его приходится руками.
 //
 // Из числового id ссылку не собрать: в адресе стоит shortcode, который знает
 // только Meta. Отсюда лишний запрос — зато он ходит по тому же токену.
@@ -269,4 +296,7 @@ module.exports = {
   publishingLimit,
   followers,
   permalink,
+  canRemove,
+  remove,
+  removalState,
 };

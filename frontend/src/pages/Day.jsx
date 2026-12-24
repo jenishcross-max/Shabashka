@@ -54,6 +54,9 @@ export default function Day() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
+        <p className="remove-line">
+          Объявление ваше, а вы его не давали? <Link to="/ubrat">Как убрать</Link>
+        </p>
       </header>
 
       {error && <p className="status-msg error">{error}</p>}

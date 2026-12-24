@@ -4,6 +4,7 @@ const moderation = require('../moderation');
 const tg = require('./api');
 const { notifyAdmins } = require('./notify');
 const { normalizePhone } = require('../phone');
+const { DEFAULT_DAYS } = require('./blocklist');
 
 const SITE_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 // У отклика своей страницы нет — ведём на задачу, где его видит заказчик.
@@ -27,6 +28,7 @@ function view({ id, listingType, snap, text, kind, closed }) {
     `Причина: ${tg.esc(text)}`,
   ];
   if (closed) lines.push('', 'Номера на сайте больше нет, посты в соцсетях остались.');
+  if (closed && kind === 'mine') lines.push(`Из групп посты с этим номером ${DEFAULT_DAYS} дней не беру.`);
   if (link) lines.push('', `<a href="${link}">Открыть объявление</a>`);
   if (SITE_URL && !closed) lines.push(`<a href="${SITE_URL}/admin/reports">Все жалобы</a>`);
 

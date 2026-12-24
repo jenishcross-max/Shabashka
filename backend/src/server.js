@@ -84,6 +84,7 @@ app.use('/api/masters', masterRoutes);
 app.use('/api/works', worksRoutes);
 app.use('/api/subscribe', subscribeRoutes);
 app.use('/api/contact', contactRoutes);
+app.use('/api/mine', require('./routes/mine'));
 app.use('/api/go', goRoutes);
 app.use('/api/admin', adminRoutes);
 app.use(metaRoutes);

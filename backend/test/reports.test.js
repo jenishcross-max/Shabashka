@@ -25,6 +25,7 @@ app.use(express.json());
 app.use('/vacancies', requireSrc('routes/vacancies.js'));
 app.use('/orders', requireSrc('routes/orders.js'));
 app.use('/ads', requireSrc('routes/ads.js'));
+app.use('/mine', requireSrc('routes/mine.js'));
 app.use((err, _req, res, _next) => res.status(500).json({ error: err.message }));
 
 let base = '';
@@ -201,4 +202,55 @@ test('в базе не адрес человека, а отпечаток', asyn
   const { rows } = await db.query('SELECT visitor, kind FROM reports WHERE listing_id = $1', [id]);
   assert.equal(rows[0].kind, 'taken');
   assert.match(rows[0].visitor, /^[0-9a-f]{24}$/);
+});
+
+// Страница «Как убрать объявление» (/ubrat): человеку звонят по объявлению, которого он не давал, — он
+// вводит свой номер и видит, что с ним висит на сайте (владелец, 25 декабря 2026).
+test('по номеру находятся его открытые объявления, и видно, какое закроется сразу', async () => {
+  const find = async (phone) => {
+    const res = await fetch(`${base}/mine/find`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-who': 'n' },
+      body: JSON.stringify({ phone }),
+    });
+    return { status: res.status, data: await res.json() };
+  };
+  await db.query("UPDATE vacancies SET status = 'closed'");
+  await db.query("UPDATE orders SET status = 'closed'");
+  const own = await make('vacancies');
+  const order = await make('orders');
+  const site = await make('vacancies', { imported: false });
+  const ad = await make('vacancies', { ad: true });
+  await db.query("UPDATE vacancies SET whatsapp_phone = '0700 12-34-56' WHERE id = $1", [own]);
+  const other = await make('vacancies');
+  await db.query("UPDATE vacancies SET whatsapp_phone = '+996555000111' WHERE id = $1", [other]);
+
+  const { status, data } = await find('0700 123 456');
+  assert.equal(status, 200);
+  assert.deepEqual(
+    data.listings.map((l) => [l.type, l.id, l.instant]).sort(),
+    [['order', order, true], ['vacancy', own, true], ['vacancy', site, false], ['vacancy', ad, false]].sort()
+  );
+  assert.ok(data.listings.every((l) => l.title && l.city && l.created_at));
+  assert.ok(!JSON.stringify(data).includes('700123456'), 'сам номер в ответе не повторяем');
+  assert.deepEqual((await find('+996 777 777 777')).data.listings, []);
+  assert.equal((await find('12345')).status, 400);
+  assert.equal((await find({ $ne: 1 })).status, 400);
+});
+
+test('«объявление не моё» — номер месяц не берём из групп; «вернуть» снимает запрет, «нашли людей» не запрещает', async () => {
+  const blocked = async () => (await db.query('SELECT phone FROM blocked_phones WHERE expires_at > NOW()')).rows.map((r) => r.phone);
+  await db.query('DELETE FROM blocked_phones');
+  await send(`vacancies/${await make('vacancies')}`, { kind: 'filled' }, 'б1');
+  assert.deepEqual(await blocked(), []);
+  await send(`vacancies/${await make('vacancies')}`, { kind: 'mine' }, 'б2');
+  assert.deepEqual(await blocked(), [PHONE]);
+  assert.match(told.at(-1).text, /Из групп посты с этим номером 30 дней не беру\./);
+  const deps = { answer: async () => {}, edit: async () => {} };
+  const back = buttonsOf(told.at(-1)).find((data) => data.startsWith('rp:back'));
+  await reports.onCallback({ id: 'q', data: back, message: { chat: { id: 1 }, message_id: 5 } }, deps);
+  assert.deepEqual(await blocked(), []);
+  // Не закрылось само — и запрета нет: сначала решит админ.
+  await send(`vacancies/${await make('vacancies', { imported: false })}`, { kind: 'mine' }, 'б3');
+  assert.deepEqual(await blocked(), []);
 });

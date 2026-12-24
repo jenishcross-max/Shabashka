@@ -390,7 +390,7 @@ router.get(
 
     // Посадочные — сразу за разделами: это страницы под поисковые запросы
     // («работа официантом Бишкек»), см. landings.js.
-    const staticUrls = ['', '/orders', '/vacancies', ...landings.map((l) => `/rabota/${l.slug}`), '/terms', '/privacy'];
+    const staticUrls = ['', '/orders', '/vacancies', ...landings.map((l) => `/rabota/${l.slug}`), '/terms', '/privacy', '/ubrat'];
     const urls = [
       ...staticUrls.map((p) => `<url><loc>${base}${p}</loc></url>`),
       ...orders.map(

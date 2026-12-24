@@ -135,6 +135,8 @@ export const api = {
     request(`/vacancies/${id}`, { method: 'PATCH', body: { status }, token }),
   deleteVacancy: (id, token) => request(`/vacancies/${id}`, { method: 'DELETE', token }),
   reportVacancy: (id, body) => request(`/vacancies/${id}/report`, { method: 'POST', body }),
+  // «Как убрать объявление»: открытые объявления с этим номером (backend/src/routes/mine.js).
+  findMine: (phone) => request('/mine/find', { method: 'POST', body: { phone } }),
   bumpVacancy: (id, token) => request(`/vacancies/${id}/bump`, { method: 'POST', token }),
 
 

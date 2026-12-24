@@ -33,6 +33,8 @@ let rows = new Map();
 let importSeq = 0;
 // Что ответили площадки на снятие (см. social.unpublish) — тест про отчёт меняет.
 let unpublished = { threads: { removed: true }, instagram: null };
+let unpublishArgs = null;
+let neighbours = 2;
 
 // Как imports.listPublished: вкладка «из групп», «мои» или всё, сначала новое.
 const published = (from) =>
@@ -89,7 +91,7 @@ const requireSrc = install({
     },
     listPublished: async ({ from }) => published(from),
     countPublished: async (from) => published(from).length,
-    othersInReel: async () => 2,
+    othersInReel: async () => neighbours,
   },
   [at('telegram/deferred.js')]: { add: async () => 1, remove: async () => {}, restorable: async () => [] },
   [at('dm/index.js')]: dmStub(),
@@ -115,7 +117,11 @@ const requireSrc = install({
       shared.push({ parsed, ctx, opts });
       return { skipped: [], threadsQueued: true, threadsWaiting: 1, queued: true, collection: 'Объявления дня', waiting: 1, releaseInMin: 150 };
     },
-    unpublish: async () => unpublished,
+    unpublish: async (args) => {
+      unpublishArgs = args;
+      return unpublished;
+    },
+    removePosts: async () => ({ threads: { total: 0, gone: 0, left: [] }, instagram: { total: 1, gone: 0, left: [] } }),
     adTracker: {
       WARN_AFTER_MS: 6 * 3600 * 1000,
       REPORT_AFTER_MS: 24 * 3600 * 1000,
@@ -362,6 +368,29 @@ test('снятие: уже удалённый пост в канале, Threads 
     /🧵 Номер есть ещё в выпуске «☕ Утро на Шабашке · 20 декабря»: <a href="https:\/\/www\.threads\.com\/post\/555">откройте пост<\/a>\. Там и другие объявления \(4\)/
   );
   assert.equal(report.match(/Номер есть ещё/g).length, 1, 'чужие выпуски не называем');
+  assert.match(report, /В этом ролике ещё 2 объявления/);
+});
+
+// Ролик целиком про одно объявление бот удаляет сам; если в нём соседи — только ссылка.
+test('снятие: свой ролик Instagram удаляется, ролик с соседями остаётся', async () => {
+  const take = async (answer) => {
+    const id = (importSeq += 1);
+    rows.set(id, { id, parsed: { title: 'Повар' }, source: 'channel', status: 'published', published_at: new Date(), vacancy_id: 7, instagram_media_id: '1802' });
+    unpublished = { threads: null, instagram: answer };
+    byChat.length = 0;
+    await bot.handleUpdate({
+      callback_query: { id: 'q', data: `ldel:${id}`, from: { id: 1 }, message: { chat: { id: 1 }, message_id: 7 } },
+    });
+    unpublished = { threads: { removed: true }, instagram: null };
+    return toAdmin().find((m) => /Повар/.test(m.text)).text;
+  };
+  neighbours = 0;
+  assert.match(await take({ removed: true }), /📸 Ролик в Instagram удалён\./);
+  assert.equal(unpublishArgs.keepReel, false);
+  neighbours = 2;
+  const report = await take({ removed: false, link: 'https://www.instagram.com/reel/N/' });
+  assert.equal(unpublishArgs.keepReel, true);
+  assert.match(report, /https:\/\/www\.instagram\.com\/reel\/N\//);
   assert.match(report, /В этом ролике ещё 2 объявления/);
 });
 

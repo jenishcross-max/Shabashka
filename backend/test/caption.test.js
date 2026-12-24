@@ -57,6 +57,12 @@ test('номер в постах — на сайте, а у платной ре�
   assert.match(video.caption([{ ...item, parsed: none }], null, {}), /\nшабашка\.com\/orders\/12\n/);
 });
 
+// Владелец, 25.12.2026: «если ваше объявление выложили, то как его удалить» — чтобы было видно.
+test('в подписи Instagram сказано, как убрать своё объявление, а у платной рекламы этого нет', () => {
+  assert.match(video.caption([item], null, {}), /Объявление ваше, а вы его не давали\? Убрать: шабашка\.com\/ubrat/);
+  assert.doesNotMatch(video.caption([item], null, { ad: true }), /ubrat/);
+});
+
 test('рубрика зовёт в Threads сразу после сайта', () => {
   const text = video.caption([item], null, { cta: 'все заказы на сайте', crosspost: '🧵 В Threads: @ник' });
   assert.match(text, /Все заказы на сайте — Шабашка\.com, ссылка в шапке профиля\.\n🧵 В Threads: @ник\n/);
@@ -79,7 +85,7 @@ test('концовка тоже вразнобой, но всегда зовёт
   const lines = new Set();
   for (let i = 0; i < 30; i += 1) {
     const rows = video.caption([item], null, {}).split('\n');
-    lines.add(rows[rows.length - 3]);
+    lines.add(rows.find((row) => row.includes('Шабашка.com')) || '');
   }
   assert.ok(lines.size > 1);
   for (const line of lines) assert.match(line, /Шабашка\.com/);

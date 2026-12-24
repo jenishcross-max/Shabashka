@@ -32,6 +32,7 @@ const rubricPosts = require('./rubricPosts');
 const rubricsRepo = require('../rubricsRepo');
 const stories = require('./stories');
 const adRaises = require('./adRaises');
+const adRemoval = require('./adRemoval');
 const taskShare = require('./taskShare');
 const outreach = require('./outreach');
 const groupPost = require('./groupPost');
@@ -403,6 +404,44 @@ function countRetried(result) {
   if (result.instagram && result.instagram.posted) feedStats.bump(result.instagram.asImage ? 'ig.image' : 'ig.reel');
 }
 
+// Пост вышел с повтора: записываем его, как и вышедший сразу, — иначе ни удалить, ни посчитать просмотры.
+// Возвращает строки, если объявление за это время сняли и пост пришлось убрать.
+async function onRetried(result) {
+  const contexts = (result.contexts || []).filter((ctx) => ctx && ctx.importId);
+  const [first] = contexts;
+  if (!first || result.digest) return null;
+  const threadsId = result.threads && result.threads.posted ? result.threads.id : null;
+  const reelId = result.instagram && result.instagram.posted ? result.instagram.id : null;
+  const note = (err) => console.error('[повтор] пост не записан:', err.message);
+  if (threadsId && !first.campaignId) await imports.setPosts(first.importId, { threadsPostId: threadsId }).catch(note);
+  if (reelId) for (const ctx of contexts) await imports.setPosts(ctx.importId, { instagramMediaId: reelId }).catch(note);
+  if (contexts.length === 1) {
+    const late = await adRemoval.late(first.importId, { threads: [threadsId].filter(Boolean), instagram: [reelId].filter(Boolean) });
+    if (late) return late.lines;
+  }
+  if (threadsId) await trackAd(first, { id: threadsId, title: result.title, text: result.threadsItem && result.threadsItem.text }).catch(note);
+  return null;
+}
+
+// Пост рекламы — в кампанию: по ней бот следит за просмотрами и находит все посты, когда рекламу снимают.
+// Первый заводит её, следующие добавляются. Возвращает номер новой кампании.
+async function trackAd(ctx, { id, title, text }) {
+  if (ctx.campaignId) {
+    await social.adTracker.addPost(ctx.campaignId, id);
+    return null;
+  }
+  if (!ctx.ad) return null;
+  return social.adTracker.track({
+    chatId: ctx.chatId,
+    importId: ctx.importId || null,
+    title,
+    threadsText: text,
+    media: ctx.adMedia || null,
+    card: ctx.card || null,
+    postId: id,
+  });
+}
+
 // quiet — пост из группы: повторяем так же, но в чат об этом не пишем.
 function scheduleAutoRetry(chatId, retryId, attempt = 0, waited = 0, quiet = false) {
   // Ожидание нормы идёт своим сроком и не тратит попытку каскада: вернувшись
@@ -418,6 +457,11 @@ function scheduleAutoRetry(chatId, retryId, attempt = 0, waited = 0, quiet = fal
     }
     if (!result) return; // ролик выветрился из памяти — дальше только вручную, из сообщения выше
     countRetried(result);
+    const removed = await onRetried(result);
+    if (removed) {
+      if (!quiet) await tg.sendMessage(chatId, ['🗑 Пост вышел уже после снятия:', ...removed].join('\n')).catch(() => {});
+      return;
+    }
 
     const { sites, failed, lines } = socialReport(result);
     // reason — это причина, по которой до площадок вообще не дошло (ни одна не
@@ -559,6 +603,14 @@ social.onThreads(async ({ title, ctx, posted, closed, reason, hardLimit, retryId
     );
   }
 
+  // Сняли, пока пост ждал очереди: иначе он остался бы в ленте без единой кнопки, которая его убирает.
+  const late = posted && ctx ? await adRemoval.late(ctx.importId, { threads: [id] }) : null;
+  if (late) {
+    const words = `🗑 «${tg.esc(clamp(title || 'без заголовка', 80))}» вышла уже после снятия:\n${late.lines.join('\n')}`;
+    if (chatId && !ctx.quiet) await tg.sendMessage(chatId, words).catch(() => {});
+    return;
+  }
+
   // Реклама: пост заводит кампанию, за которой бот следит сутки и потом
   // отчитывается просмотрами (см. social/adTracker.js). Повтор кнопкой
   // «поднять» добавляется к той же кампании — просмотры складываются.
@@ -566,19 +618,7 @@ social.onThreads(async ({ title, ctx, posted, closed, reason, hardLimit, retryId
   let campaignId = null;
   if (posted && ctx && (ctx.ad || ctx.campaignId)) {
     try {
-      if (ctx.campaignId) {
-        await social.adTracker.addPost(ctx.campaignId, id);
-      } else {
-        campaignId = await social.adTracker.track({
-          chatId,
-          importId: ctx.importId || null,
-          title,
-          threadsText: text,
-          media: ctx.adMedia || null,
-          card: ctx.card || null,
-          postId: id,
-        });
-      }
+      campaignId = await trackAd(ctx, { id, title, text });
       tracked = true;
     } catch (err) {
       console.error('[реклама] кампания не заведена:', err.message);
@@ -713,6 +753,16 @@ social.onReel(async (result) => {
   // Пробный ролик (см. social/trial.js) — ещё и отдельным счётчиком.
   if (result.instagram && result.instagram.posted && result.instagram.trial) feedStats.bump('ig.trial');
 
+  // Объявление сняли, пока ролик выходил. С соседями — остаётся: они ещё нужны.
+  const [only, neighbour] = (!result.digest && result.instagram && result.instagram.posted && result.contexts) || [];
+  const late = only && !neighbour ? await adRemoval.late(only.importId, { instagram: [result.instagram.id] }) : null;
+  if (late) {
+    if (only.chatId && !only.quiet) {
+      await tg.sendMessage(only.chatId, `🗑 Ролик вышел уже после снятия:\n${late.lines.join('\n')}`).catch(() => {});
+    }
+    return;
+  }
+
   // Отчёт — только туда, где ролик ждут: посты из групп в нём идут молча.
   const contexts = (result.contexts || []).filter(Boolean);
   const chats = [...new Set(contexts.filter((c) => !c.quiet).map((c) => c.chatId).filter(Boolean))];
@@ -734,6 +784,12 @@ async function retrySocial(chatId, retryId) {
       chatId,
       '🎬 Повторять нечего: объявление уже закрыто на сайте, прошло больше двенадцати часов или сервер перезапускался. Если оно ещё нужно — выложите вручную из сообщения выше.'
     );
+    return;
+  }
+
+  const removed = await onRetried(result);
+  if (removed) {
+    await tg.sendMessage(chatId, ['🗑 Пост вышел уже после снятия:', ...removed].join('\n'));
     return;
   }
 
@@ -1009,6 +1065,8 @@ async function limitsText() {
     '',
     'Сутки скользящие: место освобождается через 24 часа после каждой публикации,',
     'а не в полночь.',
+    '',
+    ...(await social.removalKeys.lines()),
   ].join('\n');
 }
 
@@ -1316,13 +1374,15 @@ async function publishRawAd(chatId, message, text, media, priority, { classify =
         // Ответ площадки придёт через минуты — отдельным сообщением, как и у
         // обычного объявления.
         result.done
-          .then((posted) => {
+          .then(async (posted) => {
             if (!posted) return null;
             feedStats.bump(igCounter(posted, media.kind === 'video' ? 'reel' : 'image'));
             if (posted.posted) {
               // Для снятия и чтобы после перезапуска не выложить её туда второй
               // раз (см. adRaises.resend).
-              imports.setPosts(id, { instagramMediaId: posted.id }).catch(() => {});
+              await imports.setPosts(id, { instagramMediaId: posted.id }).catch(() => {});
+              const late = await adRemoval.late(id, { instagram: [posted.id] });
+              if (late) return tg.sendMessage(chatId, `🗑 Реклама вышла уже после снятия:\n${late.lines.join('\n')}`);
               return tg.sendMessage(chatId, '📸 Instagram: реклама опубликована');
             }
             // Файл у админа уже есть — он сам его и прислал, — а вот подписи
@@ -1838,8 +1898,8 @@ async function sendHelp(chatId) {
       'и пишу об этом в ответе. В ответ присылаю текст объявления целиком,',
       'как он ушёл на сайт, и кнопку 🗑 «Удалить» — прочитал, и если',
       'в разбор попало лишнее, сразу убрал. Снимает она разом с сайта,',
-      'из канала и из Threads; на ролик в Instagram даёт ссылку —',
-      'его Meta через API удалять не даёт.',
+      'из канала, Threads и Instagram. Если в ролике есть чужие объявления,',
+      'ролик остаётся: даёт на него ссылку.',
       '',
       'В соцсети объявление уходит не мгновенно, и это нарочно: в Threads —',
       `по одному, но не чаще раза в ${social.THREADS_INTERVAL_MIN} минут (иначе он ловит антиспам),`,
@@ -1924,7 +1984,7 @@ async function sendHelp(chatId) {
       '/ads — вся реклама, сначала новая. Нажмите на любую — просмотры и лайки',
       'в Threads, где она вышла, что с группами, отчёт для рекламодателя,',
       'кнопки «🔁 Поднять сейчас» (туда же, куда поднятия по плану, не чаще',
-      'раза в полчаса) и «Снять».',
+      'раза в полчаса) и «🗑 Удалить все посты» — и первый, и все поднятия, везде сразу.',
       'Сервер перезапустился, пока реклама ждала очереди Threads, — через',
       'пять минут после старта выложу её туда сам и напишу.',
       '/threads — статистика аккаунта за сутки и неделю, в среднем на пост:',
@@ -2000,9 +2060,8 @@ async function sendHelp(chatId) {
       '',
       '«🔎 Найти» внизу экрана (или /find 6683) — нажмите и напишите телефон, номер',
       'объявления, ссылку или слова. Телефон, номер и ссылку узнаю и без кнопки.',
-      'Под найденным 🗑 — снять с сайта, из канала и из Threads (на ролик в Instagram',
-      'дам ссылку — удалить его через API нельзя), 🚫 — снять всё с этого номера и',
-      'больше не брать его посты из групп.',
+      'Под найденным 🗑 — снять с сайта, из канала, Threads и Instagram (у рекламы — все',
+      'её посты сразу), 🚫 — снять всё с этого номера и больше не брать его посты из групп.',
       '',
       '/whatsapp — WhatsApp-канал: подборки свежих вакансий 5 раз в день со второго',
       'номера. /whatsapp link — код, чтобы привязать номер; /whatsapp now — подборка сейчас;',
@@ -2508,7 +2567,7 @@ async function onCallback(query) {
     return;
   }
 
-  // «🗑 Снять» из карточки рекламы — сначала вопрос (см. confirmRemoveView).
+  // «🗑 Удалить все посты» из карточки рекламы — сначала вопрос (см. confirmRemoveView).
   if (action === 'ax') {
     const ad = await imports.get(Number(rawId));
     if (!ad || ad.status !== 'published') {
@@ -2517,6 +2576,17 @@ async function onCallback(query) {
     }
     await tg.answerCallbackQuery(query.id);
     await show(chatId, menu.confirmRemoveView(ad, Number(arg2) || 0), messageId);
+    return;
+  }
+
+  // «🗑 Удалить оставшиеся» под отчётом: площадка в тот раз не ответила или ключу только что дали право.
+  if (action === 'ap') {
+    const ad = await imports.get(Number(rawId));
+    await tg.answerCallbackQuery(query.id, ad ? 'Удаляю' : 'Объявление не найдено');
+    if (!ad) return;
+    const { lines, left } = await adRemoval.run(ad);
+    const head = `🗑 <b>${tg.esc((ad.parsed && ad.parsed.title) || 'без названия')}</b>`;
+    await tg.editMessageText(chatId, messageId, [head, ...lines].join('\n'), adRemoval.leftKeyboard(ad.id, left));
     return;
   }
 
@@ -2720,15 +2790,17 @@ async function onCallback(query) {
     try {
       await imports.remove(id);
       await tg.answerCallbackQuery(query.id, asSpam ? 'Снимаю и запоминаю номер' : 'Снимаю объявление');
-      const lines = [`🗑 <b>${tg.esc(row.parsed.title || 'без названия')}</b>`, ...(await unpublishLines(row))];
+      const report = await unpublishReport(row);
+      const lines = [`🗑 <b>${tg.esc(row.parsed.title || 'без названия')}</b>`, ...report.lines];
       if (asSpam && row.parsed.phone) {
         await blocklist.add([row.parsed.phone], `админ отметил спамом: ${String(row.parsed.title || '').slice(0, 120)}`);
         lines.push(
           `🚫 Номер ${tg.esc(row.parsed.phone)} — в чёрном списке на ${blocklist.DEFAULT_DAYS} дней: посты с ним из групп больше не беру.`
         );
       }
-      if (action === 'del' || action === 'spm') await tg.editMessageText(chatId, messageId, lines.join('\n'));
-      else await tg.sendMessage(chatId, lines.join('\n'));
+      const extra = adRemoval.leftKeyboard(id, report.left);
+      if (action === 'del' || action === 'spm') await tg.editMessageText(chatId, messageId, lines.join('\n'), extra);
+      else await tg.sendMessage(chatId, lines.join('\n'), extra);
     } catch (err) {
       await tg.answerCallbackQuery(query.id, err.message.slice(0, 190));
     }
@@ -2825,9 +2897,37 @@ function threadsLine(t) {
   // Отказ по правам — не сбой: у токена нет threads_delete. Говорим, что
   // сделать с постом сейчас и как сделать, чтобы дальше бот удалял сам.
   if (t.permission) {
-    return `🧵 Threads: ${open} и удалите. Сам удалить не могу — у ключа Threads нет разрешения threads_delete (как его добавить — в README, «Снятие объявления»).`;
+    return `🧵 Threads: ${open} и удалите. Сам удалить не могу — у ключа Threads нет разрешения threads_delete (как его добавить — в README, «Ключи для удаления»).`;
   }
   return `⚠️ Threads не отдал пост (${tg.esc(t.reason)}) — ${open} и удалите вручную.`;
+}
+
+// Пост в Threads и ролик обычного объявления. В ролике обычно три объявления (см. video.js): удалить его —
+// снять и соседей, которых никто не просил убирать. Поэтому сами удаляем только ролик без соседей; не
+// узнали, есть ли они, — не удаляем.
+async function listingPostLines(row) {
+  const others = row.instagram_media_id
+    ? await imports.othersInReel(row.instagram_media_id, row.id).catch(() => null)
+    : 0;
+  const away = await social.unpublish({
+    threadsPostId: row.threads_post_id,
+    instagramMediaId: row.instagram_media_id,
+    keepReel: others !== 0,
+  });
+  const lines = away.threads ? [threadsLine(away.threads)] : [];
+  if (!away.instagram) return lines;
+  if (away.instagram.removed) return [...lines, '📸 Ролик в Instagram удалён.'];
+  lines.push(
+    away.instagram.link
+      ? `📸 Instagram: <a href="${away.instagram.link}">откройте пост</a> и удалите.`
+      : '📸 Instagram: пост остался, удалите его в приложении.'
+  );
+  if (others) {
+    lines.push(
+      `   В этом ролике ещё ${others} ${plural(others, ['объявление', 'объявления', 'объявлений'])} — удаляйте, только если и они уже не нужны.`
+    );
+  }
+  return lines;
 }
 
 // Куда объявление ушло, оттуда его и снимаем. Автор пишет «нашли людей» — и
@@ -2835,11 +2935,13 @@ function threadsLine(t) {
 // по-прежнему приводит к нему звонящих.
 //
 // Пост в канале удаляет сам бот: он его и публиковал, а Telegram разрешает боту
-// убирать свои сообщения там, где он админ. Threads снимает social.unpublish.
-// Ролик в Instagram остаётся — на него даём прямую ссылку (почему именно так,
-// см. unpublish).
-async function unpublishLines(row) {
+// убирать свои сообщения там, где он админ. Threads и Instagram — social/removal.js: у обычного
+// объявления один пост и один ролик, у рекламы — ещё все поднятия (adRemoval.js).
+//
+// { lines, left }: left — сколько постов рекламы осталось, под отчётом тогда кнопка.
+async function unpublishReport(row) {
   const lines = ['Снято с сайта.'];
+  let left = 0;
 
   if (row.channel_message_id && CHANNEL_ID) {
     try {
@@ -2867,12 +2969,16 @@ async function unpublishLines(row) {
     }
   }
 
-  const away = await social.unpublish({
-    threadsPostId: row.threads_post_id,
-    instagramMediaId: row.instagram_media_id,
-  });
-
-  if (away.threads) lines.push(threadsLine(away.threads));
+  if (row.is_ad) {
+    // Сначала отмена: поднятие, которое ещё не вышло, не должно выйти посреди удаления.
+    const cancelled = await adRaises.cancel(row.id).catch(() => 0);
+    if (cancelled) lines.push(`🔁 Поднятия отменены: ${cancelled}.`);
+    const posts = await adRemoval.run(row);
+    lines.push(...posts.lines);
+    left = posts.left;
+  } else {
+    lines.push(...(await listingPostLines(row)));
+  }
 
   // Выпуски «Утро», «Вечер» и другие: 20 и 21 декабря 2026 номер стоял и в них. Сами не удаляем —
   // в посте ещё четыре чужих объявления, — а говорим, где он остался.
@@ -2883,50 +2989,6 @@ async function unpublishLines(row) {
       `🧵 Номер есть ещё в выпуске «${tg.esc(post.title)}»${link ? `: <a href="${link}">откройте пост</a>` : ' в Threads'}. ` +
         `Там и другие объявления (${post.others}) — удаляйте, только если просят убрать номер.`
     );
-  }
-
-  if (away.instagram) {
-    // Ссылка кликабельная — в этом и смысл: искать ролик в ленте руками дольше,
-    // чем удалить его.
-    lines.push(
-      away.instagram.link
-        ? `📸 Instagram: <a href="${away.instagram.link}">откройте пост</a> и удалите — через API Meta нам этого не даёт.`
-        : '📸 Instagram: пост остался, удалите его в приложении — через API Meta нам этого не даёт.'
-    );
-    // В ролике обычно три объявления (см. video.js): удалить его — снять из
-    // Instagram и соседей, которых никто не просил убирать.
-    const others = await imports.othersInReel(row.instagram_media_id, row.id).catch(() => 0);
-    if (others) {
-      lines.push(
-        `   В этом ролике ещё ${others} ${plural(others, ['объявление', 'объявления', 'объявлений'])} — удаляйте, только если и они уже не нужны.`
-      );
-    }
-  }
-
-  // Поднятия рекламы: ждущие отменяем, а их посты в Threads (и повторы
-  // кнопкой) удаляем вслед за первым — иначе снятая реклама висела бы в ленте
-  // ещё шестью постами.
-  if (row.is_ad) {
-    const cancelled = await adRaises.cancel(row.id).catch(() => 0);
-    if (cancelled) lines.push(`🔁 Поднятия отменены: ${cancelled}.`);
-    const campaign = await social.adTracker.byImport(row.id).catch(() => null);
-    const repeats = campaign
-      ? (await social.adTracker.postsOf(campaign.id).catch(() => [])).filter(
-          (p) => String(p.threads_post_id) !== String(row.threads_post_id)
-        )
-      : [];
-    let removed = 0;
-    for (const post of repeats) {
-      const away = await social.unpublish({ threadsPostId: post.threads_post_id });
-      if (away.threads && away.threads.removed) removed += 1;
-    }
-    if (repeats.length) {
-      lines.push(
-        removed === repeats.length
-          ? `🧵 Повторы в Threads удалены: ${removed}.`
-          : `⚠️ Повторы в Threads удалены не все: ${removed} из ${repeats.length} — остальные уберите вручную.`
-      );
-    }
   }
 
   // Реклама в группах Telegram: ждущие посты отменяем, вышедшие удаляем.
@@ -2945,7 +3007,7 @@ async function unpublishLines(row) {
   // Ни одного поста в базе: объявление вышло до того, как бот начал их
   // запоминать, либо на площадки не уезжало вовсе.
   if (lines.length === 1) lines.push('Постов на площадках за этим объявлением не записано.');
-  return lines;
+  return { lines, left };
 }
 
 // Поднять отложенное после перезапуска. Зовётся один раз при старте бота
@@ -3310,6 +3372,7 @@ function startWatchers() {
   // Требуем здесь, а не в шапке: staleListings тянет базу, а bot.js грузят и тесты без неё.
   require('../staleListings').setOnClosed(markClosedPosts);
   social.setOpenCheck(require('../moderation').isOpen);
+  leader.whenLeader('ключи удаления', () => social.removalKeys.start(feedStats, notifyAdmins));
   leader.whenLeader('заявки', () => social.leads.start({ onLead, onDenied: onLeadsDenied }));
   dm.start({ publish: publishFromDm, admin: onDmEvent });
   // Следом за сводкой — «Кому написать», если включено (OUTREACH=on, см. menu.js): админ открывает её и так,
@@ -3422,7 +3485,7 @@ async function boostAd(chatId, campaignId) {
   const waiting = social.postToThreads(
     { text: campaign.threads_text, media, card },
     campaign.title,
-    { chatId, campaignId: campaign.id, ad: true },
+    { chatId, campaignId: campaign.id, importId: campaign.import_id, ad: true },
     { priority: true }
   );
   if (waiting === null) {

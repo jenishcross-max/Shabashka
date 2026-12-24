@@ -3,6 +3,7 @@ const card = require('./card');
 const hosting = require('./hosting');
 const instagram = require('./instagram');
 const threads = require('./threads');
+const removal = require('./removal');
 const net = require('./net');
 const quota = require('./quota');
 const { clean, unitText } = require('../salaryUnit');
@@ -593,13 +594,14 @@ async function runBatch(batch, opts = {}) {
   // объявление иначе стояло бы за всеми.
   const instagramResult = await scheduleInstagram(job, job.priority);
   const failed = instagramResult.posted ? [] : ['instagram'];
+  // И в задание для повтора: по ним бот запишет, чей это пост (см. onRetried в bot.js).
+  job.contexts = entries.map((entry) => entry.ctx);
 
   if (!reelHandler) return;
   await reelHandler({
     ...job,
     instagram: instagramResult,
     threads: null,
-    contexts: entries.map((entry) => entry.ctx),
     retryId: failed.length ? remember(job, failed) : null,
   });
 }
@@ -883,7 +885,7 @@ function scheduleThreads(item, title, ctx, priority = false) {
   const skip = priority ? null : async () => ((await isClosed(item.link)) ? CLOSED : null);
   paceThreads(() => post('threads', () => publishToThreads(item)), { priority, skip })
     .then(async (result) => {
-      const retryId = result.posted || result.closed ? null : remember({ threadsItem: item, priority }, ['threads']);
+      const retryId = result.posted || result.closed ? null : remember({ threadsItem: item, priority, title, contexts: [ctx] }, ['threads']);
       if (threadsHandler) await threadsHandler({ ...result, title, ctx, retryId, text: item.text });
     })
     .catch((err) => console.error('Автопостинг (threads):', err));
@@ -1188,49 +1190,6 @@ async function limits() {
   return { instagram: ig, threads: th };
 }
 
-// Снять объявление с площадок. Зовётся, когда автор нашёл работника и попросил
-// убрать объявление: висит оно в четырёх местах сразу, и снятое с одного сайта
-// по-прежнему приводит людей к закрытой вакансии.
-//
-// В Threads пост удаляем сами. Ролик в Instagram — нет: удаление медиа Meta даёт
-// только приложениям на Facebook Login с разрешением instagram_manage_contents,
-// а мы работаем через Instagram Login. Поэтому возвращаем ссылку на пост — в
-// приложении это два касания вместо поисков ролика в ленте.
-//
-// Ни один отказ не считается провалом всего снятия: с сайта объявление к этому
-// моменту уже убрано, и оборванный запрос к Meta не повод об этом молчать.
-async function unpublish({ threadsPostId, instagramMediaId }) {
-  const result = { threads: null, instagram: null };
-
-  if (threadsPostId && threads.isConfigured()) {
-    try {
-      await threads.remove(threadsPostId);
-      result.threads = { removed: true };
-    } catch (err) {
-      // Не удалили — даём ссылку, чтобы удалить руками. Чаще всего это отказ по
-      // правам: удаление требует разрешения threads_delete, которого у старых
-      // токенов нет, а ссылку отдаёт и токен без него.
-      const link = await threads.permalink(threadsPostId).catch(() => '');
-      result.threads = {
-        removed: false,
-        reason: err.message,
-        permission: threads.isPermissionError(err),
-        link,
-      };
-    }
-  }
-
-  if (instagramMediaId && instagram.isConfigured()) {
-    try {
-      result.instagram = { link: await instagram.permalink(instagramMediaId) };
-    } catch (err) {
-      result.instagram = { link: '', reason: err.message };
-    }
-  }
-
-  return result;
-}
-
 // Что написано в постах сейчас: { threads, instagram }, у каждого { text, link }. null — не спросить
 // (площадка не настроена, поста нет) или не ответила.
 async function postTexts({ threadsPostId, instagramMediaId }) {
@@ -1249,7 +1208,9 @@ module.exports = {
   shareStory,
   raiseAd,
   postToThreads,
-  unpublish,
+  unpublish: removal.unpublish,
+  removePosts: removal.removePosts,
+  removalKeys: require('./removalKeys'),
   shareDigest,
   flushNow,
   startReleases,

@@ -135,6 +135,23 @@ async function cancel(importId) {
   return result.rowCount || 0;
 }
 
+// Посты, которые вышли у рекламы после первого: повторы в Threads записаны в кампании, ролики Instagram —
+// только в результатах поднятий.
+async function postIds(importId) {
+  const [posts, raised] = await Promise.all([
+    db.query(
+      'SELECT p.threads_post_id AS id FROM ad_posts p JOIN ad_campaigns c ON c.id = p.campaign_id WHERE c.import_id = $1 ORDER BY p.id',
+      [importId]
+    ),
+    db.query(
+      "SELECT result->'threads'->>'id' AS threads, result->'instagram'->>'id' AS instagram FROM ad_raises WHERE import_id = $1 AND result IS NOT NULL ORDER BY id",
+      [importId]
+    ),
+  ]);
+  const ids = (list, key) => list.rows.map((row) => row[key]).filter(Boolean);
+  return { threads: [...ids(posts, 'id'), ...ids(raised, 'threads')], instagram: ids(raised, 'instagram') };
+}
+
 // Срок продления — как у новой рекламы. Поднятия в настройках выключены — всё
 // равно стандартный: продлевают, когда рекламодатель уже заплатил.
 const period = (plan) => ({
@@ -264,7 +281,15 @@ async function share(listing, chatId, to, deps) {
   if (shared.instagram && shared.instagram.posted && !listing.instagram_media_id) {
     await imports.setPosts(listing.id, { instagramMediaId: shared.instagram.id }).catch(() => {});
   }
-  return { threads: brief(shared.threads), instagram: brief(shared.instagram), note: notes.join('; ') || null };
+  const result = { threads: brief(shared.threads), instagram: brief(shared.instagram), note: notes.join('; ') || null };
+  // Пока пост ждал очереди площадки, рекламу могли снять: вышедшее убираем следом.
+  const now = await imports.get(listing.id);
+  if (now && now.status === 'rejected') {
+    const ids = (r) => (r && r.posted ? [r.id] : []);
+    await social.removePosts({ threads: ids(shared.threads), instagram: ids(shared.instagram) });
+    return { ...result, gone: true, note: 'рекламу сняли' };
+  }
+  return result;
 }
 
 // deps: { report(chatId, text), siteLink(listing) } — из bot.js; to — куда
@@ -287,6 +312,10 @@ async function raiseOne(row, deps, to, { manual = false } = {}) {
   if (to.threads || to.instagram) {
     const shared = await share(listing, row.chat_id, to, deps);
     Object.assign(result, { threads: shared.threads, instagram: shared.instagram, note: shared.note });
+    if (shared.gone) {
+      await finish(row, 'cancelled', result);
+      return;
+    }
   }
 
   if (to.groups) {
@@ -456,7 +485,7 @@ async function resendStuck(deps, startedAt = STARTED_AT) {
   for (const listing of list) {
     try {
       const result = await resend(listing, listing.tg_chat_id, deps);
-      await deps.report(listing.tg_chat_id, resendText(listing, result, { restarted: true }));
+      if (!result.gone) await deps.report(listing.tg_chat_id, resendText(listing, result, { restarted: true }));
     } catch (err) {
       console.error('[поднятия] застрявшая реклама:', err.message);
     }
@@ -497,7 +526,8 @@ async function raiseNow(importId, chatId, deps) {
   const listing = await imports.get(importId);
   const { mode } = await nowMode(listing);
   if (mode === 'resend') {
-    await deps.report(chatId, resendText(listing, await resend(listing, chatId, deps)));
+    const result = await resend(listing, chatId, deps);
+    if (!result.gone) await deps.report(chatId, resendText(listing, result));
   } else if (mode === 'raise') {
     const { rows: started } = await db.query(
       `INSERT INTO ad_raises (import_id, chat_id, due_at, status) VALUES ($1, $2, NOW(), 'running') RETURNING *`,
@@ -545,6 +575,7 @@ module.exports = {
   rows,
   summarize,
   cancel,
+  postIds,
   extend,
   period,
   renewal,

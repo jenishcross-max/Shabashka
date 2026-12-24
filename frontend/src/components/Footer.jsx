@@ -52,6 +52,9 @@ export default function Footer() {
           <h4>Информация</h4>
           <ul>
             <li>
+              <Link to="/ubrat">Как убрать объявление</Link>
+            </li>
+            <li>
               <Link to="/terms">Условия использования</Link>
             </li>
             <li>

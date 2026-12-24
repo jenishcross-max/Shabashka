@@ -86,6 +86,7 @@ const requireSrc = install({
     threadsConfigured: () => false,
 
     quota: { used: () => 0, dailyLimit: () => 8, hardLimit: () => 10, RESERVE: 2, adLimit: () => 100 },
+    removalKeys: { lines: async () => ['🗑 Удаление постов рекламы:', '🧵 Threads — ✅ удаляю сам'], start: () => {} },
     limits: async () => ({
       instagram: { used: 4, total: 100 },
       threads: { used: 1, total: 250 },
@@ -223,6 +224,7 @@ test('/limits показывает и норму Meta, и свой потоло�
   assert.match(text, /не больше 10 публикаций за сутки/, 'свой потолок');
   assert.match(text, /Платная реклама по \/ad идёт сверх/);
   assert.match(text, /Сутки скользящие/);
+  assert.match(text, /Удаление постов рекламы:\n🧵 Threads — ✅ удаляю сам/);
 });
 
 test('/stats не падает и называет остаток нормы разбора', async () => {
