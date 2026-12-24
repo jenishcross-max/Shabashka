@@ -1,54 +1,47 @@
 const fs = require('fs');
 const path = require('path');
 
-// Музыку из библиотеки Instagram («тренды», оригинальные звуки) через API
-// подложить нельзя: аудиодорожку выбирают только вручную в приложении, а
-// опубликованный по API ролик уходит со своим звуком и уже не редактируется.
-// Поэтому свою фонотеку держим здесь и берём из неё случайный трек — ролики
-// подряд не звучат одинаково.
+// Музыку из библиотеки Instagram («тренды», оригинальные звуки) через API подложить нельзя:
+// дорожку выбирают только вручную в приложении, а ролик по API уходит со своим звуком. Поэтому
+// фонотека своя. Треки пишет tools/reel-music/make.js: 120 ударов в минуту, как и движение на
+// кадре. До 24 декабря 2026 играли треки Kevin MacLeod — владелец: «звуки так себе».
 const DIR = path.join(__dirname, '..', '..', 'assets', 'music');
-const EXTENSIONS = /\.(mp3|m4a|aac|ogg|wav)$/i;
 const LICENSE = 'CC BY 4.0 — creativecommons.org/licenses/by/4.0';
 
-let credits;
-
-function loadCredits() {
-  if (credits) return credits;
+let library;
+function load() {
+  if (library) return library;
   try {
-    credits = JSON.parse(fs.readFileSync(path.join(DIR, 'credits.json'), 'utf8'));
+    const credits = JSON.parse(fs.readFileSync(path.join(DIR, 'credits.json'), 'utf8'));
+    library = Object.entries(credits)
+      .map(([name, track]) => ({ ...track, file: path.join(DIR, name) }))
+      .filter((track) => fs.existsSync(track.file));
   } catch {
-    credits = {};
+    library = [];
   }
-  return credits;
+  return library;
 }
 
-// Возвращает { file, credit } либо null, если фонотека пуста.
+const oneOf = (list) => list[Math.floor(Math.random() * list.length)];
+
+// Обе музыки по очереди — так решил владелец. С какой начать, решает случай: бесплатный Render
+// перезапускается по нескольку раз в день, и иначе после каждого запуска звучала бы одна и та же.
+let last;
+
+// { file, style, credit } либо null, если фонотека пуста (ролик уйдёт только со звуками).
 //
-// credit — не украшение: треки под Creative Commons требуют называть автора, и
-// без этой строки в описании поста ролик можно снять по жалобе. Файл без записи
-// в credits.json считаем несвободным и просто не берём — молчаливый ролик
-// дешевле разбирательства с Instagram.
+// Файл без записи в credits.json не берём: чужую музыку без имени автора снимут по жалобе. У своей
+// (own) автора называть не нужно, credit — null.
 function pick() {
-  let files;
-  try {
-    files = fs.readdirSync(DIR).filter((name) => EXTENSIONS.test(name));
-  } catch {
-    return null; // папки нет — ролик уйдёт с тишиной, это не повод падать
-  }
-
-  const known = loadCredits();
-  const usable = files.filter((name) => known[name]);
-  if (!usable.length) return null;
-
-  const name = usable[Math.floor(Math.random() * usable.length)];
-  const { title, author, source } = known[name];
-
-  return {
-    file: path.join(DIR, name),
-    // «фрагмент» — обязательная по лицензии отметка о том, что трек изменён:
-    // в ролик уходит обрезанный и выровненный по громкости кусок, не оригинал.
-    credit: `♪ ${title} — ${author} (${source}), фрагмент\nЛицензия ${LICENSE}`,
-  };
+  const tracks = load();
+  if (!tracks.length) return null;
+  const styles = [...new Set(tracks.map((track) => track.style))];
+  const at = styles.indexOf(last);
+  last = at < 0 ? oneOf(styles) : styles[(at + 1) % styles.length];
+  const { file, style, own, title, author, source } = oneOf(tracks.filter((track) => track.style === last));
+  // «фрагмент» — отметка, которую требует лицензия: в ролик уходит обрезанный кусок.
+  const credit = own ? null : `♪ ${title} — ${author} (${source}), фрагмент\nЛицензия ${LICENSE}`;
+  return { file, style, credit };
 }
 
 module.exports = { pick };

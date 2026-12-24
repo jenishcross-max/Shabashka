@@ -7,6 +7,7 @@ const crypto = require('crypto');
 
 const card = require('./card');
 const music = require('./music');
+const sound = require('./sound');
 const { payText } = require('../salaryUnit');
 const students = require('../students');
 const { headOf, lookOf } = require('../morning');
@@ -63,6 +64,21 @@ function build(items, opts) {
   return next;
 }
 
+// Музыка (вход 2) и звуки (вход 1) одной дорожкой. Треки выровнены по громкости заранее, поэтому
+// множители общие. Перед концовкой музыка на полудар затихает — вжух и «Номер — на сайте» слышно.
+//
+// amix делит громкость поровну между входами, отсюда volume=2 после него: normalize=0 появился в
+// ffmpeg позже, чем собран наш (@ffmpeg-installer, 2018 год).
+function soundMix({ seconds, quiet: [from, to] }, withMusic) {
+  const end = `afade=t=out:st=${(seconds - 0.35).toFixed(2)}:d=0.35`;
+  if (!withMusic) return `[1:a]${end}[a]`;
+  return [
+    `[2:a]volume='if(between(t,${from},${to}),0.15,1.12)':eval=frame[music]`,
+    '[1:a]volume=0.75[effects]',
+    `[music][effects]amix=inputs=2:duration=shortest,volume=2,${end},alimiter=limit=0.89:level=0[a]`,
+  ].join(';');
+}
+
 // Возвращает { buffer, credit } — mp4 и строку об авторе трека для подписи к
 // посту. Файл кладём во временную папку и убираем за собой: на Render диск
 // эфемерный, но за время жизни процесса мусор бы копился.
@@ -70,45 +86,34 @@ async function encode(items, opts) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'shabashka-reel-'));
   try {
     const out = path.join(dir, 'reel.mp4');
-    const renderer = card.createRenderer(items, opts);
+    const renderer = await card.createRenderer(items, opts);
     const track = music.pick();
+    const effects = path.join(dir, 'effects.wav');
+    await fs.writeFile(effects, sound.effects(renderer.cues, renderer.seconds));
 
     const args = [
       '-y',
       '-f', 'rawvideo', '-pix_fmt', 'rgba',
       '-s', `${card.W}x${card.H}`, '-r', String(card.FPS),
       '-i', 'pipe:0',
+      '-i', effects,
     ];
-
-    if (track) {
-      // Трек может быть короче ролика — зацикливаем и обрезаем по видео.
-      args.push('-stream_loop', '-1', '-i', track.file);
-    } else {
-      // Instagram отклоняет ролики без звуковой дорожки, поэтому подкладываем тишину
-      args.push('-f', 'lavfi', '-t', String(renderer.seconds),
-        '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
-    }
+    // Трек может быть короче ролика — зацикливаем и обрезаем по видео.
+    if (track) args.push('-stream_loop', '-1', '-i', track.file);
 
     args.push(
-      '-map', '0:v', '-map', '1:a',
+      '-filter_complex', soundMix(renderer, Boolean(track)),
+      '-map', '0:v', '-map', '[a]',
       // Один поток вместо потока на ядро. libx264 держит свой набор буферов кадров
       // на каждый поток, а на 512 МБ бесплатного Render многопоточное кодирование
       // упирается в лимит памяти, и процесс убивают (137).
       '-threads', '1',
       '-c:v', 'libx264', '-preset', 'veryfast',
       '-pix_fmt', 'yuv420p', '-r', String(card.FPS), '-g', String(card.FPS * 2),
-      '-c:a', 'aac', '-b:a', '96k', '-ac', '2', '-ar', '44100', '-shortest',
-      '-movflags', '+faststart'
+      '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100', '-shortest',
+      '-movflags', '+faststart',
+      out
     );
-
-    if (track) {
-      // Голоса в ролике нет, перекрывать музыке нечего — стоит она заметно
-      // громче типичного фона. Треки в фонотеке уже выровнены по громкости при
-      // нарезке, поэтому одного общего множителя хватает на всю папку.
-      args.push('-af', `volume=0.8,afade=t=in:st=0:d=0.8,afade=t=out:st=${renderer.seconds - 1.2}:d=1.2`);
-    }
-
-    args.push(out);
 
     await render(args, renderer);
     return { buffer: await fs.readFile(out), credit: track ? track.credit : null, coverMs: renderer.coverMs };
@@ -286,8 +291,8 @@ function caption(items, credit, opts = {}) {
   if (opts.crosspost) lines.push(opts.crosspost);
   // Зов подписаться — следом за зовом на сайт (см. follow.js); у рекламы его нет.
   if (opts.follow) lines.push(opts.follow);
-  // Автора трека называем обязательно: музыка в фонотеке под Creative Commons,
-  // и указание автора — условие, на котором её вообще можно использовать.
+  // Автора чужого трека называем обязательно: это условие лицензии. У своей музыки
+  // credit пустой (см. music.js).
   if (credit) lines.push('', credit);
   lines.push('', hashtagsFor(items, morning ? lookOf(morning.look).tag : ''));
 

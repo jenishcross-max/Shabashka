@@ -43,41 +43,39 @@ function pixel(buffer, x, y) {
   return { r: buffer[i], g: buffer[i + 1], b: buffer[i + 2] };
 }
 const isCoffee = ({ r, g, b }) => r < 110 && g < 90 && b < 80 && r >= b;
-const isPaper = ({ r, g, b }) => r > 220 && g > 220 && b > 210;
-// Суммы набраны янтарным — по ним и видно, что список уже на кадре.
-const isAmber = ({ r, g, b }) => r > 200 && g > 130 && g < 215 && b < 130;
-function amberIn(buffer, top, bottom) {
+const isInk = ({ r, g, b }) => r < 60 && g < 50 && b < 50;
+const isPlate = ({ r, g, b }) => (r > 240 && g > 240 && b > 240) || (r > 220 && g > 170 && b < 120);
+// Суммы — чёрным по белым плашкам. Тёмный фон чёрным не считаем: слева от буквы должна быть плашка.
+function inkIn(buffer, top, bottom) {
   let n = 0;
-  for (let y = top; y < bottom; y += 2) for (let x = 0; x < card.W; x += 2) if (isAmber(pixel(buffer, x, y))) n += 1;
+  for (let y = top; y < bottom; y += 2) {
+    for (let x = 140; x < 600; x += 2) if (isInk(pixel(buffer, x, y)) && isPlate(pixel(buffer, 118, y))) n += 1;
+  }
   return n;
 }
 
-test('утренний ролик открывается списком: все суммы видны с нулевого кадра', () => {
-  const reel = card.createRenderer(items, opts);
-  assert.ok(isCoffee(pixel(reel.frame(0), 20, 20)), 'свой «кофейный» фон, не кремовая бумага');
+test('утренний ролик открывается списком: все суммы видны с нулевого кадра', async () => {
+  const reel = await card.createRenderer(items, opts);
+  assert.ok(isCoffee(pixel(reel.frame(0), 20, 20)), 'свой «кофейный» фон, не цвет профессии');
   // Ряды списка — середина кадра (в точках холста 720×1280).
-  const atZero = amberIn(reel.frame(0), 380, 1000);
-  const atCover = amberIn(reel.frame(reel.coverMs / 1000), 380, 1000);
-  assert.ok(atZero > 500, `суммы на нулевом кадре: ${atZero}`);
+  const atZero = inkIn(reel.frame(0), 380, 1000);
+  const atCover = inkIn(reel.frame(reel.coverMs / 1000), 380, 1000);
+  assert.ok(atZero > 1500, `суммы на нулевом кадре: ${atZero}`);
   assert.ok(atZero >= atCover * 0.9, `на нулевом кадре не меньше, чем на обложке: ${atZero} против ${atCover}`);
 });
 
-test('обложка — кадр-список, а карточки после него короче обычных', () => {
-  const reel = card.createRenderer(items, opts);
-  const usual = card.createRenderer(items, { collection: 'Топ-5 по зарплате' });
-  assert.ok(reel.coverMs < card.MORNING_SECONDS * 1000, 'обложку берём с кадра-списка');
+test('обложка — кадр-список, и весь ролик не длиннее 28 секунд', async () => {
+  const reel = await card.createRenderer(items, opts);
   assert.ok(isCoffee(pixel(reel.frame(reel.coverMs / 1000), 20, 20)));
   assert.ok(reel.seconds <= 28, `утренний ролик не длиннее 28 с, а вышло ${reel.seconds}`);
-  assert.ok(reel.seconds < usual.seconds, 'короче прежнего, хотя добавился кадр-список');
-  assert.equal(usual.coverMs, card.COVER_AT * 1000, 'остальные ролики не тронуты');
-  // Первая карточка после списка — на прежней бумаге.
-  assert.ok(isPaper(pixel(reel.frame(card.MORNING_SECONDS + 3.0), 20, 1250)));
+  // После списка — карточка вакансии на цвете профессии, а не на «кофейном».
+  assert.ok(!isCoffee(pixel(reel.frame(7.5), 20, 1250)));
 });
 
-test('три строки вместо пяти — список не разваливается', () => {
+test('три строки вместо пяти — список не разваливается', async () => {
   const three = { ...morning, rows: morning.rows.slice(0, 3), head: 'Топ-3 вакансии дня по зарплате', note: '' };
-  const reel = card.createRenderer(items.slice(0, 3), { ...opts, morning: three });
-  assert.ok(amberIn(reel.frame(0), 380, 1000) > 300);
+  const reel = await card.createRenderer(items.slice(0, 3), { ...opts, morning: three });
+  assert.ok(inkIn(reel.frame(0), 380, 1000) > 1000);
 });
 
 test('подпись начинается той же шапкой, что утренний пост в Threads', () => {
@@ -117,8 +115,15 @@ test('в строке списка — должность без «Требуе�
   assert.equal(card.listTitle('Требуется'), 'Требуется', 'от названия должно что-то остаться');
 });
 
-test('на обложке подсвечена первая строка', () => {
-  assert.ok(card.MORNING_COVER_AT < card.MORNING_SECONDS / 5, 'подсветка ещё на первой строке');
+test('на обложке подсвечена первая строка, вторая — ещё нет', async () => {
+  const frame = await card.createRenderer(items, opts).then((reel) => reel.frame(reel.coverMs / 1000));
+  const amber = [];
+  for (let y = 380; y < 1000; y += 2) {
+    const { r, g, b } = pixel(frame, 640, y);
+    if (r > 220 && g > 170 && g < 215 && b < 120) amber.push(y);
+  }
+  assert.ok(amber.length > 20, 'янтарная плашка есть');
+  assert.ok(amber.at(-1) - amber[0] < 130, 'и она одна');
 });
 
 // 16 декабря 2026: тот же кадр-список — у «🌙 Вечера» (оплата за день) и у
@@ -126,14 +131,14 @@ test('на обложке подсвечена первая строка', () =>
 const evening = { ...morning, look: 'evening', head: 'Топ-5 с оплатой за день', note: '' };
 const dayOrders = { ...morning, look: 'orders', head: '5 свежих заказов', note: '' };
 
-test('вечер и подработка — тот же список, но свой цвет', () => {
-  const bg = (m) => {
-    const frame = card.createRenderer(items, { ...opts, morning: m }).frame(0);
-    assert.ok(amberIn(frame, 380, 1000) > 500, `${m.look}: суммы на нулевом кадре`);
+test('вечер и подработка — тот же список, но свой цвет', async () => {
+  const bg = async (m) => {
+    const frame = (await card.createRenderer(items, { ...opts, morning: m })).frame(0);
+    assert.ok(inkIn(frame, 380, 1000) > 1500, `${m.look}: суммы на нулевом кадре`);
     return pixel(frame, 20, 20);
   };
-  const night = bg(evening);
-  const green = bg(dayOrders);
+  const night = await bg(evening);
+  const green = await bg(dayOrders);
   assert.ok(night.b > night.r && night.b > night.g, `вечер — синий, а вышел ${JSON.stringify(night)}`);
   assert.ok(green.g > green.r && green.g > green.b, `подработка — зелёная, а вышла ${JSON.stringify(green)}`);
 });
