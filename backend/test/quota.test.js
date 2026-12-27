@@ -19,20 +19,32 @@ function fresh(env = {}) {
 
 // Пять мест сверху — истории (17 декабря 2026, см. telegram/stories.js): Meta может
 // считать их публикациями, и без этих мест они отнимали бы ролики.
-test('по умолчанию — сорок роликов, десять мест запаса и пять на истории', () => {
+test('по умолчанию — 55 мест, из них два в запасе под картинки', () => {
   const quota = fresh({ INSTAGRAM_DAILY_LIMIT: '' });
   assert.equal(quota.hardLimit(), 55);
-  assert.equal(quota.RESERVE, 10, 'запас — не больше десяти мест');
-  assert.equal(quota.dailyLimit(), 45);
+  assert.equal(quota.RESERVE, 2, 'запас — не больше двух мест');
+  assert.equal(quota.dailyLimit(), 53);
   // Маленький потолок — по-прежнему с запасом в пятую часть, а не в десяток.
   assert.equal(fresh({ INSTAGRAM_DAILY_LIMIT: '10' }).RESERVE, 2);
 });
 
 test('запас растёт вместе с потолком, но не съедает его целиком', () => {
-  assert.equal(fresh({ INSTAGRAM_DAILY_LIMIT: '50' }).dailyLimit(), 40);
-  assert.equal(fresh({ INSTAGRAM_DAILY_LIMIT: '100' }).dailyLimit(), 90);
+  assert.equal(fresh({ INSTAGRAM_DAILY_LIMIT: '5' }).dailyLimit(), 4);
+  assert.equal(fresh({ INSTAGRAM_DAILY_LIMIT: '50' }).dailyLimit(), 48);
+  assert.equal(fresh({ INSTAGRAM_DAILY_LIMIT: '100' }).dailyLimit(), 98);
   // Потолок в одну публикацию — вырожденный случай, но упасть на нём нельзя.
   assert.ok(fresh({ INSTAGRAM_DAILY_LIMIT: '1' }).dailyLimit() >= 1);
+});
+
+// 25–27 декабря 2026 обычные ролики не выходили вовсе. Meta даёт аккаунту 50 публикаций, запас был
+// десять, и ролики шли только до сорока. А сутки с картинками, рубриками и историями держались на
+// 45–49: каждая картинка занимала место, которое освободила прежняя, и ниже сорока счёт не опускался.
+test('обычный день — 47 публикаций из 50 от Meta — роликам не мешает', async () => {
+  const quota = fresh({ INSTAGRAM_DAILY_LIMIT: '' });
+  await quota.sync(async () => ({ used: 47, total: 50 }));
+  assert.ok(quota.take(), 'место под ролик есть');
+  assert.equal(quota.take(), false, 'последние два места — под картинки');
+  assert.ok(quota.take(quota.hardLimit()), 'картинка ещё проходит');
 });
 
 test('места кончаются на мягком потолке, а картинка добирает до жёсткого', () => {

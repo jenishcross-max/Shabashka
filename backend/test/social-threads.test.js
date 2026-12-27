@@ -85,7 +85,8 @@ const requireSrc = install({
       stories.push(url);
       return 'story';
     },
-    publishingLimit: async () => ({ used: 0, total: 100 }),
+    // Счётчик один на весь файл: при настоящих ста тестам в конце файла мест не хватало.
+    publishingLimit: async () => ({ used: 0, total: 1000 }),
     permalink: async () => '',
   },
   [at('social/card.js')]: {
