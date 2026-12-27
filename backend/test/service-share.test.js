@@ -1,4 +1,4 @@
-// Новая услуга сама выходит в соцсетях после «Подтвердить» (src/telegram/serviceShare.js). Владелец,
+// Новая услуга сама выходит в соцсетях после «Опубликовать» (src/telegram/serviceShare.js). Владелец,
 // 24.12.2026: «как только появятся новые услуги, сразу их публиковать», «не будешь публиковать фотку, а
 // просто будешь говорить: у нас появился новый мастер, его зовут Эрмек и так далее».
 const test = require('node:test');
@@ -104,9 +104,8 @@ test('подтвердили первую услугу — «новый маст
   assert.match(caption, /#шабашка/);
   assert.deepEqual(targets, ['threads', 'instagram']);
 
-  const [report] = deps.log.reports;
-  for (const part of ['Telegram-группа', 'WhatsApp-канал', 'WhatsApp-группа', 'Threads', 'Instagram', 'https://threads.test/threads-1', 'https://t.me/group/7']) assert.ok(report.includes(part), part);
-  assert.doesNotMatch(report, /❌/);
+  // Вышло везде — владельцу не пишем: он просил меньше сообщений (27 декабря 2026).
+  assert.deepEqual(deps.log.reports, []);
 });
 
 test('вторая услуга того же мастера — «новая услуга», а не «новый мастер»', async () => {
@@ -169,7 +168,6 @@ test('разметка в словах мастера пост в Telegram не 
   const deps = makeDeps();
   await publish(await submit(await master('<b>Иван')), deps);
   assert.ok(deps.log.telegram[0].includes('&lt;b&gt;Иван'));
-  assert.ok(deps.log.reports[0].includes('Шпаклёвка'));
 });
 
 test('одно место не ответило — остальные выходят, Threads и Instagram пробуем ещё раз', async () => {
@@ -188,11 +186,26 @@ test('одно место не ответило — остальные выхо�
   await publish(await submit(await master()), deps);
   assert.deepEqual(deps.log.social.map((job) => job.targets), [['threads', 'instagram'], ['threads'], ['threads']], 'второй раз — только туда, куда не вышло');
   assert.equal(deps.log.waits.length, 2);
-  const [first] = deps.log.reports;
-  assert.match(first, /❌ Telegram-группа: Telegram &lt;молчит&gt;/);
-  assert.match(first, /❌ WhatsApp-канал: номер не привязан/);
-  assert.match(first, /❌ Threads: занято[\s\S]*попробую ещё раз/i);
-  assert.match(deps.log.reports.at(-1), /✅ Threads/);
+  assert.equal(deps.log.reports.length, 1, 'одно сообщение — когда всё кончилось');
+  const [report] = deps.log.reports;
+  assert.match(report, /Шпаклёвка/);
+  assert.match(report, /❌ Telegram-группа: Telegram &lt;молчит&gt;/);
+  assert.match(report, /❌ WhatsApp-канал: номер не привязан/);
+  assert.match(report, /✅ Threads: https:/);
+  assert.match(report, /✅ Instagram: https:/);
+  assert.doesNotMatch(report, /занято|ещё раз/, 'Threads в итоге вышел');
+});
+
+test('Threads был занят, но со второй попытки вышло — владельца не беспокоим', async () => {
+  let calls = 0;
+  const deps = makeDeps();
+  deps.social = async (job) => {
+    calls += 1;
+    return Object.fromEntries(job.targets.map((name) => [name, name === 'threads' && calls < 2 ? { posted: false, reason: 'занято' } : { posted: true, id: '1' }]));
+  };
+  await publish(await submit(await master()), deps);
+  assert.equal(calls, 2);
+  assert.deepEqual(deps.log.reports, []);
 });
 
 test('услугу сняли, пока пост ждал очереди, — не повторяем', async () => {

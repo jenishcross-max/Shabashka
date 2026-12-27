@@ -115,7 +115,10 @@ test('сетевой найм, номер из чёрного списка и с
 // 12 декабря 2026: новый аккаунт со ссылкой в тексте проходил фильтр и выходил в
 // Threads и Instagram от имени Шабашки. Теперь новых работодателей и вакансии со
 // ссылками сперва видит админ — карточкой с кнопками.
-test('новый автор и ссылка — карточка админу, раздача только по кнопке', async () => {
+//
+// 27 декабря 2026: вопрос «раздать?» приходил на каждую, владелец ни разу не нажал «Раздать» и попросил меньше
+// сообщений. Теперь такая вакансия молча остаётся на сайте, а карточки открываются из меню.
+test('новый автор и ссылка — без вопроса, раздача только из меню', async () => {
   const { rows } = await db.query(
     `INSERT INTO users (name, email, phone, password_hash, email_verified, role)
      VALUES ('Новый', 'boss4@test.kg', '+996700007004', 'x', true, 'customer') RETURNING id`
@@ -138,9 +141,14 @@ test('новый автор и ссылка — карточка админу, �
   const first = await vacancy('Официант', owner);
   assert.equal(await siteShare.share(first, reviewDeps), false, 'новый автор сам не уходит');
   assert.equal(spread.length, 0);
-  assert.equal(cards.length, 2, 'карточка каждому админу');
+  assert.equal(cards.length, 0, 'сам бот не спрашивает');
+
+  await db.query('UPDATE vacancies SET created_at = created_at - INTERVAL \'30 days\' WHERE id <> $1', [first.id]);
+  assert.equal(await siteShare.show(1, reviewDeps), 1);
+  assert.deepEqual(cards.map((c) => c.chatId), [1], 'только тому, кто открыл');
+  assert.match(cards[0].text, /Официант/);
   assert.match(cards[0].text, /новый работодатель/);
-  assert.equal(cards[0].extra.reply_markup.inline_keyboard[0][0].callback_data, `sv:share:${first.id}`);
+  assert.deepEqual(cards[0].extra.reply_markup.inline_keyboard, [[{ text: '📣 Раздать', callback_data: `sv:share:${first.id}` }]]);
 
   const press = (action, id) =>
     siteShare.onCallback(
@@ -165,7 +173,9 @@ test('новый автор и ссылка — карточка админу, �
   cards.length = 0;
   const linked = { ...(await vacancy('Оператор', owner)), conditions: 'Подробнее пишите @hr_manager_kg' };
   assert.equal(await siteShare.share(linked, reviewDeps), false);
-  assert.match(cards[0].text, /ссылка, ник или почта/);
+  assert.equal(cards.length, 0);
+  assert.equal(await siteShare.show(1, reviewDeps), 1, 'розданные в списке не показываем');
+  assert.match(cards[0].text, /Оператор/);
   assert.equal(await press('skip', linked.id), true);
   assert.match(edits.at(-1), /Не раздавали/);
   assert.equal(spread.length, 2);
@@ -174,6 +184,7 @@ test('новый автор и ссылка — карточка админу, �
   await db.query(`UPDATE vacancies SET status = 'closed' WHERE id = $1`, [linked.id]);
   assert.equal(await press('share', linked.id), true);
   assert.match(edits.at(-1), /закрыта или снята/);
+  assert.equal(await siteShare.show(1, reviewDeps), 0, 'закрытых в списке нет');
   assert.equal(spread.length, 2);
 });
 

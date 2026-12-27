@@ -25,10 +25,11 @@ const { failText } = require('../connection');
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-// Часы сводки по Бишкеку. Ночью сервис спит (см. keepalive.js), так что
+// Часы сводки по Бишкеку: утром и вечером. Было четыре раза в день, но владелец попросил меньше сообщений
+// (27 декабря 2026), а «📊 Сводка» внизу экрана есть всегда. Ночью сервис спит (см. keepalive.js), так что
 // ставить их туда бесполезно. SUMMARY_HOURS=off — только по /stats.
 function parseHours(value) {
-  const raw = String(value ?? '9,13,17,21').trim();
+  const raw = String(value ?? '9,21').trim();
   if (!raw || raw === 'off') return [];
   return [...new Set(raw.split(',').map((s) => Number(s.trim())).filter((h) => Number.isInteger(h) && h >= 0 && h < 24))].sort(
     (a, b) => a - b
@@ -376,7 +377,7 @@ function problems({ n, models, productProblems }) {
 }
 
 // Короткая сводка. Чего сегодня не было, того нет и в тексте.
-function shortText({ title, n, published, delta, adRows, products: out, followers, broken }) {
+function shortText({ title, n, published, delta, adRows, products: out, followers, broken, waiting }) {
   const parts = (list) => list.filter(([, v]) => v).map(([label, v]) => `${label} ${num(v)}`).join(' · ');
   const kinds = parts([
     ['вакансий', n('grp.ok.vacancy')],
@@ -392,6 +393,7 @@ function shortText({ title, n, published, delta, adRows, products: out, follower
   const wrote = contacts(n, 'wa') + contacts(n, 'tel');
   return [
     title,
+    ...(waiting ? [`🛠 Ждут вашего решения: ${servicesText(waiting)}`] : []),
     `✅ Вышло ${num(published)}${delta === null ? '' : ` (+${num(delta)})`}${kinds ? `: ${kinds}` : ''}`,
     ...(wrote ? [`📞 Написали работодателю: ${num(wrote)}`] : []),
     ...followers,
@@ -403,13 +405,31 @@ function shortText({ title, n, published, delta, adRows, products: out, follower
   ].join('\n');
 }
 
-// Кнопка под короткой сводкой; разделы меню — в bot.js (sectionView).
-const MORE = { reply_markup: { inline_keyboard: [[{ text: '📋 Подробно', callback_data: 'm:statsfull' }]] } };
+// Кнопки под короткой сводкой; разделы меню — в bot.js (sectionView). waiting — сколько услуг мастеров ждут
+// владельца, их карточки пришлёт serviceReview.js.
+const servicesText = (count) => `${num(count)} ${plural(count, ['услуга', 'услуги', 'услуг'])}`;
+const buttons = (waiting = 0) => ({
+  reply_markup: {
+    inline_keyboard: [
+      ...(waiting ? [[{ text: `🛠 Решить: ${servicesText(waiting)}`, callback_data: 'sr:show:0:0' }]] : []),
+      [{ text: '📋 Подробно', callback_data: 'm:statsfull' }],
+    ],
+  },
+});
+const countWaiting = async (waiting) => {
+  try {
+    return waiting ? await waiting() : 0;
+  } catch (err) {
+    console.error('[сводка] сколько услуг ждут решения:', err.message);
+    return 0;
+  }
+};
 
 // Сводка целиком. previous — сколько вышло из групп к прошлой сводке: по нему
 // строка «+12 с прошлой сводки». extra — строки, которые знает только бот
-// (отложенные объявления).
-async function build({ now = Date.now(), previous = null, tech = false, title = null, extra = [] } = {}) {
+// (отложенные объявления). waiting() — сколько услуг ждут решения владельца.
+async function build({ now = Date.now(), previous = null, tech = false, title = null, extra = [], waiting: ask = null } = {}) {
+  const waiting = await countWaiting(ask);
   const [c, bot] = await Promise.all([
     feedStats.day(feedStats.today(now)).catch((err) => {
       console.error('[сводка] счётчики не прочитать:', err.message);
@@ -453,9 +473,10 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
   }
   if (n('adm.ok')) lines.push('', `✍️ Прислано вручную: ${num(n('adm.ok'))}`);
   // Вакансии, поданные на сайте, — в группу и соцсети (см. siteShare.js).
-  if (n('site.shared') || n('site.held')) {
+  if (n('site.shared') || n('site.held') || n('site.review')) {
     const held = n('site.held') ? ` · придержал фильтр: ${num(n('site.held'))}` : '';
-    lines.push('', `🌐 Вакансий с сайта разослано: ${num(n('site.shared'))}${held}`);
+    const kept = n('site.review') ? ` · только на сайте: ${num(n('site.review'))} (☰ Меню → ⋯ Ещё → 💼 Вакансии с сайта)` : '';
+    lines.push('', `🌐 Вакансий с сайта разослано: ${num(n('site.shared'))}${held}${kept}`);
   }
 
   const ads = await adBlock(n('ad.ok'));
@@ -540,8 +561,9 @@ async function build({ now = Date.now(), previous = null, tech = false, title = 
     products: mine.out,
     followers,
     broken: problems({ n, models: groq.models, productProblems: mine.problems }),
+    waiting,
   });
-  return { text: lines.join('\n'), short, grpOk };
+  return { text: lines.join('\n'), short, extra: buttons(waiting), grpOk };
 }
 
 // Отправить сводку, если пришёл её час и в этот час её ещё не было. Отметку
@@ -551,7 +573,7 @@ const SETTING = 'summary:last';
 
 // after — что прислать следом за сводкой (бот шлёт «Кому написать»). Его сбой
 // сводку не отменяет: она уже ушла, и второй раз её слать незачем.
-async function tick(send, { now = Date.now(), extra = () => [], after = null } = {}) {
+async function tick(send, { now = Date.now(), extra = () => [], after = null, waiting = null } = {}) {
   const hour = bishkekHour(now);
   if (!HOURS.includes(hour)) return false;
   const day = feedStats.today(now);
@@ -574,13 +596,14 @@ async function tick(send, { now = Date.now(), extra = () => [], after = null } =
   sentKey = key;
   try {
     const last = hour === HOURS[HOURS.length - 1];
-    const { short, grpOk } = await build({
+    const { short, extra: keys, grpOk } = await build({
       now,
       previous: stored && stored.day === day ? stored.grpOk : null,
       title: last ? `📊 Итог дня, ${clock(now)}` : null,
       extra: extra(),
+      waiting,
     });
-    await send(short, MORE);
+    await send(short, keys);
     await feedStats.setSetting(SETTING, JSON.stringify({ key, day, grpOk })).catch((err) =>
       console.error('[сводка] отметку не записать:', err.message)
     );
@@ -603,4 +626,4 @@ function start(send, opts = {}) {
   console.log(`[сводка] в ${HOURS.map((h) => `${h}:00`).join(', ')} по Бишкеку`);
 }
 
-module.exports = { MORE, build, tick, start, parseHours, modelLines, reserveOnly, clock, num, viewsWord, HOURS };
+module.exports = { build, tick, start, parseHours, modelLines, reserveOnly, clock, num, viewsWord, HOURS };

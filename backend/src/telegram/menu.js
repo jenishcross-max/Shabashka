@@ -101,7 +101,10 @@ function moreView() {
         { text: '🤖 Директ', callback_data: 'm:dm' },
       ],
       [
+        { text: '💼 Вакансии с сайта', callback_data: 'm:site' },
         { text: '🎬 Подборка с сайта', callback_data: 'm:top' },
+      ],
+      [
         { text: '⏩ Выпустить очередь', callback_data: 'm:now' },
       ],
       [

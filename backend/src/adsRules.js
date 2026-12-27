@@ -14,7 +14,7 @@ const spam = require('./spam');
 const KINDS = ['rent_out', 'rent', 'sell', 'buy', 'free', 'service', 'job_search'];
 const CATEGORIES = ['housing', 'rest', 'transport', 'tech', 'home', 'things', 'animals', 'other'];
 const PRICE_UNITS = ['total', 'day', 'month', 'hour'];
-// pending и rejected — только у услуг: ждёт «Подтвердить» в боте и отклонена (serviceRules.js).
+// pending и rejected — только у услуг: ждёт «Опубликовать» в боте и отклонена (serviceRules.js).
 const STATUSES = ['open', 'closed', 'removed', 'pending', 'rejected'];
 
 const MAX_PHOTOS = 6;

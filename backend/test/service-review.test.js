@@ -1,4 +1,4 @@
-// «Подтвердить» и «Отклонить» под новой услугой в боте (src/telegram/serviceReview.js).
+// «Опубликовать» и «Отклонить» под новой услугой в боте (src/telegram/serviceReview.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -73,7 +73,7 @@ test('карточка: фото, прайс, район, номер и две �
   for (const part of ['Шпаклёвка', '100 сом за м²', '1 500 сом за всё', 'Бишкек, Асанбай', '+996700123456', 'Нурлан', '&lt;b&gt;']) {
     assert.ok(text.replace(/\u00a0/g, ' ').includes(part), `${part}: ${text}`);
   }
-  assert.deepEqual(buttons(opts).map((b) => b.text), ['✅ Подтвердить', '❌ Отклонить']);
+  assert.deepEqual(buttons(opts).map((b) => b.text), ['✅ Опубликовать', '❌ Отклонить']);
   for (const b of buttons(opts)) assert.ok(Buffer.byteLength(b.callback_data) <= 64);
 });
 
@@ -88,11 +88,11 @@ test('фото не ушли — карточка всё равно приход
   assert.match(deps.log.sent[0].text, /cdn\.test\/u1\/a\.jpg/);
 });
 
-test('«Подтвердить» — на сайте, со ссылкой и возможностью снять', async () => {
+test('«Опубликовать» — на сайте, со ссылкой и возможностью снять', async () => {
   const deps = makeDeps();
   const ad = await pending();
   await review.announce(ad, deps);
-  assert.equal(await press(find(deps.log.sent[0].opts, /Подтвердить/), deps), true);
+  assert.equal(await press(find(deps.log.sent[0].opts, /Опубликовать/), deps), true);
   assert.equal((await repo.get(ad.id)).status, 'open');
   const { text, opts } = deps.log.edits.at(-1);
   assert.match(text, /На сайте/);
@@ -109,15 +109,18 @@ test('«Отклонить» спрашивает причину; её увид�
   const ask = deps.log.edits.at(-1);
   assert.ok(buttons(ask.opts).length >= 4);
   await press(find(ask.opts, /Назад/), deps);
-  assert.deepEqual(buttons(deps.log.edits.at(-1).opts).map((b) => b.text), ['✅ Подтвердить', '❌ Отклонить']);
+  assert.deepEqual(buttons(deps.log.edits.at(-1).opts).map((b) => b.text), ['✅ Опубликовать', '❌ Отклонить']);
 
   await press(find(ask.opts, /фото/i), deps);
   const row = await repo.get(ad.id);
   assert.equal(row.status, 'rejected');
   assert.match(row.review_note, /фото/);
-  assert.match(deps.log.edits.at(-1).text, /Не опубликована/);
-  // Нажал не туда — подтверждает отсюда же.
-  await press(find(deps.log.edits.at(-1).opts, /Подтвердить/), deps);
+  // 27 декабря 2026, владелец: «нажимаешь «Отклонить», снизу сразу «Опубликовать», и не понимаешь, подтвердить
+  // отказ или вернуть». Под отказом кнопка говорит, что будет, а не «подтвердить».
+  const after = deps.log.edits.at(-1);
+  assert.match(after.text, /Отклонена, на сайте её нет/);
+  assert.deepEqual(buttons(after.opts).map((b) => b.text), ['↩️ Вернуть и опубликовать']);
+  await press(find(after.opts, /Вернуть/), deps);
   assert.equal((await repo.get(ad.id)).status, 'open');
 });
 
@@ -126,7 +129,7 @@ test('мастер успел поменять услугу — старая к�
   const ad = await pending();
   await review.announce(ad, deps);
   await repo.update(ad.id, { title: 'Другое' }, { review: true });
-  await press(find(deps.log.sent[0].opts, /Подтвердить/), deps);
+  await press(find(deps.log.sent[0].opts, /Опубликовать/), deps);
   assert.equal((await repo.get(ad.id)).status, 'pending');
   assert.match(deps.log.edits.at(-1).text, /изменил/);
 });
@@ -140,16 +143,26 @@ test('удалённая услуга и чужие кнопки', async () => {
   assert.equal(await press('sv:share:5', deps), false);
 });
 
-test('забытые карточки приходят снова', async () => {
+// Раньше нерешённая услуга приходила заново после каждой сводки, одна — девять раз. Теперь в сводке строка с
+// кнопкой, а карточки — только по нажатию и только тому, кто нажал.
+test('нерешённые услуги: счёт для сводки и карточки по кнопке', async () => {
   await db.query('DELETE FROM ads');
-  const ad = await pending();
   const deps = makeDeps({ photoUrl: (path) => `https://cdn.test/${path}` });
-  // Только что подана — карточка уже пришла, второй не нужно.
-  assert.equal(await review.remind(deps), 0);
-  await db.query("UPDATE ads SET updated_at = NOW() - INTERVAL '3 hours' WHERE id = $1", [ad.id]);
-  assert.equal(await review.remind(deps), 1);
+  assert.equal(await review.waiting(), 0);
+  assert.equal(await press('sr:show:0:0', deps), true);
+  assert.match(deps.log.answers.at(-1), /Всё решено/);
+  assert.equal(deps.log.sent.length, 0);
+
+  for (let i = 0; i < 6; i += 1) await pending();
+  await repo.approve((await pending()).id, 0);
+  assert.equal(await review.waiting(), 6);
+  await press('sr:show:0:0', deps);
+  assert.match(deps.log.answers.at(-1), /5 из 6/);
+  assert.equal(deps.log.sent.length, 5);
+  assert.ok(deps.log.sent.every((s) => String(s.chatId) === '11'), 'второму админу не шлём');
   assert.match(deps.log.sent[0].text, /ждёт/i);
   assert.deepEqual(deps.log.albums[0].urls[0], 'https://cdn.test/u1/a.jpg');
+  assert.equal(deps.log.edits.length, 0, 'сводка с кнопкой остаётся как была');
 });
 
 // Заявки «Нужен мастер», которым никто не нашёлся, ждут новых мастеров (src/findMaster.js).
@@ -168,7 +181,7 @@ test('соцсети: владелец видит до решения, выйд�
   await db.query('UPDATE users SET telegram_id = 900 WHERE id = $1', [userId]);
   const yes = await pending({ share_ok: true });
   await review.announce(yes, deps);
-  assert.match(deps.log.sent.at(-1).text, /После «Подтвердить» выйдет и в соцсетях/);
+  assert.match(deps.log.sent.at(-1).text, /После «Опубликовать» выйдет и в соцсетях/);
   await review.announce(await pending(), deps);
   assert.match(deps.log.sent.at(-1).text, /Только на сайт/);
 
@@ -185,7 +198,7 @@ test('соцсети: владелец видит до решения, выйд�
 });
 
 // Threads ждёт своей очереди до десяти минут, а кнопка — нет.
-test('«Подтвердить» отвечает сразу, не дожидаясь постов; сбой поста её не роняет', async () => {
+test('«Опубликовать» отвечает сразу, не дожидаясь постов; сбой поста её не роняет', async () => {
   const ad = await pending({ share_ok: true });
   let posted = () => {};
   const posting = new Promise((resolve) => (posted = resolve));

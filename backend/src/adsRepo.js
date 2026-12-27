@@ -185,13 +185,14 @@ async function reject(id, round, note) {
   return rows.length ? get(id) : null;
 }
 
-// Ждут решения дольше часа: карточка могла не дойти или уехать вверх по чату.
+// Ждут решения владельца: карточка могла не дойти или уехать вверх по чату (serviceReview.js).
 async function waiting(limit) {
-  const { rows } = await db.query(
-    `${SELECT} WHERE ads.status = 'pending' AND ads.updated_at < NOW() - INTERVAL '1 hour' ORDER BY ads.id LIMIT $1`,
-    [limit]
-  );
+  const { rows } = await db.query(`${SELECT} WHERE ads.status = 'pending' ORDER BY ads.id LIMIT $1`, [limit]);
   return rows;
+}
+
+async function waitingCount() {
+  return one(await db.query("SELECT COUNT(*)::int AS n FROM ads WHERE status = 'pending'")).n;
 }
 
 async function bump(id) {
@@ -280,6 +281,7 @@ module.exports = {
   claimShare,
   reject,
   waiting,
+  waitingCount,
   bump,
   remove,
   mine,

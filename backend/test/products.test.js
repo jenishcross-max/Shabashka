@@ -218,6 +218,7 @@ test('расписание: только днём по Бишкеку и тол�
   const product = await store.create('По расписанию');
   await store.addText(product.id, 'Текст');
   await store.setEvery(product.id, 2);
+  shareResult = () => ({ threads: { posted: true, id: 't1' }, instagram: { posted: true, id: 'i1' } });
 
   const reports = [];
   const report = async (view) => {
@@ -230,9 +231,8 @@ test('расписание: только днём по Бишкеку и тол�
   // 14:00 по Бишкеку.
   await products.tick(report, Date.parse('2026-10-08T08:00:00Z'));
   assert.equal(shared.length, 1);
-  // По расписанию — только итог: «🚀 в очередь» нужно, когда кнопку нажал сам админ.
-  assert.equal(reports.length, 1, reports.join(' | '));
-  assert.doesNotMatch(reports[0], /🚀/);
+  // Вышло по расписанию — молчим: оно видно в сводке строкой «🛍 Продукты» (27 декабря 2026).
+  assert.deepEqual(reports, []);
   // Только что вышел — до срока через два дня больше не выходит.
   await products.tick(report, Date.parse('2026-10-08T08:10:00Z'));
   assert.equal(shared.length, 1);
@@ -242,6 +242,19 @@ test('расписание: только днём по Бишкеку и тол�
   store.rows.get(product.id).posted_at = '2026-10-01T00:00:00Z';
   await products.tick(report, Date.parse('2026-10-08T08:20:00Z'));
   assert.equal(shared.length, 1, 'на паузе сам не выходит');
+});
+
+test('по расписанию не вышло — сообщение приходит', async () => {
+  for (const id of [...store.rows.keys()]) store.rows.delete(id);
+  const product = await store.create('Не вышел');
+  await store.addText(product.id, 'Текст');
+  await store.setEvery(product.id, 2);
+  const reports = [];
+  shareResult = () => ({ threads: { posted: false, reason: 'Threads занят' }, instagram: { posted: true, id: 'i1' } });
+  await products.tick(async (view) => reports.push(view.text), Date.parse('2026-10-08T08:00:00Z'));
+  assert.equal(reports.length, 1);
+  assert.match(reports[0], /Threads занят/);
+  assert.doesNotMatch(reports[0], /🚀/);
 });
 
 test('несколько раз в день: выбор в расписании, выходы поровну на дневное окно', async () => {

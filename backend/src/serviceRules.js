@@ -1,6 +1,6 @@
 // Услуги с прайсом: «шпаклёвка — 100 сом за м²». Это те же объявления (таблица ads, kind = 'service'),
 // но с несколькими ценами, своими рубриками и проверкой: услугу с сайта видят все только после
-// «Подтвердить» в боте (владелец, 23 декабря 2026; см. telegram/serviceReview.js). Без базы, как и
+// «Опубликовать» в боте (владелец, 23 декабря 2026; см. telegram/serviceReview.js). Без базы, как и
 // adsRules.js. Подписи — для бота; у сайта такие же (frontend/src/services.js, сверяет его тест).
 // Рубрики — это группы работ из serviceWorks.js.
 const { GROUP_IDS: CATEGORIES, GROUP_LABELS: CATEGORY_LABELS } = require('./serviceWorks');
@@ -56,7 +56,7 @@ function missing(result, { needPhotos = true } = {}) {
 }
 
 // Отправлять ли правку на проверку. Цену, город и район мастер меняет сам, а слова, фото и номер —
-// только через владельца: иначе после «Подтвердить» можно было бы вписать что угодно.
+// только через владельца: иначе после «Опубликовать» можно было бы вписать что угодно.
 const names = (ad) => (ad.prices || []).map((row) => row.name);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function needsReview(before, after) {

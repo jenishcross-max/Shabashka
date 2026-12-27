@@ -21,12 +21,16 @@
 //
 // С 12 декабря 2026 вакансия уходит сама не всегда. Фильтр ловит знакомый спам,
 // но новый аккаунт с «заработком в телеграме» и ссылкой проходил его и выходил
-// в Threads и Instagram от имени Шабашки. Теперь админу приходит карточка с
-// кнопками «Раздать» и «Не раздавать», если:
+// в Threads и Instagram от имени Шабашки. Остаётся только на сайте, если:
 // - в тексте ссылка, ник или почта — так уводят людей с сайта;
 // - автор новый: его вакансии ещё не уходили в соцсети больше суток назад.
 // Постоянные работодатели по-прежнему идут сами — ручного времени на каждую
-// вакансию у владельца нет. Без ответа админа вакансия просто остаётся на сайте.
+// вакансию у владельца нет.
+//
+// До 27 декабря 2026 о каждой такой приходил вопрос «Раздать?»: из 22 вопросов
+// владелец на 15 ответил «Не раздавать», на остальные не ответил и попросил
+// меньше сообщений. Теперь бот не спрашивает; раздать можно из меню —
+// «⋯ Ещё → 💼 Вакансии с сайта» (show).
 const db = require('../db');
 const spam = require('../spam');
 const { isSeekerListing } = require('../seekers');
@@ -133,7 +137,7 @@ function cardText(v, why, deps) {
     '',
     esc(description.length > 700 ? `${description.slice(0, 700)}…` : description),
     '',
-    `На проверке: ${esc(why)}`,
+    ...(why ? [`Почему не ушла сама: ${esc(why)}`] : []),
     ...(deps.link ? [esc(deps.pretty ? deps.pretty(deps.link(v.id)) : deps.link(v.id))] : []),
     '',
     'Раздать в Telegram-группу, Threads и Instagram? На сайте она уже есть.',
@@ -143,26 +147,33 @@ function cardText(v, why, deps) {
 const keyboard = (id) => ({
   reply_markup: {
     inline_keyboard: [
-      [
-        { text: '📣 Раздать', callback_data: `sv:share:${id}` },
-        { text: '🙈 Не раздавать', callback_data: `sv:skip:${id}` },
-      ],
+      [{ text: '📣 Раздать', callback_data: `sv:share:${id}` }],
     ],
   },
 });
 
-async function announce(vacancy, why, deps) {
-  const text = cardText(vacancy, why, deps);
-  for (const adminId of deps.adminIds || []) {
-    await deps.send(adminId, text, keyboard(vacancy.id)).catch((err) => {
-      console.error(`[вакансии с сайта] карточка ${vacancy.id} → ${adminId}:`, err.message);
-    });
+// Открытые вакансии с сайта, которые в соцсети не уходили, — карточками тому, кто
+// открыл их в меню. Сколько показали.
+const SHOW_MAX = 5;
+const SHOW_DAYS = 14;
+async function show(chatId, deps) {
+  const { rows } = await db.query(
+    `SELECT v.* FROM vacancies v
+      WHERE v.status = 'open' AND NOT v.is_example AND v.created_at > NOW() - make_interval(days => $1)
+        AND NOT EXISTS (SELECT 1 FROM imported_listings il WHERE il.vacancy_id = v.id)
+      ORDER BY v.id DESC LIMIT $2`,
+    [SHOW_DAYS, SHOW_MAX]
+  );
+  for (const vacancy of rows) {
+    const why = (await held(vacancy)) || (await reviewReason(vacancy));
+    await deps.send(chatId, cardText(vacancy, why, deps), keyboard(vacancy.id));
   }
+  return rows.length;
 }
 
 // true — раздали. Ошибку не бросаем: вакансия уже на сайте, и сбой Telegram или
 // Meta не должен превращаться в ошибку размещения у работодателя.
-// deps.review — бот присылает сомнительные админу (см. reviewReason); без него
+// deps.review — новых и со ссылками не раздаём (см. reviewReason); без него
 // (старые вызовы) раздаём, как раньше.
 async function share(vacancy, deps) {
   try {
@@ -175,9 +186,7 @@ async function share(vacancy, deps) {
     }
     if ((await sharedToday(vacancy.user_id)) >= DAILY_LIMIT) return false;
     if (deps.review) {
-      const check = await reviewReason(vacancy);
-      if (check) {
-        await announce(vacancy, check, deps);
+      if (await reviewReason(vacancy)) {
         await feedStats.bump('site.review');
         return false;
       }
@@ -189,7 +198,8 @@ async function share(vacancy, deps) {
   }
 }
 
-// Кнопки под карточкой. true — наша.
+// Кнопки под карточкой. true — наша. «Не раздавать» — у карточек, присланных
+// раньше.
 async function onCallback(query, deps) {
   const [scope, action, rawId] = String(query.data || '').split(':');
   if (scope !== 'sv') return false;
@@ -224,4 +234,4 @@ async function onCallback(query, deps) {
   return true;
 }
 
-module.exports = { share, onCallback, reviewReason, DAILY_LIMIT };
+module.exports = { share, show, onCallback, reviewReason, DAILY_LIMIT };

@@ -191,11 +191,10 @@ const taskShareDeps = {
 };
 
 // Вакансии с сайта (см. siteShare.js): постоянных работодателей бот раздаёт сам,
-// новых и со ссылками — по кнопке админа.
+// новых и со ссылками — только из меню, «💼 Вакансии с сайта».
 const siteShareDeps = {
   review: true,
   spread: (importId, parsed, vacancy) => spreadSiteVacancy(importId, parsed, vacancy),
-  adminIds: [...ADMIN_IDS],
   send: (chatId, text, extra) => tg.sendMessage(chatId, text, extra),
   answer: (id, text) => tg.answerCallbackQuery(id, text),
   edit: (chatId, messageId, text) => tg.editMessageText(chatId, messageId, text),
@@ -222,7 +221,7 @@ const serviceShareDeps = {
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
 };
 
-// Услуги с сайта (см. serviceReview.js): выходят только после «Подтвердить».
+// Услуги с сайта (см. serviceReview.js): выходят только после «Опубликовать».
 const serviceReviewDeps = {
   adminIds: [...ADMIN_IDS],
   send: (chatId, text, extra) => tg.sendMessage(chatId, text, extra),
@@ -1029,8 +1028,8 @@ async function statsFullText() {
 
 // Короткая — её и открывают /stats и «📊 Сводка».
 async function statsView() {
-  const { short } = await summary.build();
-  return menu.withBack({ text: short, extra: summary.MORE });
+  const { short, extra } = await summary.build({ waiting: serviceReview.waiting });
+  return menu.withBack({ text: short, extra });
 }
 
 // Отложенные до лимита — только когда они есть: «отложено: 0» было бы шумом.
@@ -2424,7 +2423,7 @@ async function onCallback(query) {
   if (await taskShare.onCallback(query, taskShareDeps)) return;
   // «Раздать» под вакансией с сайта, которую бот не раздал сам (см. siteShare.js).
   if (await siteShare.onCallback(query, siteShareDeps)) return;
-  // «Подтвердить» и «Отклонить» под новой услугой (см. serviceReview.js).
+  // «Опубликовать» и «Отклонить» под новой услугой (см. serviceReview.js).
   if (await serviceReview.onCallback(query, serviceReviewDeps)) return;
   // «Убрать отзыв» о мастере (см. masterReviews.js).
   if (await masterReviews.onCallback(query, serviceReviewDeps)) return;
@@ -3398,8 +3397,8 @@ function startWatchers() {
   leader.whenLeader('сводка', () =>
     summary.start((text, extra) => tg.sendMessage(reportChat(), text, extra), {
       extra: pendingLines,
+      waiting: serviceReview.waiting,
       after: async () => {
-        await serviceReview.remind(serviceReviewDeps).catch((err) => console.error('[услуги] не напомнил:', err.message));
         if (menu.OUTREACH_ON) await outreach.send(reportChat(), subscriptionDeps, { quiet: true });
       },
     })
@@ -3410,7 +3409,7 @@ function startWatchers() {
   taskEvents.onCreated((task) => taskShare.announce(task, taskShareDeps));
   // Новая вакансия с сайта — в группу, Threads и Instagram (см. siteShare.js).
   vacancyEvents.onCreated((vacancy) => siteShare.share(vacancy, siteShareDeps));
-  // Новая услуга — карточка с фото и «Подтвердить» (см. serviceReview.js).
+  // Новая услуга — карточка с фото и «Опубликовать» (см. serviceReview.js).
   serviceEvents.onSubmitted((ad) => serviceReview.announce(ad, serviceReviewDeps));
   serviceEvents.onReviewed((review) => masterReviews.announce(review, serviceReviewDeps));
   leader.whenLeader('продукты', () =>
@@ -3581,6 +3580,10 @@ async function openSection(chatId, section, messageId = null) {
   if (section === 'now') return onFlushCommand(chatId);
   if (section === 'help') return sendHelp(chatId);
   if (section === 'find') return findListing.prompt(chatId, findDeps);
+  if (section === 'site') {
+    const shown = await siteShare.show(chatId, siteShareDeps);
+    return shown ? null : tg.sendMessage(chatId, '💼 Все вакансии с сайта за две недели уже вышли в соцсетях или закрыты.');
+  }
   const view = await sectionView(section);
   if (view) await show(chatId, view, messageId);
   return null;

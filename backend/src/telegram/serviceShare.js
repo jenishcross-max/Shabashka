@@ -4,7 +4,7 @@
 //
 // Только слова: ни номера, ни фото мастера (его же решение). Instagram без картинки пост не берёт — там
 // карточка с теми же словами (card.js). О постах мастер предупреждён в форме и может отказаться (share_ok).
-// Одна услуга — один пост: правка и повторное «Подтвердить» его не повторяют (adsRepo.claimShare).
+// Одна услуга — один пост: правка и повторное «Опубликовать» его не повторяют (adsRepo.claimShare).
 const repo = require('../adsRepo');
 const card = require('../social/card');
 const { weight, THREADS_LIMIT } = require('../social/video');
@@ -82,7 +82,8 @@ async function share(raw, deps) {
   const html = esc(textOf(ad, { first, link: '\u0001' })).replace('\u0001', () => `<a href="${esc(tag(url, 'telegram'))}">${esc(address)}</a>`);
   await publish(
     {
-      title: `📣 <b>${esc(ad.title)}</b> — в соцсетях`,
+      title: `📣 <b>${esc(ad.title)}</b> — вышло не везде`,
+      onlyProblems: true,
       telegram: html,
       whatsapp: textOf(ad, { first, link: deps.pretty(tag(url, 'whatsapp')) }),
       picture: () => (deps.picture || picture)(ad, { first, link: address }),

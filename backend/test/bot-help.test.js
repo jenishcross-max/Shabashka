@@ -262,6 +262,12 @@ test('/limits показывает и норму Meta, и свой потоло�
   assert.match(text, /Удаление постов рекламы:\n🧵 Threads — ✅ удаляю сам/);
 });
 
+test('«💼 Вакансии с сайта» в меню: раздавать нечего — так и говорим', async () => {
+  tg.clear();
+  await bot.handleUpdate({ callback_query: { id: 'q', data: 'm:site', from: { id: 1 }, message: { chat: { id: 1 }, message_id: 5 } } });
+  assert.match(tg.sent.at(-1), /Все вакансии с сайта за две недели уже вышли/);
+});
+
 test('/stats не падает и называет остаток нормы разбора', async () => {
   tg.clear();
   await say('/stats');

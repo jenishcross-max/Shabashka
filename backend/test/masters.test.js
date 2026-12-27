@@ -104,7 +104,7 @@ test('своё фото — по желанию: без него мастер т
   assert.equal(master.name, 'Без фото');
 });
 
-test('фото мастера видно всем только после «Подтвердить»', async () => {
+test('фото мастера видно всем только после «Опубликовать»', async () => {
   const user = await person('Нурлан');
   // Снимок работы вместо лица и чужой файл не годятся.
   assert.equal((await call('/ads', { as: user, body: service(user, { owner_photo: path(user, 1) }) })).status, 400);
@@ -215,7 +215,7 @@ test('карточка в боте: фото мастера первым и пр
   assert.match(log.sent[0].text, /Есть мастер с таким именем/);
   assert.ok(log.sent[0].text.includes(`site/mastera/${user.id}`));
 
-  // Тот же номер в другом аккаунте — «Подтвердить» объясняет, почему не вышло.
+  // Тот же номер в другом аккаунте — «Опубликовать» объясняет, почему не вышло.
   const c = await person('Марат');
   const d = await person('Мирлан');
   const one = await submit(c);
@@ -343,7 +343,7 @@ test('список мастеров: рубрика, поиск, без откр
   assert.equal((await call(`/masters/${blocked.id}`)).status, 404);
 });
 
-test('отклонили после «Подтвердить» — страницы мастера тоже нет', async () => {
+test('отклонили после «Опубликовать» — страницы мастера тоже нет', async () => {
   const { user, ad } = await newMaster('Подозрительный');
   await adsRepo.reject(ad.id, ad.review_round, 'похоже на обман');
   assert.equal((await call(`/masters/${user.id}`)).status, 404);

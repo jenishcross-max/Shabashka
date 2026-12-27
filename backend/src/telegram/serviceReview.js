@@ -1,5 +1,5 @@
-// Новая услуга с сайта: карточка владельцу с «Подтвердить» и «Отклонить» (23 декабря 2026). На сайт она
-// выходит только после «Подтвердить»: заказчик пускает мастера домой, и пустых карточек с чужими фото
+// Новая услуга с сайта: карточка владельцу с «Опубликовать» и «Отклонить» (23 декабря 2026). На сайт она
+// выходит только после «Опубликовать»: заказчик пускает мастера домой, и пустых карточек с чужими фото
 // в разделе быть не должно. Паспорт не просим — смотрим фото работ, район и номер.
 const repo = require('../adsRepo');
 const masters = require('../mastersRepo');
@@ -16,7 +16,7 @@ const REASONS = {
   trust: ['⛔ Похоже на обман', 'Мы не смогли убедиться, что услуга настоящая, поэтому не публикуем её.'],
 };
 
-const REMIND_MAX = 5;
+const SHOW_MAX = 5;
 const DESCRIPTION_MAX = 700;
 
 const clip = (text) => (text.length > DESCRIPTION_MAX ? `${text.slice(0, DESCRIPTION_MAX)}…` : text);
@@ -40,7 +40,7 @@ function cardText(ad, { title = '🛠 <b>Новая услуга на прове
     `📍 ${esc([ad.city, ad.address].filter(Boolean).join(', '))}`,
     `👤 ${esc(ad.owner_name || '—')} · ${esc(ad.whatsapp_phone || 'без номера')}${ad.phone_confirmed ? ' · подтверждён в Telegram' : ''}`,
     ...(ad.owner_photo && !photoLinks ? ['🖼 Первое фото — сам мастер, его увидят все'] : []),
-    ...(ad.announced_at ? [] : [ad.share_ok ? '📣 После «Подтвердить» выйдет и в соцсетях, без номера и фото' : '🔕 Только на сайт: на пост в соцсетях мастер не соглашался']),
+    ...(ad.announced_at ? [] : [ad.share_ok ? '📣 После «Опубликовать» выйдет и в соцсетях, без номера и фото' : '🔕 Только на сайт: на пост в соцсетях мастер не соглашался']),
     ...(alike.length ? ['', ...alike.map((who) => alikeLine(who, masterLink))] : []),
     ...(photoLinks ? ['', 'Фото не загрузились, вот ссылки:', ...allPhotos(ad).map(esc)] : []),
   ].join('\n');
@@ -50,7 +50,7 @@ const keyboard = (rows) => ({ reply_markup: { inline_keyboard: rows } });
 const button = (text, action, id, round, more = '') => ({ text, callback_data: `sr:${action}:${id}:${round}${more && `:${more}`}` });
 
 const decideButtons = (id, round) =>
-  keyboard([[button('✅ Подтвердить', 'ok', id, round), button('❌ Отклонить', 'why', id, round)]]);
+  keyboard([[button('✅ Опубликовать', 'ok', id, round), button('❌ Отклонить', 'why', id, round)]]);
 const reasonButtons = (id, round) =>
   keyboard([
     ...Object.entries(REASONS).map(([code, [label]]) => [button(label, 'no', id, round, code)]),
@@ -84,15 +84,17 @@ async function announce(ad, deps, options = {}) {
   }
 }
 
-// Забытые: карточка не дошла (бот перезапускался) или её пролистали. Приходят вслед за сводкой.
-async function remind(deps) {
-  const rows = await repo.waiting(REMIND_MAX);
+// Забытые: карточка не дошла (бот перезапускался) или её пролистали. Сами не приходят: до 27 декабря 2026 они
+// шли вслед за каждой сводкой, одна и та же — до девяти раз. Теперь в сводке строка с числом и кнопкой, а
+// карточки — тому, кто её нажал.
+const waiting = () => repo.waitingCount();
+async function showWaiting(chatId, deps) {
+  const rows = await repo.waiting(SHOW_MAX);
   for (const row of rows) {
     const withUrl = (path) => ({ path, url: deps.photoUrl(path) });
     const ad = { ...row, photos: row.photos.map(withUrl), owner_photo: row.owner_photo && withUrl(row.owner_photo) };
-    await announce(ad, deps, { title: '⏳ <b>Услуга ждёт вашего решения</b>' });
+    await announce(ad, { ...deps, adminIds: [chatId] }, { title: '⏳ <b>Услуга ждёт вашего решения</b>' });
   }
-  return rows.length;
 }
 
 // Решение не прошло: говорим, что стало с услугой, — по кнопке этого не видно.
@@ -121,6 +123,13 @@ async function tellMaster(ad, text, deps) {
 async function onCallback(query, deps) {
   const [scope, action, rawId, rawRound, code] = String(query.data || '').split(':');
   if (scope !== 'sr') return false;
+  if (action === 'show') {
+    const total = await waiting();
+    const more = total > SHOW_MAX ? `Показываю ${SHOW_MAX} из ${total}. Решите их и нажмите ещё раз` : 'Показываю';
+    await deps.answer(query.id, total ? more : 'Всё решено, новых услуг нет');
+    await showWaiting(query.message.chat.id, deps);
+    return true;
+  }
   const id = Number(rawId);
   const round = Number(rawRound);
   // Прежний итог убираем: передумать можно не один раз, и строки копились бы.
@@ -151,7 +160,7 @@ async function onCallback(query, deps) {
       // Дальше — пост в соцсетях (serviceShare.js), а с WhatsApp-ботом и заявки, которые ждут мастера
       // (findMaster.js). Кнопка этого не ждёт: у Threads очередь до десяти минут.
       const shown = await repo.get(id);
-      Promise.resolve(deps.approved?.(shown)).catch((err) => console.error(`[услуги] после «Подтвердить» ${id}:`, err.message));
+      Promise.resolve(deps.approved?.(shown)).catch((err) => console.error(`[услуги] после «Опубликовать» ${id}:`, err.message));
     } else {
       const why = await whyNot(id, round);
       const still = (await repo.get(id))?.status === 'pending' && (await repo.get(id)).review_round === round;
@@ -165,7 +174,8 @@ async function onCallback(query, deps) {
     await deps.answer(query.id, ad ? 'Отклонил' : 'Не вышло');
     if (ad) {
       invalidate('home:');
-      await show(`❌ Не опубликована. Мастеру: «${esc(note)}»`, keyboard([[button('✅ Подтвердить', 'ok', id, round)]]));
+      // Не «Опубликовать»: под отказом такую кнопку принимали за «подтвердить отказ» (27 декабря 2026).
+      await show(`❌ Отклонена, на сайте её нет. Причина, которую видит мастер: «${esc(note)}»`, keyboard([[button('↩️ Вернуть и опубликовать', 'ok', id, round)]]));
       await tellMaster(ad, `Услугу «${esc(ad.title)}» не опубликовали.\n${esc(note)}\n\nПодать заново — /usluga`, deps);
     } else await show(`ℹ️ ${await whyNot(id, round)}`);
     return true;
@@ -173,4 +183,4 @@ async function onCallback(query, deps) {
   return false;
 }
 
-module.exports = { announce, remind, onCallback, cardText };
+module.exports = { announce, waiting, onCallback, cardText };

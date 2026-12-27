@@ -366,9 +366,9 @@ function exchangeStubs() {
     [at('telegram/reports.js')]: { onCallback: async (query) => String(query.data || '').startsWith('rp:') },
     [at('tasksRepo.js')]: { get: async () => null },
     // Вакансии с сайта — в группу и соцсети (siteShare.js) — ходит в базу; у него свой тест.
-    [at('telegram/siteShare.js')]: { share: async () => false, onCallback: async () => false, DAILY_LIMIT: 3 },
+    [at('telegram/siteShare.js')]: { share: async () => false, show: async () => 0, onCallback: async () => false, DAILY_LIMIT: 3 },
     // Проверка услуг (serviceReview.js) — тоже, тест service-review.test.js.
-    [at('telegram/serviceReview.js')]: { announce: async () => {}, remind: async () => 0, onCallback: async () => false },
+    [at('telegram/serviceReview.js')]: { announce: async () => {}, waiting: async () => 0, onCallback: async () => false },
     [at('telegram/serviceShare.js')]: { share: async () => false }, // его тест — service-share.test.js
     // Услуга прямо в боте (serviceForm.js) — тоже, тест service-form.test.js.
     [at('telegram/serviceForm.js')]: {

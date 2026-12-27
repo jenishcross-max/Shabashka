@@ -158,6 +158,24 @@ test('последняя сводка дня называется итогом',
   assert.match(sent[0], /Вышло 32 \(\+0\)/, 'разница — с той, что была в 13:00');
 });
 
+test('услуги ждут решения — строка и кнопка в сводке, а не отдельные карточки', async () => {
+  const sent = [];
+  const ask = (waiting, day) =>
+    summary.tick(async (text, extra) => sent.push({ text, rows: extra.reply_markup.inline_keyboard }), { now: Date.UTC(2026, 9, day, 7, 10), waiting });
+  await ask(async () => 3, 11);
+  assert.match(sent[0].text, /\n🛠 Ждут вашего решения: 3 услуги\n/);
+  assert.deepEqual(sent[0].rows[0], [{ text: '🛠 Решить: 3 услуги', callback_data: 'sr:show:0:0' }]);
+  assert.equal(sent[0].rows[1][0].callback_data, 'm:statsfull');
+
+  await ask(async () => 0, 12);
+  await ask(async () => { throw new Error('база молчит'); }, 13);
+  for (const { text, rows } of sent.slice(1)) {
+    assert.doesNotMatch(text, /Ждут вашего решения/);
+    assert.equal(rows.length, 1);
+  }
+  assert.equal(sent.length, 3, 'сбой счёта сводку не отменяет');
+});
+
 test('подписчики площадок — с приростом от вчерашнего снимка', async () => {
   settings.set('followers:2026-10-02', JSON.stringify({ threads: 1228, instagram: 831, channel: 405, bot: 42 }));
   const { text } = await summary.build({ now: at1310 });
@@ -269,7 +287,8 @@ test('WhatsApp-канал — сколько подборок вышло и по
 test('часы сводки: off выключает, мусор отбрасывается', () => {
   assert.deepEqual(summary.parseHours('off'), []);
   assert.deepEqual(summary.parseHours('21, 9,x,25,9'), [9, 21]);
-  assert.deepEqual(summary.parseHours(undefined), [9, 13, 17, 21]);
+  // Владелец попросил меньше сообщений (27 декабря 2026): утром и вечером, в остальное время — кнопка «📊 Сводка».
+  assert.deepEqual(summary.parseHours(undefined), [9, 21]);
 });
 
 test('следом за сводкой — «Кому написать»; его сбой сводку не ломает', async () => {
@@ -328,7 +347,11 @@ test('сколько вакансий с сайта разослано', async (
     assert.match((await summary.build()).text, /\n🌐 Вакансий с сайта разослано: 2\n/);
     stats.counters['site.held'] = 3;
     assert.ok((await summary.build()).text.includes('🌐 Вакансий с сайта разослано: 2 · придержал фильтр: 3'));
+    // Новые работодатели: вопроса «раздать?» больше нет, они остаются на сайте.
+    stats.counters['site.review'] = 4;
+    assert.match((await summary.build()).text, /придержал фильтр: 3 · только на сайте: 4 \(☰ Меню → ⋯ Ещё → 💼 Вакансии с сайта\)/);
   } finally {
+    delete stats.counters['site.review'];
     delete stats.counters['site.shared'];
     delete stats.counters['site.held'];
   }

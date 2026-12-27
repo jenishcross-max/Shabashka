@@ -213,7 +213,7 @@ for (const [action, [from, to]] of Object.entries(STEPS)) {
       if (!ad) return;
       const blocker = rules.ownerBlocker(ad, req.user.id, action);
       if (blocker) return refuse(res, blocker);
-      // Закрытую услугу могли переписать: без «Подтвердить» она открывается на проверку, а не на сайт.
+      // Закрытую услугу могли переписать: без «Опубликовать» она открывается на проверку, а не на сайт.
       const unseen = action === 'reopen' && ad.kind === 'service' && !ad.approved_at && !ad.is_imported;
       if (!(await repo.setStatus(ad.id, req.user.id, from, unseen ? 'pending' : to))) {
         return res.status(409).json({ error: 'Статус объявления уже изменился — обновите страницу' });

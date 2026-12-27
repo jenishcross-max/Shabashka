@@ -162,9 +162,10 @@ async function sendPhoto(chatId, buffer, caption, extra = {}) {
 
 // Фото по ссылкам — работы мастера из хранилища (см. serviceReview.js): Telegram скачивает их сам.
 function sendPhotoUrls(chatId, urls) {
+  // Без звука: следом идёт карточка с кнопками, звенит она.
   return urls.length === 1
-    ? call('sendPhoto', { chat_id: chatId, photo: urls[0] })
-    : call('sendMediaGroup', { chat_id: chatId, media: urls.map((media) => ({ type: 'photo', media })) });
+    ? call('sendPhoto', { chat_id: chatId, photo: urls[0], disable_notification: true })
+    : call('sendMediaGroup', { chat_id: chatId, media: urls.map((media) => ({ type: 'photo', media })), disable_notification: true });
 }
 
 // Копия чужого сообщения — со всем, что в нём было: видео, картинкой, кружком,

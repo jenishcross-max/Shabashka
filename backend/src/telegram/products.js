@@ -361,6 +361,9 @@ async function publishOnce(id, report, { quiet = false } = {}) {
       .catch((err) => console.error('[продукты] не записал выход:', err.message));
   }
   if (!result.threads.posted && !result.instagram.posted) await store.unclaim(product.id);
+  // По расписанию и всё вышло — молчим (владелец, 27 декабря 2026: «очень много сообщений»): в сводке есть
+  // строка «🛍 Продукты».
+  if (quiet && result.threads.posted && result.instagram.posted && !notes.length) return undefined;
 
   return report(
     views.publishedView({ product, textNo, media, threads: outcome.threads, instagram: outcome.instagram, notes })
