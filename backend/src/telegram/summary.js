@@ -290,6 +290,8 @@ function storyLines(n) {
 const CONTACT_FROM = [
   [['threads'], 'из Threads'],
   [['telegram'], 'из группы'],
+  // Ссылки из автоответов в директе (см. dm/igTexts.js).
+  [['instagram'], 'из Instagram'],
   // bot — пришли на сайт по ссылке подборки, digest — нажали «💬 Написать» в ней.
   [['bot', 'digest'], 'из бота'],
   [['whatsapp'], 'из WhatsApp'],

@@ -22,7 +22,7 @@ const router = express.Router();
 
 // Откуда человек: метка захода на сайт (см. sourceTag.js) или подборка бота.
 // Чужое — direct: незнакомые слова не должны плодить ключи сводки.
-const SOURCES = ['threads', 'telegram', 'bot', 'whatsapp', 'digest', 'direct'];
+const SOURCES = ['threads', 'telegram', 'instagram', 'bot', 'whatsapp', 'digest', 'direct'];
 const HOW = ['wa', 'tel'];
 const sourceOf = (from) => (SOURCES.includes(from) ? from : 'direct');
 

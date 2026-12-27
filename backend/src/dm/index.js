@@ -3,6 +3,7 @@ const agent = require('./agent');
 const receipt = require('./receipt');
 const texts = require('./texts');
 const spam = require('../spam');
+const { withLock } = require('./lock');
 
 // ИИ-продавец рекламы в директе Threads.
 //
@@ -37,22 +38,6 @@ let hooks = {
   // Сказать админу: { type, chat, ... } — как именно, решает бот.
   admin: async () => {},
 };
-
-// Разговоры с одним человеком — строго по очереди: расширение может прислать
-// тот же разговор повторно, пока модель ещё думает над первым, и тогда он
-// получил бы два ответа.
-const locks = new Map();
-function withLock(key, fn) {
-  const prev = locks.get(key) || Promise.resolve();
-  const next = prev.catch(() => {}).then(fn);
-  locks.set(key, next);
-  next
-    .finally(() => {
-      if (locks.get(key) === next) locks.delete(key);
-    })
-    .catch(() => {});
-  return next;
-}
 
 // Правка разговора не из sync (решение админа по чеку, вышедший пост, отчёт) —
 // под тем же замком: store.save пишет все поля разом, и без замка сохранение
@@ -460,4 +445,8 @@ module.exports = {
   isBotText,
   CHANNEL,
   OWNER_PAUSE_MS,
+  // Автоответчик Instagram: отдельный, на API Meta (см. instagram.js). По обращению: он тянет базу.
+  get instagram() {
+    return require('./instagram');
+  },
 };

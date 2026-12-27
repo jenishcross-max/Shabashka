@@ -27,15 +27,17 @@ function isConfigured() {
 // сплошь и рядом «An unknown error occurred»: по такой не понять ни этапа, ни
 // причины. Код нужен, чтобы решать, повторять ли (см. net.js), а fbtrace_id —
 // единственное, по чему Meta потом найдёт сам запрос.
-async function call(step, method, path, params, { host = HOST, token = tokens.get('instagram') } = {}) {
+// json — сообщения в директ: их Meta описывает только JSON-ом с ключом в заголовке (instagramDm.js).
+async function call(step, method, path, params, { host = HOST, token = tokens.get('instagram'), json = false } = {}) {
   const url = new URL(`https://${host}/${VERSION}/${path}`);
-  const body = new URLSearchParams({ ...params, access_token: token });
+  const body = json ? JSON.stringify(params) : new URLSearchParams({ ...params, access_token: token });
 
   // У DELETE тела нет: ключ идёт строкой запроса, как у GET.
   const inUrl = method === 'GET' || method === 'DELETE';
   const res = await fetch(inUrl ? `${url}?${body}` : url, {
     method,
     body: inUrl ? undefined : body,
+    ...(json && { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } }),
     // Без срока оборванный на середине запрос к Meta висит до бесконечности, а
     // за ним стоит очередь публикаций — см. TIMEOUT_MS в net.js.
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -286,6 +288,7 @@ async function postText(mediaId) {
 }
 
 module.exports = {
+  call,
   postText,
   isConfigured,
   publishReel,

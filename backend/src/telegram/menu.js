@@ -50,7 +50,7 @@ const COMMANDS = [
   { command: 'limits', description: 'Лимиты Instagram и Threads' },
   { command: 'top', description: 'Ролик-подборка с сайта' },
   { command: 'now', description: 'Выпустить очередь роликов' },
-  { command: 'dm', description: 'Директ Threads' },
+  { command: 'dm', description: 'Автоответы в директе Instagram' },
   { command: 'help', description: 'Справка' },
 ];
 

@@ -7,7 +7,7 @@
 // в Threads. Сайт сам разворачивает её в utm_source до запуска Метрики (см.
 // frontend/index.html) — список кодов там тот же. w — WhatsApp-канал (см.
 // whatsapp/digest.js): встроенный браузер WhatsApp тоже не говорит, откуда заход.
-const CODES = { threads: 't', telegram: 'tg', bot: 'b', whatsapp: 'w' };
+const CODES = { threads: 't', telegram: 'tg', bot: 'b', whatsapp: 'w', instagram: 'i' };
 
 function tag(link, source) {
   if (!link) return '';

@@ -85,6 +85,12 @@ function dmStub(extra = {}) {
     reject: async () => 'сказал, что оплаты нет',
     pause: async () => true,
     resume: async () => true,
+    // Автоответчик Instagram (см. src/dm/instagram.js).
+    instagram: {
+      start: () => {},
+      turn: async () => {},
+      status: async () => ({ configured: false }),
+    },
     ...extra,
   };
 }

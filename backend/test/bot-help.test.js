@@ -24,6 +24,8 @@ const subscriptions = subscriptionsStub();
 const exchange = exchangeStubs();
 const exchangeCalls = exchange[at('telegram/taskShare.js')].calls;
 const storyCalls = [];
+// Автоответчик Instagram: включён ли — помнит заглушка.
+const igDm = { on: false };
 const requireSrc = install({
   ...exchange,
   [at('telegram/adGroups.js')]: groups,
@@ -56,7 +58,19 @@ const requireSrc = install({
   [at('telegram/imports.js')]: { get: async () => null },
   [at('telegram/deferred.js')]: { add: async () => 1, remove: async () => {}, restorable: async () => [] },
   // Директ ходит в базу — боту в этих тестах он не нужен.
-  [at('dm/index.js')]: dmStub(),
+  [at('dm/index.js')]: dmStub({
+    status: async () => ({
+      lastSync: 0,
+      chats: [{ id: 7, channel: 'instagram', peer: 'aWdfZAG1', peer_name: 'aida', stage: 'new', updated_at: new Date(), history: [{ from: 'them', text: 'номерин бериниз' }] }],
+    }),
+    instagram: {
+      start: () => {},
+      turn: async (on) => {
+        igDm.on = on;
+      },
+      status: async () => ({ configured: true, on: igDm.on, access: 'ok', answered: 4, handoff: 1, model: 0 }),
+    },
+  }),
   // Счётчики сводки и чёрный список номеров — тоже база.
   [at('telegram/feedStats.js')]: stats.feedStats,
   [at('telegram/blocklist.js')]: stats.blocklist,
@@ -134,6 +148,27 @@ test('справка называет то, что бот делает на са
   assert.match(text, /\/find 6683/, 'найти и снять объявление');
   assert.match(text, /\/whatsapp/, 'WhatsApp-канал');
   assert.match(text, /🔔 Получать вакансии/, 'кнопка подписки под вакансиями в группе');
+});
+
+test('/dm: Instagram первым, включается кнопкой, внутренних номеров переписок не видно', async () => {
+  tg.clear();
+  await say('/dm');
+  const before = tg.sent.join('\n');
+  assert.match(before, /Автоответчик Instagram выключен/);
+  assert.match(before, /@aida/);
+  assert.match(before, /номерин бериниз/);
+  assert.doesNotMatch(before, /aWdfZAG1|Расширение в Chrome|МБанк/);
+  const { editMessageText } = tg.api;
+  let edited = '';
+  tg.api.editMessageText = async (chatId, messageId, text) => {
+    edited = text;
+  };
+  await bot.handleUpdate({
+    callback_query: { id: 'q', data: 'igdm:on', from: { id: 1 }, message: { chat: { id: 1 }, message_id: 5 } },
+  });
+  tg.api.editMessageText = editMessageText;
+  assert.equal(igDm.on, true);
+  assert.match(edited, /Автоответчик Instagram включён/);
 });
 
 // Истории (см. src/telegram/stories.js): /story выкладывает в Instagram — только админу.

@@ -14,6 +14,7 @@ const social = require('../social');
 const follow = require('../social/follow');
 const more = require('../social/more');
 const dm = require('../dm');
+const instagramDmView = require('./instagramDmView');
 const spam = require('../spam');
 const digestRepo = require('../digestRepo');
 const feedStats = require('./feedStats');
@@ -2006,22 +2007,16 @@ async function sendHelp(chatId) {
       '/groups — куда уходит реклама: выключить группу или всю рассылку.',
     ],
     [
-      '🤖 Директ Threads',
+      '🤖 Директ Instagram',
       '',
-      'На запросы на переписку в Threads отвечает ИИ — через расширение в вашем',
-      'Chrome, где открыт threads.com. Он называет цену, после согласия даёт',
-      'номер МБанка, читает скриншот чека и сам публикует рекламу — как /ad.',
-      'Ссылку на пост и отчёт через сутки человек получает там же, в директе.',
-      'Тем, кто принял нас за работодателя, объясняет, что мы только публикуем',
-      'объявления.',
+      'Отвечаю в личных сообщениях Instagram по-кыргызски и по-русски: где взять',
+      'номер, какие есть вакансии, как подать и как убрать объявление. Частые',
+      'вопросы понимаю сам, ИИ беру только на непонятные.',
+      'О рекламе, жалобах и о том, чего не знаю, пишу вам сюда — и молчу в той',
+      'переписке 12 часов. Напишете человеку сами — тоже замолчу.',
+      'В Threads так нельзя: Meta не даёт ботам читать там личные сообщения.',
       '',
-      'Каждый принятый чек присылаю сюда — сверьте с МБанком; если денег нет,',
-      'рекламу снимает «Удалить» под её карточкой. Чек, который ИИ не принял',
-      'сам, приходит с кнопками ✅ / ❌. Позовут человека — пришлю вопрос, и бот',
-      'в том разговоре замолчит. Напишете в разговор сами — тоже замолчит.',
-      '',
-      '/dm — жив ли автоответчик и о чём разговоры, с кнопками «отвечу сам» и',
-      '«вернуть боту».',
+      '/dm — включить или выключить, сколько ответил и о чём переписки.',
     ],
     [
       '📥 Посты из групп',
@@ -2717,6 +2712,14 @@ async function onCallback(query) {
     return;
   }
 
+  // Автоответчик Instagram: включить или выключить (см. dm/instagram.js).
+  if (action === 'igdm') {
+    await dm.instagram.turn(rawId === 'on');
+    await tg.answerCallbackQuery(query.id, rawId === 'on' ? 'Включил: отвечаю на новые сообщения' : 'Выключил');
+    await show(chatId, menu.withBack(await dmStatusText()), messageId);
+    return;
+  }
+
   // «✅ Разблокировать» в /blocklist: номер — из списка, список — заново.
   if (action === 'bu') {
     const phone = `+${String(rawId).replace(/\D/g, '')}`;
@@ -3166,7 +3169,11 @@ async function onLeadsDenied() {
 // проверку, просьба позвать человека.
 
 const adminChat = () => [...ADMIN_IDS][0];
-const peerName = (chat) => `@${tg.esc(chat.peer)}${chat.peer_name ? ` (${tg.esc(chat.peer_name)})` : ''}`;
+// У Instagram peer — внутренний номер переписки, имя — в peer_name.
+const peerName = (chat) =>
+  chat.channel === 'instagram'
+    ? `@${tg.esc(chat.peer_name || 'без имени')}`
+    : `@${tg.esc(chat.peer)}${chat.peer_name ? ` (${tg.esc(chat.peer_name)})` : ''}`;
 
 const DM_STAGES = {
   new: 'только начал',
@@ -3313,22 +3320,29 @@ async function onDmEvent(event) {
     case 'bridgeUp':
       await tg.sendMessage(chatId, '🔌 Автоответчик директа Threads снова на связи.');
       return;
-    default:
-      return;
+    default: {
+      // Всё, что с «ig», — автоответчик Instagram.
+      const view = instagramDmView.message(event);
+      if (view) await tg.sendMessage(chatId, view.text, view.extra);
+    }
   }
 }
 
-
-// /dm — как дела у автоответчика: жив ли мост, заданы ли реквизиты, о чём
-// разговоры. Под списком — кнопки: забрать разговор себе или вернуть боту.
+// /dm — как дела у автоответчиков: включён ли Instagram, жив ли мост Threads, о чём разговоры. Под списком —
+// кнопки: забрать разговор себе или вернуть боту.
 async function dmStatusText() {
+  const instagram = instagramDmView.status(await dm.instagram.status());
   const { lastSync, chats } = await dm.status();
-  const lines = ['🤖 Автоответчик директа Threads'];
-  lines.push(
-    lastSync ? `Расширение в Chrome: на связи ${agoText(Date.now() - lastSync)}` : 'Расширение в Chrome: с запуска сервера на связь не выходило'
-  );
-  if (!process.env.DM_BRIDGE_KEY) lines.push('⚠️ Не задан DM_BRIDGE_KEY — мост выключен');
-  lines.push(process.env.MBANK_NUMBER ? '💳 Номер МБанка задан' : '⚠️ Не задан MBANK_NUMBER — реквизиты бот не пришлёт');
+  const lines = [instagram.text, ''];
+  // Продавец в Threads выключен: ему нужен Chrome на включённом компьютере. Подробности — только если им пользуются.
+  if (!process.env.DM_BRIDGE_KEY) lines.push('🧵 Threads: отвечать там Meta ботам не даёт.');
+  else {
+    lines.push('🧵 Автоответчик директа Threads');
+    lines.push(
+      lastSync ? `Расширение в Chrome: на связи ${agoText(Date.now() - lastSync)}` : 'Расширение в Chrome: с запуска сервера на связь не выходило'
+    );
+    lines.push(process.env.MBANK_NUMBER ? '💳 Номер МБанка задан' : '⚠️ Не задан MBANK_NUMBER — реквизиты бот не пришлёт');
+  }
 
   const buttons = [];
   if (!chats.length) lines.push('', 'Разговоров пока не было.');
@@ -3337,7 +3351,7 @@ async function dmStatusText() {
     const pausedNow = chat.paused_until && new Date(chat.paused_until).getTime() > Date.now();
     const last = [...(chat.history || [])].reverse().find((h) => h.from === 'them');
     lines.push(
-      `${i + 1}. ${peerName(chat)} — ${DM_STAGES[chat.stage] || chat.stage}, ${agoText(Date.now() - new Date(chat.updated_at).getTime())}${
+      `${i + 1}. ${peerName(chat)} — ${chat.channel === 'instagram' ? 'Instagram' : DM_STAGES[chat.stage] || chat.stage}, ${agoText(Date.now() - new Date(chat.updated_at).getTime())}${
         pausedNow ? ' · ⏸ бот молчит' : ''
       }`
     );
@@ -3351,6 +3365,7 @@ async function dmStatusText() {
   if (buttons.length) lines.push('', '⏸ — отвечу сам (бот молчит сутки), ▶️ — вернуть разговор боту.');
   const rows = [];
   for (let i = 0; i < buttons.length; i += 5) rows.push(buttons.slice(i, i + 5));
+  if (instagram.button) rows.unshift([instagram.button]);
   return { text: lines.join('\n'), extra: rows.length ? dmKeyboard(rows) : undefined };
 }
 
@@ -3375,6 +3390,7 @@ function startWatchers() {
   leader.whenLeader('ключи удаления', () => social.removalKeys.start(feedStats, notifyAdmins));
   leader.whenLeader('заявки', () => social.leads.start({ onLead, onDenied: onLeadsDenied }));
   dm.start({ publish: publishFromDm, admin: onDmEvent });
+  leader.whenLeader('директ Instagram', () => dm.instagram.start({ admin: onDmEvent }));
   // Следом за сводкой — «Кому написать», если включено (OUTREACH=on, см. menu.js): админ открывает её и так,
   // а помнить про /outreach не нужно. Пять авторов за раз и десять в день (outreach.js) —
   // значит, в первых двух сводках дня.

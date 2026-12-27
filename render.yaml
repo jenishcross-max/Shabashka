@@ -100,6 +100,8 @@ services:
       # mp4 в Telegram, чтобы опубликовать вручную.
       - key: INSTAGRAM_USER_ID
         sync: false
+      # Для автоответчика в директе ключу нужно ещё право на сообщения
+      # (README, «Автоответчик в директе Instagram»).
       - key: INSTAGRAM_ACCESS_TOKEN
         sync: false
       # Ключ Facebook, которым бот удаляет посты в Instagram (README, «Ключи для удаления»).
