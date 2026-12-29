@@ -145,6 +145,7 @@ test('владелец ответил сам — бот молчит полсу�
   await ig.tick();
   assert.deepEqual(vip.got(), []);
   assert.deepEqual(vip.chat().history, [], 'переписку владельца не храним');
+  assert.equal(vip.chat().stage, 'owner');
   later(HOUR);
   vip.write('номер?');
   await ig.tick();
@@ -153,6 +154,7 @@ test('владелец ответил сам — бот молчит полсу�
   vip.write('номер?');
   await ig.tick();
   assert.equal(vip.got().length, 1);
+  assert.equal(vip.chat().stage, 'new', 'снова ведёт бот');
 });
 
 test('реклама — условия человеку, разговор владельцу, дальше бот не мешает', async () => {
@@ -167,6 +169,23 @@ test('реклама — условия человеку, разговор вл�
   shop.write('Вот текст: ищем продавца');
   await ig.tick();
   assert.equal(shop.got().length, 1);
+  assert.equal(shop.chat().stage, 'handoff');
+  assert.equal(shop.chat().history.at(-1).text, 'Вот текст: ищем продавца', 'владелец увидит в боте всё, что человек дописал');
+
+  const waiting = await ig.chats({ waiting: true });
+  assert.deepEqual(waiting.rows.map((c) => c.peer_name), ['shop']);
+  assert.equal(waiting.waiting, 1);
+  const all = await ig.chats();
+  assert.ok(all.total > 1 && all.rows.every((c) => c.history.length), 'переписки владельца в списке нет');
+  assert.equal((await ig.chat(shop.chat().id)).peer_name, 'shop');
+
+  later(5 * MIN);
+  shop.owner('Здравствуйте, 1000 сом');
+  shop.write('ок, спасибо', 30 * 1000);
+  await ig.tick();
+  assert.equal(shop.chat().stage, 'owner', 'владелец ответил — больше не ждёт');
+  assert.equal(shop.chat().history.at(-1).text, 'Вот текст: ищем продавца', 'дальше это переписка владельца, её не храним');
+  assert.equal((await ig.chats({ waiting: true })).total, 0);
 });
 
 test('старше суток Meta отвечать не даёт — и мы не пробуем', async () => {

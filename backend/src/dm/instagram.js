@@ -26,6 +26,7 @@ const PAUSE_MS = 12 * HOUR_MS;
 const DAY_MS = 24 * HOUR_MS;
 // Больше за сутки один человек по делу не спросит: это спор с ботом или другой бот.
 const DAILY_MAX = 8;
+const PAGE_SIZE = 6;
 const RECHECK_MS = HOUR_MS;
 const BUSY_MS = 10 * MIN_MS;
 
@@ -121,8 +122,15 @@ async function handle(id, since) {
   saved.peer_name = (person && person.username) || saved.peer_name;
   saved.lang = out.lang || saved.lang;
   saved.seen = [...chat.seen, ...messages.map((m) => m.id)];
-  // Переписку, которую ведёт владелец, не храним: боту она не нужна.
-  if (!silent) saved.history = [...chat.history, ...asked.map((m) => ({ from: 'them', text: m.message || '', at: timeOf(m) }))];
+  // Чей ход — для списка в боте: ведёт бот, позвали владельца, владелец ответил сам.
+  if (out.handoff) saved.stage = 'handoff';
+  else if (lastOwner) saved.stage = 'owner';
+  else if (!silent) saved.stage = 'new';
+  // Переписку, которую ведёт владелец, не храним: боту она не нужна. Пока владелец не ответил — дописываем: он
+  // откроет её в боте.
+  if (!silent || saved.stage === 'handoff') {
+    saved.history = [...chat.history, ...asked.map((m) => ({ from: 'them', text: m.message || '', at: timeOf(m) }))];
+  }
   saved.paused_until = pausedUntil > now ? new Date(pausedUntil) : null;
   if (out.handoff) saved.paused_until = new Date(now + PAUSE_MS);
   await store.save(saved);
@@ -226,6 +234,20 @@ async function status() {
   };
 }
 
+// Кому и что ответил — для бота (см. telegram/instagramDmView.js). total — в выбранном списке, size — на странице.
+async function chats({ page = 0, waiting = false } = {}) {
+  const [rows, counts] = await Promise.all([
+    store.page(CHANNEL, { waiting, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
+    store.counts(CHANNEL),
+  ]);
+  return { rows, total: waiting ? counts.waiting : counts.total, waiting: counts.waiting, size: PAGE_SIZE };
+}
+
+async function chat(id) {
+  const found = await store.byId(id);
+  return found && found.channel === CHANNEL ? found : null;
+}
+
 let timer = null;
 
 // Только в главном процессе (leader.js): два процесса прислали бы человеку два ответа.
@@ -238,4 +260,4 @@ function start(given) {
   timer.unref();
 }
 
-module.exports = { start, use, tick, turn, status, CHANNEL };
+module.exports = { start, use, tick, turn, status, chats, chat, CHANNEL };

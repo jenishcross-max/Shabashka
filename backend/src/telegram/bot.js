@@ -2025,7 +2025,8 @@ async function sendHelp(chatId) {
       'переписке 12 часов. Напишете человеку сами — тоже замолчу.',
       'В Threads так нельзя: Meta не даёт ботам читать там личные сообщения.',
       '',
-      '/dm — включить или выключить, сколько ответил и о чём переписки.',
+      '/dm (или «💬 Ответы» внизу экрана) — кто что спросил и что я ответил: нажмите',
+      'на человека — вся переписка. Там же «Ждут вас» и включить или выключить.',
     ],
     [
       '📥 Посты из групп',
@@ -2251,8 +2252,7 @@ async function onMessage(message) {
   }
 
   if (text === '/dm') {
-    const { text: report, extra } = await dmStatusText();
-    await tg.sendMessage(chatId, report, extra);
+    await openSection(chatId, 'dm');
     return;
   }
 
@@ -2718,6 +2718,22 @@ async function onCallback(query) {
       query.id,
       !ok ? 'Разговор не найден' : action === 'dmp' ? 'Бот молчит в этом разговоре сутки' : 'Разговор снова ведёт бот'
     );
+    // Нажали в самой переписке — показываем её с новым состоянием. Под уведомлением оставляем его текст.
+    if (arg2) await show(chatId, await igChatView(rawId, arg2), messageId);
+    return;
+  }
+
+  // «💬 Автоответчик»: rawId — вкладка (a — все, w — ждут владельца), arg2 — страница.
+  if (action === 'dml') {
+    await tg.answerCallbackQuery(query.id);
+    await show(chatId, await igListView(rawId, arg2), messageId);
+    return;
+  }
+
+  // Переписка rawId; arg2 — вкладка и страница, куда вернуться («a0»), arg3 — какая её часть.
+  if (action === 'dmc') {
+    await tg.answerCallbackQuery(query.id);
+    await show(chatId, await igChatView(rawId, arg2, arg3), messageId);
     return;
   }
 
@@ -2725,7 +2741,7 @@ async function onCallback(query) {
   if (action === 'igdm') {
     await dm.instagram.turn(rawId === 'on');
     await tg.answerCallbackQuery(query.id, rawId === 'on' ? 'Включил: отвечаю на новые сообщения' : 'Выключил');
-    await show(chatId, menu.withBack(await dmStatusText()), messageId);
+    await show(chatId, await igListView(), messageId);
     return;
   }
 
@@ -3337,21 +3353,35 @@ async function onDmEvent(event) {
   }
 }
 
-// /dm — как дела у автоответчиков: включён ли Instagram, жив ли мост Threads, о чём разговоры. Под списком —
-// кнопки: забрать разговор себе или вернуть боту.
-async function dmStatusText() {
-  const instagram = instagramDmView.status(await dm.instagram.status());
-  const { lastSync, chats } = await dm.status();
-  const lines = [instagram.text, ''];
-  // Продавец в Threads выключен: ему нужен Chrome на включённом компьютере. Подробности — только если им пользуются.
-  if (!process.env.DM_BRIDGE_KEY) lines.push('🧵 Threads: отвечать там Meta ботам не даёт.');
-  else {
-    lines.push('🧵 Автоответчик директа Threads');
-    lines.push(
-      lastSync ? `Расширение в Chrome: на связи ${agoText(Date.now() - lastSync)}` : 'Расширение в Chrome: с запуска сервера на связь не выходило'
-    );
-    lines.push(process.env.MBANK_NUMBER ? '💳 Номер МБанка задан' : '⚠️ Не задан MBANK_NUMBER — реквизиты бот не пришлёт');
+// «💬 Автоответчик» (/dm): кому ответил в Instagram и что. tab: a — все, w — ждут владельца.
+async function igListView(tab = 'a', page = 0) {
+  const at = { tab: tab === 'w' ? 'w' : 'a', page: Math.max(0, Number(page) || 0) };
+  const [status, found] = await Promise.all([dm.instagram.status(), dm.instagram.chats({ page: at.page, waiting: at.tab === 'w' })]);
+  const view = instagramDmView.listView({ status, ...found, ...at });
+  // Продавец в Threads выключен: ему нужен Chrome на включённом компьютере. Кнопка — только если им пользуются.
+  if (process.env.DM_BRIDGE_KEY) {
+    view.extra.reply_markup.inline_keyboard.unshift([{ text: '🧵 Директ Threads', callback_data: 'm:dmthreads' }]);
   }
+  return view;
+}
+
+// back — вкладка и страница списка, из которого открыли переписку («a0»).
+async function igChatView(id, back, part) {
+  const from = /^[aw]\d+$/.test(back || '') ? back : 'a0';
+  const chat = await dm.instagram.chat(Number(id));
+  if (!chat || !chat.history.length) return igListView(from[0], from.slice(1));
+  return instagramDmView.chatView({ chat, back: from, part: Number(part) || 0 });
+}
+
+// Директ Threads: жив ли мост и о чём разговоры. Под списком — кнопки: забрать разговор себе или вернуть боту.
+async function dmStatusText() {
+  const { lastSync, chats: recent } = await dm.status();
+  const chats = recent.filter((chat) => chat.channel !== 'instagram');
+  const lines = [
+    '🧵 Автоответчик директа Threads',
+    lastSync ? `Расширение в Chrome: на связи ${agoText(Date.now() - lastSync)}` : 'Расширение в Chrome: с запуска сервера на связь не выходило',
+    process.env.MBANK_NUMBER ? '💳 Номер МБанка задан' : '⚠️ Не задан MBANK_NUMBER — реквизиты бот не пришлёт',
+  ];
 
   const buttons = [];
   if (!chats.length) lines.push('', 'Разговоров пока не было.');
@@ -3360,7 +3390,7 @@ async function dmStatusText() {
     const pausedNow = chat.paused_until && new Date(chat.paused_until).getTime() > Date.now();
     const last = [...(chat.history || [])].reverse().find((h) => h.from === 'them');
     lines.push(
-      `${i + 1}. ${peerName(chat)} — ${chat.channel === 'instagram' ? 'Instagram' : DM_STAGES[chat.stage] || chat.stage}, ${agoText(Date.now() - new Date(chat.updated_at).getTime())}${
+      `${i + 1}. ${peerName(chat)} — ${DM_STAGES[chat.stage] || chat.stage}, ${agoText(Date.now() - new Date(chat.updated_at).getTime())}${
         pausedNow ? ' · ⏸ бот молчит' : ''
       }`
     );
@@ -3374,7 +3404,6 @@ async function dmStatusText() {
   if (buttons.length) lines.push('', '⏸ — отвечу сам (бот молчит сутки), ▶️ — вернуть разговор боту.');
   const rows = [];
   for (let i = 0; i < buttons.length; i += 5) rows.push(buttons.slice(i, i + 5));
-  if (instagram.button) rows.unshift([instagram.button]);
   return { text: lines.join('\n'), extra: rows.length ? dmKeyboard(rows) : undefined };
 }
 
@@ -3572,6 +3601,8 @@ async function sectionView(section) {
     case 'limits':
       return menu.withBack({ text: await limitsText() });
     case 'dm':
+      return igListView();
+    case 'dmthreads':
       return menu.withBack(await dmStatusText());
     case 'top':
       return menu.withBack({ text: topPrompt(), extra: digestMenu() });
@@ -3602,14 +3633,15 @@ async function openSection(chatId, section, messageId = null) {
 // Кнопки внизу экрана показываем один раз: Telegram помнит их сам, а
 // напоминание при каждом /menu было бы шумом. Поменяли набор кнопок — поднимите
 // KEYBOARD_VERSION, иначе у админа останутся старые.
-const KEYBOARD_VERSION = 2;
+const KEYBOARD_VERSION = 3;
 async function offerKeyboard(chatId) {
   const key = `menu:keyboard:${KEYBOARD_VERSION}:${chatId}`;
   if (await feedStats.getSetting(key).catch(() => '1')) return;
   await tg.sendMessage(
     chatId,
     [
-      '⌨️ Внизу экрана — кнопки: 🔎 Найти, 📊 Сводка, 📣 Реклама, 📥 Из групп и ☰ Меню.',
+      '⌨️ Внизу экрана — кнопки: 🔎 Найти, 📊 Сводка, 💬 Ответы, 📣 Реклама, 📥 Из групп и ☰ Меню.',
+      '«💬 Ответы» — кто что спросил в директе Instagram и что я ответил.',
       '«🔎 Найти» — нажмите и напишите телефон, номер объявления или слова. Телефон',
       'и номер можно прислать и просто так, без кнопки.',
     ].join('\n'),

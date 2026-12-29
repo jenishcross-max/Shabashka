@@ -90,6 +90,8 @@ function dmStub(extra = {}) {
       start: () => {},
       turn: async () => {},
       status: async () => ({ configured: false }),
+      chats: async () => ({ rows: [], total: 0, waiting: 0 }),
+      chat: async () => null,
     },
     ...extra,
   };

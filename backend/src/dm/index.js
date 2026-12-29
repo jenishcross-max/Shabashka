@@ -375,6 +375,8 @@ async function pause(chatId, hours = 24) {
   return update(chatId, async (chat) => {
     if (!chat) return false;
     chat.paused_until = new Date(Date.now() + hours * HOUR_MS);
+    // У Instagram stage — чей ход (см. instagram.js), у продавца в Threads — шаг продажи: его не трогаем.
+    if (chat.channel === 'instagram') chat.stage = 'owner';
     await store.save(chat);
     return true;
   });
@@ -384,6 +386,7 @@ async function resume(chatId) {
   return update(chatId, async (chat) => {
     if (!chat) return false;
     chat.paused_until = null;
+    if (chat.channel === 'instagram') chat.stage = 'new';
     await store.save(chat);
     return true;
   });

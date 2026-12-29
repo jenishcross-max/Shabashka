@@ -236,3 +236,22 @@ test('решение админа по чеку не теряется, если 
   const after = store.chats.find((c) => c.peer === 'racer');
   assert.notEqual(after.stage, 'checking', 'сохранение sync не вернуло старую стадию');
 });
+
+// У Instagram stage — чей ход, и его видно в боте («💬 Автоответчик»). У продавца в Threads — шаг продажи.
+test('«Отвечу сам» и «Вернуть боту»: у Instagram меняется, чей ход, у Threads шаг продажи остаётся', async () => {
+  const ig = await store.create('instagram', 'conv-1', 'aida');
+  const seller = await store.create('threads', 'buyer', 'buyer');
+  await store.save({ ...seller, stage: 'awaiting_payment' });
+  const stage = async (chat) => (await store.byId(chat.id)).stage;
+
+  assert.equal(await dm.pause(ig.id, 24), true);
+  assert.equal(await stage(ig), 'owner');
+  assert.equal(await dm.resume(ig.id), true);
+  assert.equal(await stage(ig), 'new');
+  assert.equal((await store.byId(ig.id)).paused_until, null);
+
+  await dm.pause(seller.id, 24);
+  await dm.resume(seller.id);
+  assert.equal(await stage(seller), 'awaiting_payment');
+  assert.equal(await dm.resume(999), false);
+});

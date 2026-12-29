@@ -4,8 +4,8 @@ const { num, plural, viewsWord, clamp, clock, whenText, agoText } = require('./f
 // Меню бота: кнопки вместо того, чтобы помнить полтора десятка команд.
 //
 // Команды остались — /stats, /ads и прочие работают как раньше, — но теперь до
-// всего можно дойти кнопками: внизу экрана пять главных (найти, сводка, реклама,
-// посты из групп, меню), а «☰ Меню» открывает остальное. Разделы открываются
+// всего можно дойти кнопками: внизу экрана шесть главных (найти, сводка, ответы в
+// Instagram, реклама, посты из групп, меню), а «☰ Меню» открывает остальное. Разделы открываются
 // в том же сообщении, без новой простыни в чате, и у каждого есть «☰ Меню»
 // обратно.
 //
@@ -20,11 +20,18 @@ const BACK = { text: '☰ Меню', callback_data: 'm:home' };
 
 // Кнопки внизу экрана. Нажатие присылает их текст обычным сообщением — по нему
 // бот и понимает, что открыть. Меняете набор — поднимите KEYBOARD_VERSION в bot.js.
-const KEYS = { '🔎 Найти': 'find', '📊 Сводка': 'stats', '📣 Реклама': 'ads', '📥 Из групп': 'last', '☰ Меню': 'home' };
+const KEYS = {
+  '🔎 Найти': 'find',
+  '📊 Сводка': 'stats',
+  '💬 Ответы': 'dm',
+  '📣 Реклама': 'ads',
+  '📥 Из групп': 'last',
+  '☰ Меню': 'home',
+};
 const KEYBOARD = {
   reply_markup: {
     keyboard: [
-      [{ text: '🔎 Найти' }, { text: '📊 Сводка' }],
+      [{ text: '🔎 Найти' }, { text: '📊 Сводка' }, { text: '💬 Ответы' }],
       [{ text: '📣 Реклама' }, { text: '📥 Из групп' }, { text: '☰ Меню' }],
     ],
     resize_keyboard: true,
@@ -42,6 +49,7 @@ const COMMANDS = [
   { command: 'post', description: 'Написать в группу от имени Шабашки' },
   { command: 'find', description: 'Найти объявление по номеру или телефону' },
   { command: 'stats', description: 'Сводка за сегодня' },
+  { command: 'dm', description: 'Автоответчик Instagram: кому и что ответил' },
   { command: 'last', description: 'Всё опубликованное: из групп и ваше' },
   { command: 'spam', description: 'Что отсеяно как мусор' },
   { command: 'blocklist', description: 'Чёрный список номеров' },
@@ -50,7 +58,6 @@ const COMMANDS = [
   { command: 'limits', description: 'Лимиты Instagram и Threads' },
   { command: 'top', description: 'Ролик-подборка с сайта' },
   { command: 'now', description: 'Выпустить очередь роликов' },
-  { command: 'dm', description: 'Автоответы в директе Instagram' },
   { command: 'help', description: 'Справка' },
 ];
 
@@ -70,6 +77,7 @@ function homeView() {
         { text: '📊 Сводка', callback_data: 'm:stats' },
         ...(OUTREACH_ON ? [{ text: '📨 Кому написать', callback_data: 'or:more' }] : []),
       ],
+      [{ text: '💬 Автоответчик Instagram', callback_data: 'm:dm' }],
       [{ text: '✍️ Написать в группу от Шабашки', callback_data: 'gp:start' }],
       [
         { text: '📣 Реклама', callback_data: 'm:ads' },
@@ -98,14 +106,11 @@ function moreView() {
       ],
       [
         { text: '📏 Лимиты', callback_data: 'm:limits' },
-        { text: '🤖 Директ', callback_data: 'm:dm' },
+        { text: '⏩ Выпустить очередь', callback_data: 'm:now' },
       ],
       [
         { text: '💼 Вакансии с сайта', callback_data: 'm:site' },
         { text: '🎬 Подборка с сайта', callback_data: 'm:top' },
-      ],
-      [
-        { text: '⏩ Выпустить очередь', callback_data: 'm:now' },
       ],
       [
         { text: '➕ Как дать рекламу', callback_data: 'm:adhow' },

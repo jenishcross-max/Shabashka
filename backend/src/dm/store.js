@@ -83,6 +83,29 @@ async function recent(limit = 10) {
   return rows.map(fromRow);
 }
 
+// Список переписок для бота, свежие первыми. Пустая история — отвечал сам владелец (см. instagram.js), такие не
+// показываем. Ждёт владельца — бот его позвал, а он ещё не ответил; через неделю уже никто не ждёт.
+const SHOWN = "channel = $1 AND history <> '[]'::jsonb";
+const WAITING = "stage = 'handoff' AND updated_at > NOW() - INTERVAL '7 days'";
+
+async function page(channel, { waiting = false, limit = 6, offset = 0 } = {}) {
+  const { rows } = await db.query(
+    `SELECT id, channel, peer, peer_name, stage, lang, paused_until, updated_at, history
+       FROM dm_chats WHERE ${SHOWN}${waiting ? ` AND ${WAITING}` : ''}
+      ORDER BY updated_at DESC, id DESC LIMIT $2 OFFSET $3`,
+    [channel, limit, offset]
+  );
+  return rows.map(fromRow);
+}
+
+async function counts(channel) {
+  const { rows } = await db.query(
+    `SELECT COUNT(*)::int AS total, (COUNT(*) FILTER (WHERE ${WAITING}))::int AS waiting FROM dm_chats WHERE ${SHOWN}`,
+    [channel]
+  );
+  return { total: rows[0].total, waiting: rows[0].waiting };
+}
+
 // С кем бот уже разговаривает. Расширение берёт из общей папки директа только
 // эти разговоры: остальное — личная переписка владельца, и на сервер её
 // отправлять незачем.
@@ -137,6 +160,8 @@ module.exports = {
   save,
   byCampaign,
   recent,
+  page,
+  counts,
   peers,
   queue,
   outbox,

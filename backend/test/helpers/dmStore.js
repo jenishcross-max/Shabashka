@@ -39,6 +39,16 @@ function memoryStore() {
     },
     byCampaign: async (id) => withImage(chats.find((c) => c.campaign_id === id)),
     recent: async () => chats.map(copy),
+    page: async (channel, { waiting = false, limit = 6, offset = 0 } = {}) =>
+      chats
+        .filter((c) => c.channel === channel && c.history.length && (!waiting || c.stage === 'handoff'))
+        .sort((a, b) => b.updated_at - a.updated_at)
+        .slice(offset, offset + limit)
+        .map(copy),
+    counts: async (channel) => {
+      const shown = chats.filter((c) => c.channel === channel && c.history.length);
+      return { total: shown.length, waiting: shown.filter((c) => c.stage === 'handoff').length };
+    },
     peers: async () => chats.map((c) => c.peer),
     queue: async (chatId, text) => {
       outbox.push({ id: outbox.length + 1, chatId, text, sent: false });
