@@ -144,3 +144,13 @@ test('позвали владельца — из уведомления сраз
   const out = view.message({ type: 'igHandoff', chat, intent: 'ad', text: '?' });
   assert.ok(buttons(out).some((b) => b.callback_data === 'dmc:7:a0'));
 });
+
+// «@имя» Telegram сам делает ссылкой — на чужой телеграм-аккаунт с таким же именем (29 декабря 2026).
+test('имя человека ведёт в Instagram, а не в Telegram', () => {
+  const link = '<a href="https://www.instagram.com/aida.kg/">@aida.kg</a>';
+  for (const out of [list(), view.chatView({ chat: aida, now: NOW }), view.message({ type: 'igHandoff', chat, intent: 'ad', text: '?' })]) {
+    assert.ok(out.text.includes(link), out.text);
+  }
+  const odd = view.chatView({ chat: { ...aida, peer_name: 'a/../b?x' }, now: NOW });
+  assert.doesNotMatch(odd.text, /href/);
+});

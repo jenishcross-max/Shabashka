@@ -11,7 +11,14 @@ const keyboard = (rows) => ({ reply_markup: { inline_keyboard: rows } });
 
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const quote = (text) => (text ? `«${esc(clip(String(text), 600))}»` : 'Прислали голосовое, фото или пост без слов.');
-const who = (chat) => (chat.peer_name ? `@${esc(chat.peer_name)}` : 'человек без имени');
+// Имя уходит в ссылку — только из тех знаков, что разрешает сам Instagram.
+const isName = (name) => /^[\w.]{1,30}$/.test(name || '');
+// Ссылкой: голое «@имя» Telegram сам ведёт на телеграм-аккаунт с таким же именем, а это чужой человек.
+const who = (chat) => {
+  if (!chat.peer_name) return 'человек без имени';
+  if (!isName(chat.peer_name)) return `@${esc(chat.peer_name)}`;
+  return `<a href="https://www.instagram.com/${chat.peer_name}/">@${chat.peer_name}</a>`;
+};
 
 const ABOUT = {
   ad: 'спрашивают о рекламе. Условия я уже написал, цену и оплату — вы.',
@@ -20,9 +27,8 @@ const ABOUT = {
   limit: 'пишут много и по кругу, я замолчал.',
 };
 
-// Имя уходит в ссылку — только из тех знаков, что разрешает сам Instagram.
 const openButton = (chat) =>
-  /^[\w.]{1,30}$/.test(chat.peer_name || '') ? [{ text: '✍️ Ответить в Instagram', url: `https://ig.me/m/${chat.peer_name}` }] : [];
+  isName(chat.peer_name) ? [{ text: '✍️ Ответить в Instagram', url: `https://ig.me/m/${chat.peer_name}` }] : [];
 
 function message(event) {
   const { chat } = event;
