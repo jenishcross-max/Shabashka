@@ -70,6 +70,15 @@ test('короткие ссылки из постов ведут на бэкен
   }
 });
 
+// Набор тестировщиков игры (29.12.2026): в Instagram ссылки не нажимаются, адрес набирают руками.
+test('шабашка.com/igra ведёт на анкету Google — и с косой чертой, и с меткой', async () => {
+  for (const path of ['/igra', '/igra/', '/igra?utm_source=instagram']) {
+    const res = await open(path);
+    assert.equal(res.status, 302, path);
+    assert.match(res.headers.get('location'), /^https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]{40,}\/viewform/, path);
+  }
+});
+
 test('robots.txt и sitemap.xml берём у бэкенда; не ответил — 503, а не страница сайта', async () => {
   await withFetch(
     () => new Response('User-agent: *', { headers: { 'content-type': 'text/plain' } }),

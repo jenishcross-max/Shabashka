@@ -14,6 +14,7 @@ export const RULES = [
   { from: '/chat/:from', to: 'https://shabashka-zvkc.onrender.com/api/go/chat/:from', status: 302 },
   { from: '/master', to: 'https://shabashka-zvkc.onrender.com/api/go/master/instagram', status: 302 },
   { from: '/master/:from', to: 'https://shabashka-zvkc.onrender.com/api/go/master/:from', status: 302 },
+  { from: '/igra', to: 'https://docs.google.com/forms/d/e/1FAIpQLSdklccM3K8RjgFKfoc7gBIW9lbeOZq6tqXrF-wV08ghmVuCsQ/viewform', status: 302 },
   { from: '/w', to: 'https://shabashka-zvkc.onrender.com/api/go/whatsapp/threads', status: 302 },
   { from: '/w/:from', to: 'https://shabashka-zvkc.onrender.com/api/go/whatsapp/:from', status: 302 },
   { from: '/orders', to: '/index.html', status: 200 },

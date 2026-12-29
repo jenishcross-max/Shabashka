@@ -81,6 +81,12 @@
   to = "https://shabashka-zvkc.onrender.com/api/go/master/:from"
   status = 302
 
+# Анкета для тестировщиков игры Book Blast (29.12.2026). Набор закончится — правило убрать.
+[[redirects]]
+  from = "/igra"
+  to = "https://docs.google.com/forms/d/e/1FAIpQLSdklccM3K8RjgFKfoc7gBIW9lbeOZq6tqXrF-wV08ghmVuCsQ/viewform"
+  status = 302
+
 # WhatsApp-канал (см. backend/src/routes/go.js): шабашка.com/w — из постов Threads,
 # шабашка.com/w/<откуда> — с сайта, из шапки Instagram и Threads, из группы.
 # Бэкенд считает переход и ведёт в канал.
