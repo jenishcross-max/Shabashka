@@ -92,7 +92,7 @@ function listView(products) {
   return { text, extra: keyboard([...rows, [{ text: '➕ Добавить продукт', callback_data: cb('new') }], [MENU]]) };
 }
 
-const PLATFORM = { threads: 'Threads', instagram: 'Instagram' };
+const PLATFORM = { threads: 'Threads', instagram: 'Instagram', telegram: 'Telegram-группа', whatsapp: 'WhatsApp-группа' };
 
 // Строка продукта в сводке (см. summary в products.js). Вышел — куда, во
 // сколько и сколько набрал в Threads (у Instagram просмотров не спрашиваем:
@@ -164,6 +164,7 @@ function cardView({ product, posts = [], views = {}, now = Date.now() }) {
       product.every_days ? ` · следующий выход: ${nextText(product, now)}` : ''
     }`
   );
+  if (product.to_groups) lines.push('👥 Каждый выход — ещё и в нашу Telegram- и WhatsApp-группу, с одним фото.');
   if (product.turn) {
     lines.push(
       `📤 Выходил ${num(product.turn)} ${plural(product.turn, ['раз', 'раза', 'раз'])}${
@@ -215,6 +216,7 @@ function cardView({ product, posts = [], views = {}, now = Date.now() }) {
       ],
       [{ text: '➕ Добавить тексты, фото или видео', callback_data: cb('add', product.id) }],
       schedule,
+      [{ text: `👥 В наши группы: ${product.to_groups ? '✅ да' : 'нет'}`, callback_data: cb('grp', product.id) }],
       [{ text: '🗑 Удалить', callback_data: cb('del', product.id) }, LIST],
     ]),
   };
@@ -377,7 +379,8 @@ function result({ result: r, link }) {
 
 // Итог выхода продукта: что ушло и куда.
 // media — что ушло вместе с текстом (см. mediaOf).
-function publishedView({ product, textNo, media = { kind: 'photos' }, threads, instagram, notes = [] }) {
+// groups — [{ platform, result, link }]: выходы в наши группы, если они у продукта включены.
+function publishedView({ product, textNo, media = { kind: 'photos' }, threads, instagram, groups = [], notes = [] }) {
   const posted = threads.result.posted || instagram.result.posted;
   const clip = media.kind === 'video' ? `, видео №${media.index + 1}` : '';
   return {
@@ -385,6 +388,7 @@ function publishedView({ product, textNo, media = { kind: 'photos' }, threads, i
       `${posted ? '🛍' : '⚠️'} <b>${name(product)}</b> — текст №${textNo + 1}${clip}`,
       `🧵 Threads: ${result(threads)}`,
       `📸 Instagram: ${result(instagram)}`,
+      ...groups.map((g) => `👥 ${PLATFORM[g.platform]}: ${result(g)}`),
       ...notes.map((n) => `ℹ️ ${tg.esc(n)}`),
       ...(posted ? [] : ['Текст не потрачен: в следующий раз пойдёт он же.']),
     ].join('\n'),

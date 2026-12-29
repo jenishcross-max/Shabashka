@@ -45,6 +45,7 @@ const requireSrc = install({
       threads: buffers.map((b) => Buffer.from(`t:${b}`)),
       instagram: buffers.map((b) => Buffer.from(`i:${b}`)),
     }),
+    forChat: async (image) => ({ image, thumbnail: Buffer.from('mini'), width: 1080, height: 1350 }),
   },
 });
 
@@ -498,4 +499,105 @@ test('сводка: что из продуктов вышло сегодня, к
 
   store.rows.clear();
   assert.deepEqual(await products.summary(), { lines: [], out: [], problems: [] }, 'продуктов нет — блока нет');
+});
+
+// Владелец, 29 декабря 2026: посты о тестировщиках игры — ещё и в Telegram- и WhatsApp-группу.
+function groupsStub() {
+  const sent = [];
+  products.useGroups({
+    telegram: async (html, image) => {
+      sent.push(['telegram', html, image && String(image)]);
+      return { id: 77, link: 'https://t.me/shabashkacom/77' };
+    },
+    whatsapp: async (text, picture) => {
+      sent.push(['whatsapp', text, picture && String(picture.image)]);
+      return true;
+    },
+  });
+  return sent;
+}
+
+test('«В группы» включается кнопкой, и тот же текст с фото выходит в Telegram- и WhatsApp-группу', async (t) => {
+  store.rows.clear();
+  store.log.length = 0;
+  shareResult = () => ({ threads: { posted: true, id: 't1' }, instagram: { posted: true, id: 'i1' } });
+  tg.api.downloadFile = async (fileId) => Buffer.from(fileId);
+  const sent = groupsStub();
+  const plain = tg.api.esc;
+  tg.api.esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  t.after(() => {
+    tg.api.esc = plain;
+  });
+  const product = await store.create('Тестировщики');
+  await store.addText(product.id, 'Ремонт & торты <3 https://forms.gle/x');
+  for (const id of ['a', 'b']) await store.addPhoto(product.id, { file_id: id, kind: 'photo' });
+  await store.setEvery(product.id, 1);
+
+  await products.publish(product.id, async () => {}, { quiet: true });
+  assert.deepEqual(sent, [], 'пока не включили — только Threads и Instagram');
+
+  await press(`pr:grp:${product.id}`);
+  assert.equal((await store.get(product.id)).to_groups, true);
+  assert.match(lastView.text, /Telegram- и WhatsApp-группу/);
+
+  const reports = [];
+  await products.publish(product.id, async (view) => reports.push(view.text), { quiet: true });
+  assert.deepEqual(sent, [
+    ['telegram', 'Ремонт &amp; торты &lt;3 https://forms.gle/x', 't:b'],
+    ['whatsapp', 'Ремонт & торты <3 https://forms.gle/x', 't:b'],
+  ]);
+  assert.deepEqual(reports, [], 'всё вышло — молчим');
+  assert.deepEqual(store.log.slice(-2).map((p) => [p.platform, Boolean(p.post_id)]), [['telegram', true], ['whatsapp', true]]);
+  const { lines } = await products.summary();
+  assert.match(lines.join('\n'), /Telegram-группа \d\d:\d\d ✅ · WhatsApp-группа \d\d:\d\d ✅/);
+
+  await press(`pr:grp:${product.id}`);
+  assert.equal((await store.get(product.id)).to_groups, false);
+});
+
+test('в группы — и когда выходит ролик: с фото, а без фото — текстом', async () => {
+  const sent = groupsStub();
+  const product = await store.create('Ролик');
+  await store.addText(product.id, 'Текст');
+  await store.addVideo(product.id, { file_id: 'v', kind: 'video' });
+  await store.setGroups(product.id, true);
+  await products.publish(product.id, async () => {});
+  assert.deepEqual(sent, [['telegram', 'Текст', null], ['whatsapp', 'Текст', null]]);
+
+  sent.length = 0;
+  await store.addPhoto(product.id, { file_id: 'p', kind: 'photo' });
+  store.rows.get(product.id).turn = 0;
+  await products.publish(product.id, async () => {});
+  assert.equal(String(shared.at(-1).video), 'v');
+  assert.deepEqual(sent.map(([, , image]) => image), ['t:p', 't:p']);
+});
+
+test('в группу не вышло — отчёт приходит и по расписанию; не вышло нигде — группы ждут следующего раза', async () => {
+  const sent = groupsStub();
+  const product = await store.create('Сбой');
+  await store.addText(product.id, 'Текст');
+  await store.setGroups(product.id, true);
+  products.useGroups({
+    telegram: async () => ({ id: 78, link: '' }),
+    whatsapp: async () => {
+      throw new Error('WhatsApp не подключён');
+    },
+  });
+  const reports = [];
+  const report = async (view) => reports.push(view.text);
+  await products.publish(product.id, report, { quiet: true });
+  assert.equal(reports.length, 1);
+  assert.match(reports[0], /Telegram-группа: вышел/);
+  assert.match(reports[0], /WhatsApp-группа: .*WhatsApp не подключён/);
+
+  // Нет WhatsApp-группы — это не сбой.
+  products.useGroups({ telegram: async () => ({ id: 79, link: '' }), whatsapp: async () => null });
+  reports.length = 0;
+  await products.publish(product.id, report, { quiet: true });
+  assert.deepEqual(reports, []);
+
+  groupsStub();
+  shareResult = () => ({ threads: { posted: false, reason: 'занят' }, instagram: { posted: false, reason: 'занят' } });
+  await products.publish(product.id, report, { quiet: true });
+  assert.deepEqual(sent, [], 'этот текст повторится — в группах он был бы дважды');
 });

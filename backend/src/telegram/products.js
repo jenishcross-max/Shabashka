@@ -8,6 +8,9 @@
 // пост раз в два дня лента быстро перестаёт показывать, а люди — читать. Видео
 // выходят каждое своим постом, по очереди с фото (см. mediaOf в productViews.js).
 //
+// «👥 В наши группы» (29 декабря 2026) — тот же текст с одним фото выходит ещё в Telegram- и WhatsApp-группу.
+// По умолчанию выключено.
+//
 // Ввод — пошаговый, прямо в чате: «➕ Добавить продукт» → название → тексты,
 // фото и видео в любом порядке → «Готово» → расписание. Пока бот ждёт тексты,
 // обычные объявления в этот чат не разбираются: всё присланное — продукту.
@@ -266,6 +269,33 @@ async function linkOf(platform, id) {
 // тому моменту уже сдвинут, и claim его пропустил бы.
 const publishing = new Set();
 
+// Как писать в наши группы — от бота: telegram(html, jpeg) → { id, link }, whatsapp(text, picture) → true или
+// null, если группы нет. Без них продукт выходит только в Threads и Instagram.
+let groupDeps = null;
+const useGroups = (deps) => {
+  groupDeps = deps;
+};
+
+// Тот же текст — в обе группы, с одним фото: ролик до 20 МБ там никто не ждёт. Возвращает
+// [{ platform, result, link }], как у площадок.
+async function toGroups(product, text, ready, notes) {
+  if (!product.to_groups || !groupDeps) return [];
+  const image = ready || (await preparePhotos(rotate(product.photos, product.turn).slice(0, 1), notes)).threads[0] || null;
+  const send = async (platform, run) => {
+    try {
+      const done = await run();
+      return done && { platform, result: { posted: true, id: done.id || 'ok' }, link: done.link || '' };
+    } catch (err) {
+      return { platform, result: { posted: false, reason: failText(err) }, link: '' };
+    }
+  };
+  const sent = [
+    await send('telegram', () => groupDeps.telegram(tg.esc(text), image)),
+    await send('whatsapp', async () => groupDeps.whatsapp(text, image && (await photos.forChat(image)))),
+  ];
+  return sent.filter(Boolean);
+}
+
 // Выход продукта — по кнопке или по расписанию. report — куда писать (чат
 // админа). Возвращает, когда обе площадки ответили: между постами в Threads
 // до десяти минут, поэтому кнопка сама этого не ждёт.
@@ -352,21 +382,28 @@ async function publishOnce(id, report, { quiet = false } = {}) {
   });
 
   const outcome = {};
+  const log = (platform, r, link) =>
+    store
+      .logPost({ productId: product.id, platform, postId: r.posted ? String(r.id) : null, link, textNo, note: r.reason || null })
+      .catch((err) => console.error('[продукты] не записал выход:', err.message));
   for (const platform of ['threads', 'instagram']) {
     const r = result[platform];
     const link = r.posted ? await linkOf(platform, r.id) : '';
     outcome[platform] = { result: r, link };
-    await store
-      .logPost({ productId: product.id, platform, postId: r.posted ? String(r.id) : null, link, textNo, note: r.reason || null })
-      .catch((err) => console.error('[продукты] не записал выход:', err.message));
+    await log(platform, r, link);
   }
+  // Не вышло нигде — тот же текст пойдёт в следующий раз, и группы ждут его же: иначе увидели бы дважды.
+  let groups = [];
   if (!result.threads.posted && !result.instagram.posted) await store.unclaim(product.id);
+  else groups = await toGroups(product, text, prepared.threads[0], notes);
+  for (const g of groups) await log(g.platform, g.result, g.link);
   // По расписанию и всё вышло — молчим (владелец, 27 декабря 2026: «очень много сообщений»): в сводке есть
   // строка «🛍 Продукты».
-  if (quiet && result.threads.posted && result.instagram.posted && !notes.length) return undefined;
+  const allOut = result.threads.posted && result.instagram.posted && groups.every((g) => g.result.posted);
+  if (quiet && allOut && !notes.length) return undefined;
 
   return report(
-    views.publishedView({ product, textNo, media, threads: outcome.threads, instagram: outcome.instagram, notes })
+    views.publishedView({ product, textNo, media, threads: outcome.threads, instagram: outcome.instagram, groups, notes })
   );
 }
 
@@ -488,6 +525,14 @@ async function onCallback(query, [sub, rawId, arg], { show }) {
       return show(chatId, await cardView(id), messageId);
     }
 
+    case 'grp': {
+      const current = await store.get(id);
+      if (!current) return answer('Этого продукта уже нет');
+      await store.setGroups(id, !current.to_groups);
+      await answer(current.to_groups ? 'В группы больше не пойдёт' : 'Следующий выход — и в группы');
+      return show(chatId, await cardView(id), messageId);
+    }
+
     case 'delok':
       await store.remove(id);
       stopInput(chatId);
@@ -524,4 +569,4 @@ function start({ report }) {
   setTimeout(run, 60 * 1000).unref();
 }
 
-module.exports = { onMessage, onCallback, listView, summary, publish, tick, start };
+module.exports = { onMessage, onCallback, listView, summary, publish, tick, start, useGroups };

@@ -76,6 +76,10 @@ const setEvery = (id, days, perDay = null) =>
 const setPaused = (id, paused) =>
   db.query('UPDATE products SET paused = $2 WHERE id = $1 RETURNING *', [id, paused]).then(one);
 
+// Выходить ли ещё и в нашу Telegram- и WhatsApp-группу.
+const setGroups = (id, on) =>
+  db.query('UPDATE products SET to_groups = $2 WHERE id = $1 RETURNING *', [id, on]).then(one);
+
 const remove = (id) => db.query('DELETE FROM products WHERE id = $1', [id]);
 
 // Чей черёд выйти по расписанию: дольше всех ждущий — первым.
@@ -124,7 +128,7 @@ const logPost = ({ productId, platform, postId = null, link = null, textNo, note
     [productId, platform, postId, link, textNo, note]
   );
 
-const posts = (productId, limit = 6) =>
+const posts = (productId, limit = 8) =>
   db
     .query('SELECT * FROM product_posts WHERE product_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2', [
       productId,
@@ -150,6 +154,7 @@ module.exports = {
   removeVideo,
   setEvery,
   setPaused,
+  setGroups,
   remove,
   due,
   claim,

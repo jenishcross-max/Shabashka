@@ -203,6 +203,9 @@ async function groupLines(n, { waitMs = 10 * 1000 } = {}) {
 const channelStory = (picture) => channel.story(picture);
 const groupStory = async (picture) => (channel.enabled ? group.story(picture) : null);
 
+// Пост только в группу, можно с картинкой (см. telegram/products.js). null — канал выключен или группы нет.
+const groupPost = async (text, picture) => (channel.enabled ? group.post(text, picture) : null);
+
 // Можно ли писать прямо сейчас. Без канала ждать нечего.
 const ready = () => !channel.enabled || channel.info().status === 'open';
 
@@ -218,4 +221,4 @@ async function share(text) {
   return (await Promise.all([send('WhatsApp-канал', channel.post(text)), send('WhatsApp-группа', group.post(text))])).filter(Boolean);
 }
 
-module.exports = { ready, share, start, command, onCallback, followers, groupLines, groupUrl, channelStory, groupStory };
+module.exports = { ready, share, start, command, onCallback, followers, groupLines, groupUrl, groupPost, channelStory, groupStory };

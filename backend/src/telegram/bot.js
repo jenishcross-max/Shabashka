@@ -221,6 +221,16 @@ const serviceShareDeps = {
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
 };
 
+// Свои продукты — ещё и в наши группы, если это включено у продукта (см. products.js).
+products.useGroups({
+  telegram: async (html, image) => {
+    if (!CHANNEL_ID) throw new Error('не задан TELEGRAM_CHANNEL_ID');
+    const sent = image ? await tg.sendPhoto(CHANNEL_ID, image, html) : await tg.sendMessage(CHANNEL_ID, html);
+    return { id: sent.message_id, link: channelPostLink(sent.message_id) };
+  },
+  whatsapp: (text, picture) => whatsapp.groupPost(text, picture),
+});
+
 // Услуги с сайта (см. serviceReview.js): выходят только после «Опубликовать».
 const serviceReviewDeps = {
   adminIds: [...ADMIN_IDS],

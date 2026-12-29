@@ -408,6 +408,7 @@ CREATE TABLE IF NOT EXISTS products (
   photos      JSONB NOT NULL DEFAULT '[]',  -- фото в Telegram: { file_id, kind }, по порядку
   every_days  INTEGER,                      -- раз в сколько дней выходить; NULL — только по кнопке
   per_day     INTEGER,                      -- при every_days = 1: сколько раз в день; NULL — один
+  to_groups   BOOLEAN NOT NULL DEFAULT false, -- ещё и в нашу Telegram- и WhatsApp-группу
   paused      BOOLEAN NOT NULL DEFAULT false,
   turn        INTEGER NOT NULL DEFAULT 0,   -- сколько раз выходил: по нему следующий текст
   posted_at   TIMESTAMPTZ,
@@ -418,7 +419,7 @@ CREATE TABLE IF NOT EXISTS products (
 CREATE TABLE IF NOT EXISTS product_posts (
   id          SERIAL PRIMARY KEY,
   product_id  INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-  platform    TEXT NOT NULL,     -- threads | instagram
+  platform    TEXT NOT NULL,     -- threads | instagram | telegram | whatsapp (группы)
   post_id     TEXT,              -- id поста на площадке; NULL — не вышло
   link        TEXT,
   text_no     INTEGER NOT NULL,  -- какой по счёту текст ушёл, с нуля

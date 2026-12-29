@@ -380,3 +380,13 @@ test('post — текст в группу; группы нет — null', async 
   assert.deepEqual(sent.map(([jid, content]) => [jid, content.text]), [[GROUP, 'У нас новый мастер']]);
   assert.equal(await setup().make().post('У нас новый мастер'), null);
 });
+
+test('post с картинкой — фото, а текст под ним', async () => {
+  const { group, sent } = await ready();
+  sent.length = 0;
+  const image = Buffer.from('jpeg');
+  assert.equal(await group.post('10 дней рекламы', { image, thumbnail: Buffer.from('mini'), width: 1080, height: 1350 }), true);
+  assert.deepEqual(sent, [
+    [GROUP, { image, caption: '10 дней рекламы', width: 1080, height: 1350, jpegThumbnail: Buffer.from('mini').toString('base64') }],
+  ]);
+});

@@ -215,7 +215,7 @@ function productStoreStub() {
     get: async (id) => copy(rows.get(Number(id))),
     create: async (name) => {
       seq += 1;
-      const p = { id: seq, name, texts: [], photos: [], videos: [], every_days: null, per_day: null, paused: false, turn: 0, posted_at: null };
+      const p = { id: seq, name, texts: [], photos: [], videos: [], every_days: null, per_day: null, to_groups: false, paused: false, turn: 0, posted_at: null };
       rows.set(seq, p);
       return copy(p);
     },
@@ -246,6 +246,7 @@ function productStoreStub() {
         p.per_day = days === 1 && perDay > 1 ? perDay : null;
       }),
     setPaused: (id, paused) => update(id, (p) => void (p.paused = paused)),
+    setGroups: (id, on) => update(id, (p) => void (p.to_groups = on)),
     remove: async (id) => rows.delete(Number(id)),
     // windowMin — длина дневного окна: «N раз в день» делят его поровну.
     due: async (windowMin) => {

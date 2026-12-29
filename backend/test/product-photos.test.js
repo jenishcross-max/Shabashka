@@ -34,6 +34,15 @@ test('широкое и большое: ужимаем до 1440, Instagram — 
   assert.deepEqual(await size(instagram[0]), [1080, 565]);
 });
 
+test('для групп — тот же JPEG, его размеры и маленькое превью', async () => {
+  const { threads } = await photos.prepare([await picture(1080, 1350)]);
+  const { image, thumbnail, width, height } = await photos.forChat(threads[0]);
+  assert.equal(image, threads[0]);
+  assert.deepEqual([width, height], [1080, 1350]);
+  assert.ok(isJpeg(thumbnail));
+  assert.deepEqual(await size(thumbnail), [72, 90]);
+});
+
 test('карусель — в пропорциях первого фото, чтобы соседние не прыгали', async () => {
   const { instagram } = await photos.prepare([await picture(1000, 1000), await picture(1080, 2340)]);
   assert.deepEqual(await size(instagram[0]), [1080, 1080]);

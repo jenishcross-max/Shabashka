@@ -417,11 +417,21 @@ function createGroup({
     }
   }
 
-  // Пост вне расписания (см. telegram/serviceShare.js). null — группы нет.
-  async function post(text) {
+  // Пост вне расписания (см. telegram/serviceShare.js и products.js). picture — { image, thumbnail, width,
+  // height }: тогда текст идёт подписью под фото. null — группы нет.
+  async function post(text, picture = null) {
     await load();
     if (!state) return null;
-    await use((sock) => sock.sendMessage(state.jid, { text }));
+    const content = picture
+      ? {
+          image: picture.image,
+          caption: text,
+          width: picture.width,
+          height: picture.height,
+          jpegThumbnail: picture.thumbnail.toString('base64'),
+        }
+      : { text };
+    await use((sock) => sock.sendMessage(state.jid, content));
     return true;
   }
 

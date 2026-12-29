@@ -270,6 +270,8 @@ function init() {
       // Свои продукты выходили не чаще раза в день — теперь и по нескольку
       // раз в день (см. telegram/productStore.js).
       await pool.query('ALTER TABLE products ADD COLUMN IF NOT EXISTS per_day INTEGER');
+      // И в свои группы, Telegram и WhatsApp, — если включить у продукта (см. telegram/products.js).
+      await pool.query('ALTER TABLE products ADD COLUMN IF NOT EXISTS to_groups BOOLEAN NOT NULL DEFAULT false');
 
       // Правки данных — после всех колонок. Сбой в них не должен ронять сайт:
       // таблицы уже готовы, а правку повторит следующий старт.

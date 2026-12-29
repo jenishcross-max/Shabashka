@@ -68,4 +68,14 @@ async function prepare(buffers) {
   return out;
 }
 
-module.exports = { prepare };
+// Готовый JPEG для WhatsApp-группы: размеры и превью считаем сами — sharp, без которого Baileys их не
+// сделает, у нас нет (то же в card.js).
+const THUMB_WIDTH = 72;
+async function forChat(image) {
+  const img = await loadImage(image);
+  const small = createCanvas(THUMB_WIDTH, Math.max(1, Math.round((THUMB_WIDTH * img.height) / img.width)));
+  small.getContext('2d').drawImage(img, 0, 0, small.width, small.height);
+  return { image, thumbnail: await small.encode('jpeg', 60), width: img.width, height: img.height };
+}
+
+module.exports = { prepare, forChat };
