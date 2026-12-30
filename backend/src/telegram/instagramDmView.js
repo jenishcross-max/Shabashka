@@ -21,10 +21,11 @@ const who = (chat) => {
 };
 
 const ABOUT = {
-  ad: 'спрашивают о рекламе. Условия я уже написал, цену и оплату — вы.',
-  scam: 'жалуются на обман. Посоветовал не переводить деньги, остальное — вы.',
-  remove: 'не получается убрать объявление.',
-  limit: 'пишут много и по кругу, я замолчал.',
+  ad: 'спрашивают о рекламе. Цену и оплату — вы.',
+  scam: 'жалуются на обман.',
+  remove: 'не получается убрать объявление или номер.',
+  wrong: 'в объявлении неправильный номер, моя подсказка не помогла.',
+  human: 'просят живого человека или жалуются.',
 };
 
 const openButton = (chat) =>
@@ -105,6 +106,10 @@ const TOPICS = {
   greeting: 'поздоровался',
   answer: 'о Шабашке',
   media: 'попросил написать словами',
+  contact: 'сказал звонить работодателю самому',
+  how: 'куда нажать, чтобы увидеть номер',
+  callback: 'другого номера нет',
+  unsure: 'не понял, прислал меню',
   ad: 'условия рекламы',
   scam: 'что делать при обмане',
   human: 'позвал вас',
@@ -207,7 +212,7 @@ function chatView({ chat, back = 'a0', part = 0, now = Date.now() }) {
   const silent = until ? ` Бот здесь молчит до ${clock(until)}.` : '';
   const reply = lastOf(chat, 'bot');
   const lines = [`💬 <b>${who(chat)}</b>`];
-  if (turn === 'waits') lines.push(`🙋 Ждёт вас: ${(reply && ABOUT[reply.intent]) || 'нужен ваш ответ.'}${silent}`);
+  if (turn === 'waits') lines.push(`🙋 Ждёт вас: ${(reply && ABOUT[reply.why || reply.intent]) || 'нужен ваш ответ.'}${silent}`);
   else if (turn === 'owner') lines.push(`✍️ Отвечаете вы.${silent}`);
   else lines.push('🤖 Отвечает бот.');
 

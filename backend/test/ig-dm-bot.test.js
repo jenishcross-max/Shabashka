@@ -154,3 +154,10 @@ test('имя человека ведёт в Instagram, а не в Telegram', () 
   const odd = view.chatView({ chat: { ...aida, peer_name: 'a/../b?x' }, now: NOW });
   assert.doesNotMatch(odd.text, /href/);
 });
+
+test('в переписке видно, зачем бот позвал', () => {
+  const history = [...aida.history, { from: 'bot', text: 'Передал', intent: 'human', why: 'wrong', at: NOW }];
+  const out = view.chatView({ chat: { ...aida, stage: 'handoff', history }, now: NOW });
+  assert.match(out.text, /Ждёт вас: в объявлении неправильный номер/);
+  assert.match(view.message({ type: 'igHandoff', chat, intent: 'remove', text: '?' }).text, /не получается убрать/);
+});

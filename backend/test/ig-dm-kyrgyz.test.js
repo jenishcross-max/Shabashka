@@ -163,3 +163,59 @@ test('«платят каждый день?» — это об условиях �
   assert.equal(lang, 'ky');
   assert.match(replies[0], /шарттар/i, 'условия — на странице объявления');
 });
+
+// Опечатка в «жумуш»: бот понимал это как «ищу техничку» и рассказывал, как подать вакансию.
+test('«техничага жумш керек» — человек ищет работу, хоть и с опечаткой', async () => {
+  for (const text of ['Техничага жумш керек.', 'техничкага жумуш керек', 'жумш барбы']) {
+    assert.equal(agent.quick(text)?.intent, 'seek', text);
+  }
+  work = [{ type: 'vacancy', id: 9, title: 'Уборщица', city: 'Бишкек', open: true }];
+  const out = await ask('Техничага жумш керек.');
+  assert.match(out.replies[0], /Азыр ачык — тазалоочу:/);
+  assert.equal(out.handoff, false);
+  work = [];
+});
+
+test('«Кыргызча» — повторяем прошлый ответ по-кыргызски, и дальше так же', async () => {
+  work = [{ type: 'vacancy', id: 9, title: 'Горничная', city: 'Бишкек', open: true }];
+  const before = modelCalls;
+  const first = await ask('Горничные в гостиницу');
+  assert.equal(first.lang, 'ru');
+  const history = [
+    { from: 'them', text: 'Горничные в гостиницу', at: Date.now() },
+    { from: 'bot', text: first.replies[0], intent: first.intent, at: Date.now() },
+  ];
+  for (const text of ['Кыргызча', 'кыргызча жазыңыз', 'по-кыргызски можно?']) {
+    const out = await ask(text, history);
+    assert.equal(out.lang, 'ky', text);
+    assert.match(out.replies[0], /Азыр ачык — тазалоочу:/, text);
+  }
+  const next = await ask('номер', [...history, { from: 'them', text: 'Кыргызча', at: Date.now() }]);
+  assert.equal(next.lang, 'ky');
+  assert.match((await ask('Кыргызча')).replies[0], /Бир сөз жазыңыз/, 'первое же сообщение — меню по-кыргызски');
+  assert.equal(modelCalls, before, 'без ИИ');
+  work = [];
+});
+
+test('«ушул барбы» — вопрос про вакансию из поста', () => {
+  for (const text of ['Ушул барбы', 'бул барбы?']) assert.equal(agent.quick(text)?.intent, 'number', text);
+});
+
+test('новые ответы по-кыргызски — без русских фраз вне кавычек', async () => {
+  const russian = /(?<!\p{L})(?:номера|сайте|напишите|нажмите|пожалуйста|вакансии|объявлени[ея]|работу|если|или)(?!\p{L})/iu;
+  const said = (intent) => [{ from: 'bot', text: '—', intent, at: Date.now() }];
+  model = () => ({ intent: 'unsure', lang: 'ky' });
+  const cases = [
+    ['Менин номерим 0700123456', [], 'contact'],
+    ['номерин бериниз', said('name'), 'how'],
+    ['телефонду албайт', said('wrong'), 'callback'],
+    ['Тигил эмне болду экен', [], 'unsure'],
+  ];
+  for (const [text, history, intent] of cases) {
+    const out = await ask(text, history);
+    assert.equal(out.intent, intent, text);
+    assert.equal(out.lang, 'ky', text);
+    assert.doesNotMatch(out.replies[0].replace(/«[^»]*»/g, ''), russian, text);
+    assert.ok(Buffer.byteLength(out.replies[0]) <= 1000, text);
+  }
+});

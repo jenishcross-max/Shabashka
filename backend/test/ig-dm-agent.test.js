@@ -97,7 +97,6 @@ test('непонятное и длинное решает модель, а не 
     // Это работодатель прислал своё объявление, а не человек ищет номер.
     'Требуется повар в кафе, график 2/2, зарплата 35000',
     'Ашпозчу керек, байланыш 0700 12 34 56',
-    'Мой номер 0700123456, позвоните',
   ]) {
     assert.equal(agent.quick(text), null, text);
   }
@@ -219,7 +218,7 @@ test('номер неправильный — не посылаем снова �
   assert.equal((await ask('номер же неправильный', { history })).handoff, true);
 });
 
-test('«номер» по кругу: второй раз просим название, третий — владельцу', async () => {
+test('«номер» по кругу: просим название, потом объясняем, где номер, и замолкаем — владельца не зовём', async () => {
   reset();
   const history = [];
   const step = async () => {
@@ -231,7 +230,10 @@ test('«номер» по кругу: второй раз просим назв�
   const second = await step();
   assert.match(second.replies[0], /название работы/);
   assert.equal(second.handoff, false);
-  assert.equal((await step()).handoff, true);
+  const third = await step();
+  assert.match(third.replies[0], /«Позвонить» и «WhatsApp»/);
+  assert.equal(third.handoff, false);
+  assert.deepEqual((await step()).replies, []);
 });
 
 test('«спасибо» и смайлик ответа не требуют', async () => {
@@ -249,7 +251,8 @@ test('модель отвечает на вопрос, но номер или ч
   for (const answer of ['Звоните 0700 123 456', 'Смотрите на https://chuzhoy.com/a', '']) {
     model = () => ({ intent: 'question', lang: 'ru', answer });
     const out = await ask('А вы кто такие вообще?');
-    assert.equal(out.handoff, true, answer);
+    assert.match(out.replies[0], /Точнее ответить не могу/, answer);
+    assert.equal(out.handoff, false, answer);
     assert.doesNotMatch(out.replies.join(), /0700|chuzhoy/);
   }
 });
@@ -301,4 +304,116 @@ test('ссылки и посты достаются из сообщения', ()
   assert.deepEqual(refs.listings, [{ type: 'vacancy', id: 321 }, { type: 'order', id: 55 }]);
   assert.deepEqual(refs.media, ['1789']);
   assert.deepEqual(refs.codes.sort(), ['DAbc_1-x', 'XYZ']);
+});
+
+// Владелец, 30 декабря 2026: «захожу, а проблема там неважная… чтобы вызывал только тогда, когда что-то важное: реклама
+// или неправильно дали объявление». Остальное бот решает сам, а не решил — молчит.
+const talk = () => {
+  const history = [];
+  return async (text, extra = {}) => {
+    const out = await ask(text, { history: [...history], ...extra });
+    if (text) history.push({ from: 'them', text, at: Date.now() });
+    out.replies.forEach((reply) => history.push({ from: 'bot', text: reply, intent: out.intent, at: Date.now() }));
+    return out;
+  };
+};
+
+test('человек оставил свой номер — говорим, что звонить надо самому, а не зовём владельца', async () => {
+  reset();
+  for (const text of ['Номером примой. 0700123456', '0700 123 456', 'Мой номер 0700123456, позвоните', '+996 700 12 34 56 чалыңыз']) {
+    const out = await ask(text);
+    assert.equal(out.intent, 'contact', text);
+    assert.equal(out.handoff, false, text);
+    assert.match(out.replies[0], /\/day\?s=i/, text);
+    assert.doesNotMatch(out.replies[0], /\d{6}/, 'номер не повторяем');
+  }
+  assert.equal(modelCalls, 0);
+  const say = talk();
+  await say('0700123456');
+  assert.deepEqual((await say('0700123456 позвоните')).replies, [], 'второй раз — молча');
+});
+
+test('номер в ответ на «как убрать» или «номер неправильный» — это уже к владельцу', async () => {
+  reset();
+  for (const [text, why] of [['Уберите мой номер', 'remove'], ['Номер неправильный', 'wrong']]) {
+    const say = talk();
+    assert.equal((await say(text)).handoff, false);
+    const out = await say('0700123456');
+    assert.equal(out.handoff, true, text);
+    assert.equal(out.why, why);
+  }
+});
+
+test('не получилось с двух раз: чужой номер — владельцу, «не берут трубку» — нет', async () => {
+  reset();
+  let say = talk();
+  await say('Номер неправильный');
+  const wrong = await say('Говорю же, это чужой номер');
+  assert.equal(wrong.handoff, true);
+  assert.equal(wrong.why, 'wrong');
+  say = talk();
+  await say('не могу дозвониться');
+  const silent = await say('трубку не берут');
+  assert.equal(silent.handoff, false);
+  assert.match(silent.replies[0], /Другого номера у нас нет/);
+  assert.deepEqual((await say('всё равно не отвечает')).replies, []);
+});
+
+test('непонятное — меню один раз, потом тишина; просят человека — владельцу', async () => {
+  reset();
+  model = () => ({ intent: 'unsure', lang: 'ru' });
+  const say = talk();
+  const first = await say('А что с тем самым?');
+  assert.match(first.replies[0], /Точнее ответить не могу/);
+  assert.equal(first.handoff, false);
+  assert.deepEqual((await say('Ну с тем самым же')).replies, []);
+  model = () => ({ intent: 'чепуха', lang: 'ru' });
+  assert.equal((await ask('А что с тем самым?')).handoff, false, 'незнакомый ответ модели — тоже «не понял»');
+  model = () => ({ intent: 'human', lang: 'ru' });
+  const out = await ask('Позовите живого человека');
+  assert.equal(out.handoff, true);
+  assert.match(out.replies[0], /Передал/);
+});
+
+test('подать и услуги по второму кругу — без владельца', async () => {
+  reset();
+  for (const text of ['Как подать вакансию?', 'Нужен сантехник, есть мастера?']) {
+    model = () => ({ intent: 'service', lang: 'ru' });
+    const say = talk();
+    assert.equal((await say(text)).handoff, false, text);
+    assert.equal((await say(text)).handoff, false, text);
+    assert.equal((await say(text)).handoff, false, text);
+  }
+});
+
+test('бот вернулся в переписку, а человек снова о рекламе — снова владельцу', async () => {
+  reset();
+  const say = talk();
+  assert.equal((await say('Сколько стоит реклама?')).handoff, true);
+  const again = await say('Сколько стоит реклама?');
+  assert.equal(again.handoff, true);
+  assert.equal(again.why, 'ad');
+});
+
+test('прислали пост и пишут, что номер неправильный, — ссылка прямо на это объявление', async () => {
+  reset();
+  base.refs = [card(77, 'Посудомойщица')];
+  const out = await ask('номер неправильный', { refs: { media: ['1789'] } });
+  assert.match(out.replies[0], new RegExp(`${SITE}/vacancies/77\\?s=i\n`));
+  assert.match(out.replies[0], /«Пожаловаться»/);
+  base.refs = [card(77, 'Посудомойщица', { open: false })];
+  assert.match((await ask('номер неправильный', { refs: { media: ['1789'] } })).replies[0], /уже закрыто/);
+});
+
+test('второй пост без слов — просим название работы, дальше молчим', async () => {
+  reset();
+  const history = [];
+  const step = async () => {
+    const out = await ask('', { history: [...history], media: true });
+    out.replies.forEach((text) => history.push({ from: 'bot', text, intent: out.intent, at: Date.now() }));
+    return out;
+  };
+  await step();
+  assert.match((await step()).replies[0], /название работы из поста/);
+  assert.deepEqual((await step()).replies, []);
 });

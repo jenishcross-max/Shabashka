@@ -24,7 +24,8 @@ const QUIET_MS = 20 * 1000;
 const WINDOW_MS = 23 * HOUR_MS;
 const PAUSE_MS = 12 * HOUR_MS;
 const DAY_MS = 24 * HOUR_MS;
-// Больше за сутки один человек по делу не спросит: это спор с ботом или другой бот.
+// Больше за сутки один человек по делу не спросит: это спор с ботом или другой бот. Дальше молчим, и владельца ради
+// этого не зовём — только если вдруг речь о рекламе или обмане.
 const DAILY_MAX = 8;
 const PAGE_SIZE = 6;
 const RECHECK_MS = HOUR_MS;
@@ -98,7 +99,10 @@ async function handle(id, since) {
   const botToday = chat.history.filter((h) => h.from === 'bot' && now - h.at < DAY_MS).length;
   const silent = !last || pausedUntil > now;
   let out = { replies: [], handoff: false };
-  if (!silent && botToday >= DAILY_MAX) out = { replies: [], handoff: true, intent: 'limit' };
+  if (!silent && botToday >= DAILY_MAX) {
+    const { intent } = agent.quick(text) || {};
+    out = { replies: [], handoff: ['ad', 'scam'].includes(intent), intent };
+  }
   else if (!silent) {
     const refs = asked.map(agent.refsOf);
     const all = (key) => [...new Set(refs.flatMap((ref) => ref[key]))];
@@ -139,7 +143,7 @@ async function handle(id, since) {
   try {
     for (const reply of out.replies) {
       const sentId = await api.send(person.id, reply);
-      saved.history.push({ from: 'bot', text: reply, intent: out.intent, at: Date.now() });
+      saved.history.push({ from: 'bot', text: reply, intent: out.intent, ...(out.why && { why: out.why }), at: Date.now() });
       if (sentId) saved.seen.push(sentId);
     }
   } catch (err) {
@@ -158,7 +162,7 @@ async function handle(id, since) {
   if (out.byModel) await count('model');
   if (out.handoff) {
     await count('handoff');
-    await notify({ type: 'igHandoff', chat: saved, intent: out.intent, text });
+    await notify({ type: 'igHandoff', chat: saved, intent: out.why || out.intent, text });
   }
   return 'done';
 }

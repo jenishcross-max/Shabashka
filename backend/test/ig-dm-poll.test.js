@@ -221,6 +221,26 @@ test('больше восьми ответов в сутки одному чел
     later(2 * MIN);
   }
   assert.equal(bot.got().length, 8);
+  assert.deepEqual(admin, [], 'владельца ради этого не зовём');
+  assert.equal(bot.chat().stage, 'new');
+  bot.write('Сколько стоит реклама?');
+  await ig.tick();
+  assert.equal(bot.got().length, 8);
+  assert.deepEqual(admin.map((e) => [e.type, e.intent]), [['igHandoff', 'ad']], 'а реклама не теряется');
+});
+
+test('не получилось убрать объявление — владельцу, с причиной', async () => {
+  later(5 * MIN);
+  admin.length = 0;
+  const gulya = person('gulya');
+  gulya.write('Уберите мой номер');
+  await ig.tick();
+  assert.deepEqual(admin, [], 'сначала бот даёт ссылку сам');
+  later(5 * MIN);
+  gulya.write('не получается, уберите номер');
+  await ig.tick();
+  assert.deepEqual(admin.map((e) => [e.type, e.intent]), [['igHandoff', 'remove']]);
+  assert.equal(gulya.chat().history.at(-1).why, 'remove');
 });
 
 test('право на сообщения пропало — один раз говорим владельцу и не дёргаем Meta', async () => {
