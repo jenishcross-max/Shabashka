@@ -293,7 +293,9 @@ const IGRA_STEPS = [
 // вступившие), а ссылки — тегом: кириллический адрес Telegram сам не подсвечивает. Там каждое
 // название ведёт на свою карточку; в Threads адрес шабашка.com не нажимается вовсе (см. publish в
 // social/threads.js), поэтому под постом — карточка (link), а в тексте — короткий адрес «Вакансий
-// дня», который можно набрать руками. Метка площадки — см. sourceTag.js. chat — ссылка на
+// дня», который можно набрать руками. Латинский адрес сайта в текст не ставим: он нажимается, и Threads
+// показывает карточку его страницы вместо нашей (30.12.2026 акция с игрой вытеснила вакансии).
+// Метка площадки — см. sourceTag.js. chat — ссылка на
 // WhatsApp-группу для Threads (владелец, 18.12.2026: «пусть в Threads знают, что у нас есть
 // WhatsApp-группа»).
 function render(post, pretty = (url) => url, chat = '') {
@@ -316,7 +318,7 @@ function render(post, pretty = (url) => url, chat = '') {
       ...(url ? [address] : []),
       ...(chat && step.chat ? [`👥 ${step.chat}: ${pretty(chat)}`] : []),
       ...(step.noTail ? [] : [post.tail]),
-      ...(step.igra ? [`${IGRA_TEXT}: ${igraUrl(url, 'threads')}`] : []),
+      ...(step.igra ? [`${IGRA_TEXT}: ${pretty(igraUrl(url))}`] : []),
     ].join('\n');
   const fit = () => {
     for (let n = size; n >= MIN_ITEMS; n -= 1) {

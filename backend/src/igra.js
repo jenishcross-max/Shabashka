@@ -5,7 +5,8 @@ const { tag } = require('./sourceTag');
 
 const IGRA_TEXT = '🎁 10 дней рекламы бесплатно за тест игры';
 
-// list — адрес любого списка сайта. Адрес латиницей: кириллический Threads ссылкой не считает.
+// list — адрес любого списка сайта, source — метка площадки (см. sourceTag.js). В Threads — без метки и кириллицей
+// (см. render в telegram/rubrics.js): его набирают руками.
 const igraUrl = (list, source) => (list ? tag(new URL('/igra', list).href, source) : '');
 
 module.exports = { IGRA_TEXT, igraUrl };

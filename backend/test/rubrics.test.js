@@ -376,8 +376,9 @@ test('вечером — склад, стройка и офис (18:00) и оп�
 });
 
 // Набор тестировщиков игры (владелец, 30.12.2026): одна строка внизу одного выпуска в день — вечернего.
-// Адрес латиницей: кириллический в Threads не нажимается.
-const IGRA = '🎁 10 дней рекламы бесплатно за тест игры: https://xn--80aaac0cyed.com/igra?s=t';
+// Адрес в Threads кириллицей, простым текстом: латинский нажимается, и Threads ставит под пост карточку игры
+// вместо вакансий (так вышло 30.12.2026).
+const IGRA = '🎁 10 дней рекламы бесплатно за тест игры: шабашка.com/igra';
 test('акция за тест игры — последней строкой «Вечера», в других выпусках её нет', async () => {
   shared.length = 0;
   channel.length = 0;
@@ -386,15 +387,16 @@ test('акция за тест игры — последней строкой «
   const evening = shared.at(-1);
   assert.match(evening.text, /^🌙 Вечер на Шабашке/);
   assert.equal(evening.text.split('\n').at(-1), IGRA);
-  assert.match(evening.link, /\/podborka\?v=/, 'карточка под постом — по-прежнему на вакансии');
+  assert.match(evening.link, /\/podborka\?v=/, 'карточка под постом — на вакансии');
+  for (const { text } of shared) assert.doesNotMatch(text, /xn--80aaac0cyed/, 'нажимаемый адрес сайта в тексте отобрал бы карточку');
   assert.ok(channel.at(-1).endsWith('\n<a href="https://xn--80aaac0cyed.com/igra?s=tg">🎁 10 дней рекламы бесплатно за тест игры</a>'));
   for (const other of [...shared.slice(0, -1).map((post) => post.text), ...channel.slice(0, -1)]) assert.doesNotMatch(other, /igra/);
 });
 
 test('ради акции вакансий в посте меньше не становится', async () => {
   const saved = data.daily;
-  const evening = async (title) => {
-    data.daily = Array.from({ length: 5 }, (_, i) => vacancy(40 + i, `${title} ${i}`, 1500));
+  const evening = async (title, extra) => {
+    data.daily = Array.from({ length: 5 }, (_, i) => vacancy(40 + i, `${title} ${i}`, 1500, extra));
     settings.clear();
     for (const hour of [18, 20]) assert.equal(await rubrics.tick({ ...deps, waChat }, bishkek(22, hour, 5)), 'ok');
     const { text } = shared.at(-1);
@@ -405,7 +407,7 @@ test('ради акции вакансий в посте меньше не ст�
   const usual = await evening('Требуется техничка');
   assert.equal(usual.split('\n').at(-1), IGRA);
   assert.doesNotMatch(usual, /Подпишись/, 'первым место уступает «Подпишись»');
-  assert.doesNotMatch(await evening('Официанты в новый ресторан сети'), /igra/, 'места нет совсем — уходит сама акция');
+  assert.doesNotMatch(await evening('Официанты в новый ресторан сети', { city: 'Балыкчы' }), /igra/, 'места нет совсем — уходит сама акция');
   data.daily = saved;
   settings.clear();
 });
