@@ -10,6 +10,7 @@ import ChannelButton from '../components/ChannelButton';
 import GroupButtons, { fromWhatsapp } from '../components/GroupButtons';
 import LandingLinks from '../components/LandingLinks';
 import FindMaster from '../components/FindMaster';
+import IgraPromo from '../components/IgraPromo';
 import AdCard from '../components/AdCard';
 import CityAutocomplete from '../components/CityAutocomplete';
 import Icon from '../components/Icon';
@@ -144,6 +145,8 @@ export default function Home() {
           </section>
         )}
       </section>
+
+      <IgraPromo />
 
       <nav className="posters" aria-label="Вакансии по профессиям">
         {HOME_PROFESSIONS.map(({ category, label, color }) => (

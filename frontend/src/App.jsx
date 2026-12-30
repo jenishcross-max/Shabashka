@@ -68,6 +68,7 @@ const MyAds = lazyPage(() => import('./pages/MyAds'));
 const Terms = lazyPage(() => import('./pages/Terms'));
 const Privacy = lazyPage(() => import('./pages/Privacy'));
 const Remove = lazyPage(() => import('./pages/Remove'));
+const Igra = lazyPage(() => import('./pages/Igra'));
 const VerifyEmail = lazyPage(() => import('./pages/VerifyEmail'));
 
 // Код админки грузится отдельным чанком только тем, кто реально заходит в /admin —
@@ -117,6 +118,7 @@ function PublicSite() {
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/ubrat" element={<Remove />} />
+            <Route path="/igra" element={<Igra />} />
             <Route
               path="/orders/new"
               element={

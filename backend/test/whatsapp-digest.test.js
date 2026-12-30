@@ -181,6 +181,18 @@ test('21:00 — «Вечер на Шабашке»: оплата за смену
   data.daily = saved;
 });
 
+// Владелец, 30.12.2026: строка про тест игры — в одном выпуске в день, вечернем.
+test('акция за тест игры — только в «Вечере», над последней строкой', async () => {
+  posted.length = 0;
+  for (const hour of [9, 12, 15, 18, 21]) {
+    settings.set('wa:shown', '');
+    await digest.tick(deps, bishkek(12, hour, 5));
+  }
+  assert.equal(posted.length, 5);
+  assert.equal(posted[4].split('\n').at(-2), '🎁 10 дней рекламы бесплатно за тест игры: шабашка.com/igra?s=w');
+  for (const other of posted.slice(0, 4)) assert.doesNotMatch(other, /igra/);
+});
+
 test('воскресенье, 12:00 — сколько платят в Бишкеке', async () => {
   posted.length = 0;
   assert.equal(await digest.tick(deps, bishkek(15, 12, 5)), 'ok');

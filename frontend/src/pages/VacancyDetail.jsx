@@ -8,6 +8,7 @@ import { experienceLabel } from '../experienceLevels';
 import VacancyCard, { formatSalary } from '../components/VacancyCard';
 import FavoriteButton from '../components/FavoriteButton';
 import Icon from '../components/Icon';
+import IgraPromo from '../components/IgraPromo';
 import ProfessionArt from '../components/ProfessionArt';
 import { TopBadge } from '../components/ListingCard';
 import ReportSheet, { ReportLine } from '../components/ReportSheet';
@@ -414,6 +415,8 @@ export default function VacancyDetail() {
           </p>
         )}
       </div>
+
+      {!closed && <IgraPromo />}
 
       {similar.length > 0 && (
         <div className="similar-orders">

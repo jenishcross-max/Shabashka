@@ -5,6 +5,7 @@ import ChannelButton from '../components/ChannelButton';
 import { ChatButton } from '../components/GroupButtons';
 import DigestTabs from '../components/DigestTabs';
 import Icon from '../components/Icon';
+import IgraPromo from '../components/IgraPromo';
 import OrderCard from '../components/OrderCard';
 import { SkeletonOrderCard } from '../components/Skeleton';
 import SubscribeButton from '../components/SubscribeButton';
@@ -75,6 +76,7 @@ export default function Day() {
           )}
           {days.length > 0 && (
             <div>
+              {!searching && <IgraPromo />}
               {days.map(({ label, posts: list }) => (
                 <section key={label} className="day-section">
                   <h2>

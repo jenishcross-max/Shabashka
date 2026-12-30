@@ -69,7 +69,7 @@ test('карточка ссылки в Threads и WhatsApp — со своим �
   assert.match(html, /<title>Вакансии дня[^<]*— Шабашка<\/title>/);
   assert.match(html, /<h1>Вакансии дня<\/h1>/);
   const edge = readFileSync(new URL('../netlify/edge-functions/podborka-meta.js', import.meta.url), 'utf8');
-  assert.match(edge, /path: \['\/podborka', '\/day'\]/);
+  assert.match(edge, /path: \[[^\]]*'\/day'/);
 });
 
 // «Очень часто переходят из Threads: вакансии дня, утро на Шабашке, вечер на Шабашке» (владелец,

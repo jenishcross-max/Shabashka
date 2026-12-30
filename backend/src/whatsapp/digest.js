@@ -23,6 +23,7 @@ const { money } = require('../money');
 const { tag } = require('../sourceTag');
 const { clamp, plural } = require('../telegram/format');
 const { morningHead, eveningHead, dayLabel } = require('../morning');
+const { IGRA_TEXT, igraUrl } = require('../igra');
 
 const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -127,8 +128,8 @@ function tailFor(slot, now, { botUrl, telegramUrl, pretty }) {
 
 // heads — шапка: первая строка жирным (в WhatsApp это *звёздочки*). Сумма — тоже
 // жирным и первой: за ней в подборку и идут. group — строки про группу (см. groupLines),
-// note(item) — что дописать к строке.
-function render(type, heads, body, { group, tail }, { siteUrl, pretty }, note = () => '') {
+// igra — нужна ли строка про тест игры (см. ../igra.js), note(item) — что дописать к строке.
+function render(type, heads, body, { group, tail, igra }, { siteUrl, pretty }, note = () => '') {
   const list = siteUrl(type);
   const link = (url) => pretty(tag(url, 'whatsapp'));
   const lines = [`*${heads[0]}*`, ...heads.slice(1), ''];
@@ -146,6 +147,7 @@ function render(type, heads, body, { group, tail }, { siteUrl, pretty }, note = 
   }
   lines.push(...group);
   if (list) lines.push(`${MORE[type]}: ${link(list)}`);
+  if (list && igra) lines.push(`${IGRA_TEXT}: ${pretty(igraUrl(list, 'whatsapp'))}`);
   lines.push(tail);
   return lines.join('\n');
 }
@@ -202,7 +204,7 @@ async function salariesBody() {
 // свежим вакансиям, shown — что было в топе: пишем только после выхода.
 async function make(deps, slot, now = Date.now()) {
   const kind = kindOf(slot, now);
-  const foot = { group: await groupLines(deps), tail: tailFor(slot, now, deps) };
+  const foot = { group: await groupLines(deps), tail: tailFor(slot, now, deps), igra: kind === 'evening' };
   const lead = { top: morningHead(now), evening: eveningHead(now) }[kind];
   if (kind === 'orders') {
     const list = await orderList();

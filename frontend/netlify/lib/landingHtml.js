@@ -40,6 +40,12 @@ export function landingHtml(html, { landing, url, items = [], noindex = false })
   out = setContent(out, 'property="og:title"', title);
   out = setContent(out, 'property="og:description"', landing.description);
   out = setContent(out, 'property="og:url"', url);
+  if (landing.image) {
+    out = setContent(out, 'property="og:image"', new URL(landing.image.path, url).href);
+    out = setContent(out, 'property="og:image:width"', landing.image.width);
+    out = setContent(out, 'property="og:image:height"', landing.image.height);
+    out = setContent(out, 'property="og:image:alt"', landing.image.alt);
+  }
   const robots = noindex ? '<meta name="robots" content="noindex" />\n  ' : '';
   out = out.replace('</head>', `${robots}<link rel="canonical" href="${esc(url)}" />\n  </head>`);
   if (landing.lang) out = out.replace(/<html lang="[^"]*">/, `<html lang="${landing.lang}">`);

@@ -4305,6 +4305,319 @@ label.admin-table-spam {
   color: var(--red-dark);
 }
 
+/* ---------- набор тестировщиков игры, /igra (см. pages/Igra.jsx) ---------- */
+.igra-promo {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) auto;
+  gap: 6px 28px;
+  align-items: center;
+  margin: 0 0 40px;
+  padding: 18px 28px 18px 24px;
+  border-radius: 16px;
+  background: #1c2a78;
+  color: #fff;
+  text-decoration: none;
+}
+.order-detail-wrap > .igra-promo {
+  margin-top: 28px;
+}
+.igra-promo svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.igra-promo-text b {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 38px;
+  line-height: 1;
+}
+.igra-promo-text span {
+  display: block;
+  max-width: 60ch;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.igra-promo-go {
+  display: grid;
+  place-items: center;
+  min-height: 50px;
+  padding: 0 22px;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 17px;
+}
+.igra-promo:hover .igra-promo-go {
+  background: #ffd23f;
+}
+/* Кубики цветов самой игры: фигуры падают по одной и складываются в «10». */
+.igra-piece path {
+  stroke: #fff;
+  stroke-width: 0.1;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+.igra-piece-red { fill: #ea4335; }
+.igra-piece-purple { fill: #a55be0; }
+.igra-piece-teal { fill: #22b8cf; }
+.igra-piece-blue { fill: #4c8dff; }
+.igra-piece-yellow { fill: #fbbf24; }
+@media (prefers-reduced-motion: no-preference) {
+  .igra-piece {
+    animation: igra-fall 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .igra-piece:nth-child(1) { animation-delay: 0.15s; }
+  .igra-piece:nth-child(2) { animation-delay: 0.35s; }
+  .igra-piece:nth-child(3) { animation-delay: 0.55s; }
+  .igra-piece:nth-child(4) { animation-delay: 0.75s; }
+  .igra-piece:nth-child(5) { animation-delay: 0.95s; }
+}
+@keyframes igra-fall {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+@media (max-width: 700px) {
+  .igra-promo {
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 14px 18px;
+    margin-bottom: 30px;
+    padding: 18px;
+  }
+  .igra-promo-text {
+    display: contents;
+  }
+  .igra-promo-text b {
+    margin: 0;
+    font-size: 32px;
+  }
+  .igra-promo-text span,
+  .igra-promo-go {
+    grid-column: 1 / -1;
+  }
+}
+
+.igra h2 {
+  margin: 0 0 8px;
+  font-size: 34px;
+}
+/* В узком шрифте нет букв «ү», «ө», «ң»: они вставали другим шрифтом. */
+.igra[lang='ky'] :is(h1, h2, h3) {
+  font-family: inherit;
+  letter-spacing: -0.01em;
+}
+.igra[lang='ky'] h1 {
+  font-size: clamp(33px, 9vw, 54px);
+  line-height: 1.05;
+}
+.igra[lang='ky'] h2 {
+  font-size: 25px;
+  line-height: 1.15;
+}
+.igra[lang='ky'] h3 {
+  font-size: 20px;
+}
+.igra p {
+  margin: 0;
+  font-size: 16.5px;
+  line-height: 1.5;
+}
+.igra .igra-small {
+  font-size: 14.5px;
+  color: var(--muted);
+}
+.igra-lang {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.igra-lang button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1.5px solid #fff;
+  border-radius: 11px;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  font-size: 15px;
+  cursor: pointer;
+}
+.igra-lang button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--text);
+}
+.igra .igra-trust {
+  margin-top: 12px;
+  font-weight: 600;
+}
+.igra-notice {
+  margin-bottom: 32px;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--red-tint);
+}
+.igra-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 420px;
+  min-height: 54px;
+  margin: 14px 0;
+  padding: 0 18px;
+  border: 2px solid var(--red);
+  border-radius: 13px;
+  background: var(--red);
+  color: #fff;
+  font-weight: 600;
+  font-size: 18px;
+  text-decoration: none;
+}
+.igra-button:hover,
+.igra-go:hover .igra-button {
+  border-color: var(--red-dark);
+  background: var(--red-dark);
+}
+.igra-button-quiet {
+  border-color: var(--field);
+  background: #fff;
+  color: var(--text);
+}
+.igra-button-quiet:hover,
+.igra-go:hover .igra-button-quiet {
+  border-color: var(--text);
+  background: #fff;
+}
+.igra-go {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.igra-notice .igra-button {
+  margin-bottom: 12px;
+}
+.igra-steps {
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: igra;
+}
+.igra-steps li {
+  position: relative;
+  padding: 0 0 16px 54px;
+  counter-increment: igra;
+}
+.igra-steps li::before {
+  content: counter(igra);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--text);
+  color: #fff;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 24px;
+}
+.igra-steps h3 {
+  margin: 0 0 6px;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 27px;
+  line-height: 38px;
+}
+/* Кусочек страницы Google: человек узнаёт кнопку, которую надо нажать, даже если она на английском. */
+.igra-look {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 420px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg);
+}
+.igra-look > .igra-small {
+  flex: 1 0 100%;
+}
+.igra-look-site {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.igra-look-site img {
+  border-radius: 7px;
+}
+.igra-look-button {
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: Roboto, Arial, sans-serif;
+  font-weight: 500;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.igra-look-line {
+  border-color: #dadce0;
+  border-radius: 5px;
+  background: #fff;
+  color: #1967d2;
+}
+.igra-look-blue {
+  background: #0b57d0;
+  color: #fff;
+}
+.igra-look-green {
+  border-radius: 8px;
+  background: #01875f;
+  color: #fff;
+}
+.igra .igra-help {
+  margin-top: 6px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.igra-game {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 28px;
+  align-items: start;
+  margin-top: 40px;
+}
+.igra-game img {
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+}
+.igra-game h2 {
+  font-size: 28px;
+}
+.igra-game p + h2 {
+  margin-top: 24px;
+}
+@media (max-width: 560px) {
+  .igra-game {
+    grid-template-columns: 1fr;
+  }
+  .igra-game img {
+    max-width: 240px;
+  }
+}
+
 /* ---------- посадочные страницы /rabota/<slug> (см. landings.js) ---------- */
 .landing-head {
   margin-bottom: 20px;

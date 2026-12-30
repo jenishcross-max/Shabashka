@@ -16,6 +16,7 @@ const { payText } = require('../salaryUnit');
 const { tag } = require('../sourceTag');
 const { clamp, plural } = require('./format');
 const { withoutPhones } = require('../phone');
+const { IGRA_TEXT, igraUrl } = require('../igra');
 const { morningHead, eveningHead, dayLabel, dayUrl } = require('../morning');
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -229,6 +230,7 @@ const RUBRICS = [
         rows: numbered(items, dailyText),
         more: { label: 'Все вакансии', url: deps.siteUrl('vacancy') },
         tail: '🔔 Подпишись — вакансии с оплатой за смену каждый вечер',
+        igra: true,
         items,
         collection: () => 'Оплата за смену',
         cta: 'все вакансии на сайте',
@@ -275,6 +277,17 @@ const CHAT_LONG = 'Обсудить — в нашей WhatsApp-группе';
 const CHAT_SHORT = 'WhatsApp-группа';
 const CHAT_TINY = 'Чат';
 const STEPS = [{ note: true, chat: CHAT_LONG }, { chat: CHAT_LONG }, { chat: CHAT_SHORT }, { chat: CHAT_TINY }, {}];
+// В выпуске с акцией (igra, см. ../igra.js) ей уступают «Подпишись» и WhatsApp-группа: они есть и в
+// других выпусках. Не влезла и так — выпуск обычный.
+const IGRA_STEPS = [
+  { igra: true, chat: CHAT_LONG },
+  { igra: true, chat: CHAT_SHORT },
+  { igra: true, chat: CHAT_SHORT, noTail: true },
+  { igra: true, chat: CHAT_TINY, noTail: true },
+  { igra: true },
+  { igra: true, noTail: true },
+  ...STEPS,
+];
 
 // Текст для Threads и HTML для Telegram. В Telegram строки «подпишись» нет (его читают уже
 // вступившие), а ссылки — тегом: кириллический адрес Telegram сам не подсвечивает. Там каждое
@@ -290,6 +303,8 @@ function render(post, pretty = (url) => url, chat = '') {
   // lead — строка над заголовком: «☕ Утро на Шабашке · дата» у утреннего топа.
   const head = (n) => [...(post.lead ? [post.lead] : []), post.head(n), ''];
   const line = (title, what) => [title, what].filter(Boolean).join(' — ');
+  const igra = post.igra && url;
+  const steps = igra ? IGRA_STEPS : STEPS;
   const address = rows.length ? `📞 Номера и условия — ${pretty(dayUrl(url))}` : url && `${post.more.label} — ${pretty(url)}`;
 
   const text = (n, step) =>
@@ -300,11 +315,12 @@ function render(post, pretty = (url) => url, chat = '') {
       '',
       ...(url ? [address] : []),
       ...(chat && step.chat ? [`👥 ${step.chat}: ${pretty(chat)}`] : []),
-      post.tail,
+      ...(step.noTail ? [] : [post.tail]),
+      ...(step.igra ? [`${IGRA_TEXT}: ${igraUrl(url, 'threads')}`] : []),
     ].join('\n');
   const fit = () => {
     for (let n = size; n >= MIN_ITEMS; n -= 1) {
-      const found = STEPS.map((step) => text(n, step)).find((t) => weight(t) <= THREADS_LIMIT);
+      const found = steps.map((step) => text(n, step)).find((t) => weight(t) <= THREADS_LIMIT);
       if (found) return { n, text: found };
     }
     const n = Math.min(size, MIN_ITEMS);
@@ -321,6 +337,7 @@ function render(post, pretty = (url) => url, chat = '') {
     ...(rows.length ? rows.slice(0, n).map(telegramRow) : post.lines.slice(0, n).map(tg.esc)),
     ...(post.note ? [tg.esc(post.note)] : []),
     ...(url ? ['', `<a href="${tag(url, 'telegram')}">${tg.esc(pretty(url))}</a>`] : []),
+    ...(igra ? [`<a href="${igraUrl(url, 'telegram')}">${IGRA_TEXT}</a>`] : []),
   ].join('\n');
 
   return {
