@@ -24,7 +24,7 @@ export default function Igra() {
   const [seen, setSeen] = useState(readSeen);
   const lang = params.get('l') === 'ky' ? 'ky' : 'ru';
   const t = TEXTS[lang];
-  const device = deviceOf(navigator.userAgent);
+  const device = deviceOf(navigator.userAgent, window);
   const steps = hasSteps(device);
   const left = steps && seen > 0 ? t.left[seen - 1] : '';
 
@@ -133,6 +133,15 @@ export default function Igra() {
                     </a>
                     {step < 4 && <p className="igra-small igra-back">{t.stepsNote}</p>}
                     {(step === 2 || step === 3) && <p className="igra-small">{t.help}</p>}
+                    {/* Приложение могло выдать себя за обычный Chrome: выход в настоящий нужен и здесь. */}
+                    {device === 'android' && step < 4 && (
+                      <p className="igra-small igra-stuck">
+                        {t.chrome.stuck}{' '}
+                        <a href={inChrome(here)} onClick={() => trackPageview('/igra/chrome')}>
+                          {t.chrome.button}
+                        </a>
+                      </p>
+                    )}
                   </li>
                 );
               }

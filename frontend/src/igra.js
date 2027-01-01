@@ -30,11 +30,12 @@ export const STEPS = [
   { url: 'https://play.google.com/store/apps/details?id=com.sdvg.wordcatch', look: { site: 'Google Play', button: 'Установить', kind: 'green' } },
 ];
 
-// «; wv)» — браузер внутри любого приложения Android, Telegram подписывается отдельно.
-export function deviceOf(ua) {
+// «; wv)» — браузер внутри любого приложения Android. Telegram эту пометку стирает и называет себя обычным Chrome:
+// узнаём его по объекту, который он кладёт в каждую страницу.
+export function deviceOf(ua, win = {}) {
   if (/iPhone|iPad|iPod/i.test(ua)) return 'iphone';
   if (!/Android/i.test(ua)) return 'desktop';
-  return IN_APP_RE.test(ua) || /; wv\)|Telegram-Android/.test(ua) ? 'in-app' : 'android';
+  return IN_APP_RE.test(ua) || /; wv\)|Telegram-Android/.test(ua) || win.TelegramWebviewProxy ? 'in-app' : 'android';
 }
 
 // На iPhone игры нет, а внутри приложения Google человека не узнаёт: кнопки шагов там только путают.
@@ -55,6 +56,7 @@ export const TEXTS = {
       text: 'Откройте эту страницу в Chrome. Здесь Google вас не узнаёт, и вступить не получится. Там четыре коротких шага.',
       button: 'Открыть в Chrome',
       hint: 'Не открылось? Нажмите три точки вверху и выберите «Открыть в браузере».',
+      stuck: 'Google просит пароль или не пускает? Тогда откройте эту страницу в Chrome.',
     },
     iphone: {
       text: 'Игра пока только для Android. Если у знакомых Android и своё дело, перешлите им эту страницу.',
@@ -104,6 +106,7 @@ export const TEXTS = {
       text: 'Бул баракты Chrome’до ачыңыз. Бул жерде Google сизди тааныбайт, топко кошула албайсыз. Ал жакта төрт кыска кадам бар.',
       button: 'Chrome’до ачуу',
       hint: 'Ачылган жокпу? Жогорудагы үч чекитти басып, «Открыть в браузере» дегенди тандаңыз.',
+      stuck: 'Google сырсөз сурап жатабы же киргизбей жатабы? Анда бул баракты Chrome’до ачыңыз.',
     },
     iphone: {
       text: 'Оюн азырынча Android үчүн гана. Android телефону жана өз иши бар таанышыңыз болсо, ушул баракты жөнөтүңүз.',

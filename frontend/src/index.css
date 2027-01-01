@@ -4579,6 +4579,15 @@ label.admin-table-spam {
 .igra .igra-back {
   margin-bottom: 10px;
 }
+.igra .igra-stuck {
+  margin-top: 10px;
+}
+.igra-stuck a {
+  display: inline-block;
+  padding: 10px 0;
+  color: var(--red);
+  font-weight: 600;
+}
 /* Пройденные и будущие шаги — одной строкой: кнопка на странице всегда одна. */
 .igra-steps :is(.igra-done, .igra-later) h3 {
   margin: 0;

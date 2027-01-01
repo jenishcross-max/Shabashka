@@ -13,6 +13,11 @@ const VERSION = 'v1.0';
 // (см. publishContainer).
 const RETRY_CHECK_DELAY_MS = 5000;
 
+// «Объект не найден» на публикации: контейнер уже FINISHED, но публикация его ещё не видит. Поста при таком ответе
+// нет точно, поэтому тот же контейнер пробуем снова. Так 1 января 2027 не вышел утренний пост с картинкой.
+const NOT_SEEN_SUBCODE = 4279009;
+const NOT_SEEN_RETRIES = 3;
+
 // Meta просит подождать, прежде чем публиковать контейнер. Текстовый пост почти
 // всегда готов сразу, поэтому не спим фиксированные полминуты, а спрашиваем
 // статус. Картинке нужно чуть больше, видео — заметно больше: Meta его
@@ -123,12 +128,17 @@ async function waitReady(creationId, attempts) {
 
 // Повтор публикации мог бы выложить второй такой же пост, поэтому перед ним
 // сначала смотрим, не опубликовался ли контейнер с первого раза.
-async function publishContainer(creationId, onAnswer = () => {}) {
+async function publishContainer(creationId, onAnswer = () => {}, notSeen = NOT_SEEN_RETRIES) {
   try {
     const answer = await call('публикация', 'POST', `${USER_ID}/threads_publish`, { creation_id: creationId });
     onAnswer(answer);
     return answer.id;
   } catch (err) {
+    if (err.subcode === NOT_SEEN_SUBCODE && notSeen > 0) {
+      console.log(`[threads] контейнер ${creationId} ещё не виден публикации — жду`);
+      await sleep(RETRY_CHECK_DELAY_MS);
+      return publishContainer(creationId, onAnswer, notSeen - 1);
+    }
     if (!isRetryable(err)) throw err;
     console.log(`[threads] публикация не прошла (${err.message}) — проверяю контейнер`);
     await sleep(RETRY_CHECK_DELAY_MS);

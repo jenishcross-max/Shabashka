@@ -30,6 +30,23 @@ test('узнаёт, где открыли: приложение на Android, Ch
   assert.equal(deviceOf(UA.windows), 'desktop');
 });
 
+// Владелец, 1 января 2027: «люди из Телеграма заходят с браузера Телеграма и не могут зарегистрироваться». Бот в
+// Telegram подписывается, а браузер для ссылок из чатов выдаёт себя за обычный Chrome (BotWebViewContainer.java в
+// исходниках Telegram): выдаёт его только объект, который он кладёт в страницу.
+test('браузер внутри Telegram узнаём, хотя он называет себя обычным Chrome', () => {
+  assert.equal(deviceOf(UA.chrome, { TelegramWebviewProxy: {} }), 'in-app');
+  assert.equal(deviceOf(UA.chrome, {}), 'android');
+  assert.equal(deviceOf(UA.iphone, { TelegramWebviewProxy: {} }), 'iphone', 'на iPhone игры нет, где бы ни открыли');
+  const page = readFileSync(new URL('../src/pages/Igra.jsx', import.meta.url), 'utf8');
+  assert.match(page, /deviceOf\(navigator\.userAgent, window\)/);
+});
+
+test('приложение не узнали — под шагами на Android всё равно есть «Открыть в Chrome»', () => {
+  const page = readFileSync(new URL('../src/pages/Igra.jsx', import.meta.url), 'utf8');
+  assert.match(page, /device === 'android' && step < 4 && \(/);
+  assert.match(TEXTS.ru.chrome.stuck, /Google/);
+});
+
 test('из Threads и Instagram ссылка открывается в Chrome, а без Chrome — как обычная', () => {
   const link = inChrome('https://groups.google.com/g/bookblast-testers');
   assert.match(link, /^intent:\/\/groups\.google\.com\/g\/bookblast-testers#Intent;scheme=https;package=com\.android\.chrome;/);

@@ -204,6 +204,36 @@ test('свежий контейнер не трогаем до паузы опр
   ]);
 });
 
+// 1 января 2027 в 10:00 пост с картинкой про игру не вышел: контейнер был FINISHED, а публикация ответила «объект не
+// найден» (24/4279009). Поста при таком ответе нет, контейнер просто ещё не виден, и через несколько секунд он проходит.
+const notFound = { status: 400, body: { error: { message: 'Media Not Found', code: 24, error_subcode: 4279009 } } };
+const lateContainer = (misses, seen) => (p, params) => {
+  if (p.endsWith('/111/threads')) {
+    seen.created += 1;
+    return { body: { id: 'late' } };
+  }
+  if (p.endsWith('/late')) return { body: { status: 'FINISHED' } };
+  if (p.endsWith('/threads_publish')) {
+    seen.published.push(params.creation_id);
+    return seen.published.length <= misses ? notFound : { body: { id: 'post-late' } };
+  }
+  return {};
+};
+
+test('Threads ещё не видит готовый контейнер — ждём и публикуем его же', async () => {
+  const seen = { created: 0, published: [] };
+  respond = lateContainer(2, seen);
+  assert.equal(await threads.publishImage('https://x.test/i.jpg', 'игра'), 'post-late');
+  assert.deepEqual(seen, { created: 1, published: ['late', 'late', 'late'] });
+});
+
+test('Threads так и не увидел контейнер — ошибка наверх, без бесконечных повторов', async () => {
+  const seen = { created: 0, published: [] };
+  respond = lateContainer(99, seen);
+  await assert.rejects(threads.publishImage('https://x.test/i.jpg', 'игра'), /4279009/);
+  assert.equal(seen.published.length, 4);
+});
+
 // Свои продукты (см. telegram/products.js) выходят каруселью: каждое фото —
 // свой контейнер с is_carousel_item, потом общий со списком детей.
 test('карусель в Threads и в Instagram: дети с пометкой, потом общий контейнер', async () => {
