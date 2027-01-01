@@ -2,7 +2,7 @@ const categoriesRepo = require('../categoriesRepo');
 const KNOWN_CITIES = require('../cities');
 const { abroadWork } = require('../abroad');
 const spam = require('../spam');
-const { isSeekerListing } = require('../seekers');
+const { isSeekerListing, offersSelf } = require('../seekers');
 const { fixWorkers } = require('./workerWords');
 const { forStudents, refused, invites } = require('../students');
 const { normalizePhone, hasPhone, phoneFrom } = require('../phone');
@@ -1015,6 +1015,29 @@ function studentsAsSaid(listings, text) {
   return listings.map((l) => (l.for_students ? { ...l, for_students: false } : l));
 }
 
+// Кто кого ищет, решает само сообщение, а не пересказ: 1 января 2027 «эртенкиге жумуш керек 3
+// балабыз» (нужна работа, нас трое) модель вернула заказом «Нужны 3 парня на завтра», и человеку
+// стали звонить. Работника в сообщении не зовут, а человек говорит о себе — заказа или вакансии из
+// него не выйдет: пост из группы не берём, присланное админом — «Ищу работу» словами автора.
+function seekersAsSaid(listings, text, background) {
+  if (!offersSelf(text)) return listings;
+  return listings.map((l) => {
+    if (!l.is_listing || l.listing_type === 'board') return l;
+    console.log(`[extract] «${l.title}» — а человек сам ищет работу`);
+    if (background) return { ...l, is_listing: false, note: 'человек сам ищет работу' };
+    const said = text.replace(/\+?\d[\d\s()-]{7,}\d/g, ' ').replace(/\s+/g, ' ').trim();
+    return {
+      ...l,
+      listing_type: 'board',
+      ad_kind: 'job_search',
+      ad_category: 'other',
+      for_students: false,
+      title: 'Ищу работу',
+      description: said,
+    };
+  });
+}
+
 // trusted — админ сам сказал «это не спам» (кнопка в /spam): проверку по
 // словам на сетевое тогда не повторяем, иначе она отсеяла бы пост второй раз.
 // Оформление на чужие документы проверяется всё равно — оно запрещено и за
@@ -1028,8 +1051,12 @@ async function fromText(text, { ad = false, background = false, trusted = false 
   for (const maxTokens of TEXT_STEPS) {
     try {
       const listings = await ask(task, ad ? AD_SUFFIX : undefined, { maxTokens, kind, foreign: ad });
-      return studentsAsSaid(settlePhones(listings, text, { foreign: ad }), text)
-        .map((l) => ({ ...l, title: fixWorkers(l.title, text), description: fixWorkers(l.description, text) }))
+      const settled = studentsAsSaid(settlePhones(listings, text, { foreign: ad }), text).map((l) => ({
+        ...l,
+        title: fixWorkers(l.title, text),
+        description: fixWorkers(l.description, text),
+      }));
+      return (ad ? settled : seekersAsSaid(settled, text, background))
         .map((l) => screen(l, { ad: ad || trusted, seekers: !ad }));
     } catch (err) {
       // Подвинуться можно только местом, зарезервированным под ответ.

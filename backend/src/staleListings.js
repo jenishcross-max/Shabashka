@@ -15,6 +15,7 @@
 const db = require('./db');
 const { invalidate } = require('./cache');
 const spamSweep = require('./spamSweep');
+const { seeksWork } = require('./seekers');
 const { titleKey } = require('./telegram/imports');
 const feedStats = require('./telegram/feedStats');
 
@@ -182,6 +183,41 @@ async function closeCopies(table, link) {
   return done.rowCount || 0;
 }
 
+// «Жумуш керек, 3 балабыз» 1 января 2027 вышло заказом «Нужны 3 парня на завтра»: человек сам искал
+// работу, а ему звонили. Новое такое не выходит (см. seekers.js), а вышедшее раньше сверяем с самим
+// сообщением — один раз: админ мог открыть карточку снова. Реклама и закреплённое — не отсюда.
+const SEEKERS_KEY = 'seekers.sweep';
+const SEEKERS_RULES = '1'; // поправили слова в seekers.js — поднимите, и проход повторится
+
+async function closeSeekers() {
+  if ((await feedStats.getSetting(SEEKERS_KEY)) === SEEKERS_RULES) return 0;
+  const found = {};
+  for (const [table, link] of TABLES) {
+    const { rows } = await db.query(
+      `SELECT c.id, array_agg(il.raw_text) AS texts FROM ${table} c
+         JOIN imported_listings il ON il.${link} = c.id
+        WHERE c.status = 'open' AND c.is_imported AND c.pinned = 0
+        GROUP BY c.id
+       HAVING NOT bool_or(il.is_ad)
+        ORDER BY c.id DESC`
+    );
+    // Пачка или повтор: хоть одно сообщение зовёт работника — карточка честная.
+    found[table] = rows.filter((row) => row.texts.every(seeksWork)).map((row) => row.id);
+  }
+  for (const [table] of TABLES) {
+    await db.query(`UPDATE ${table} SET status = 'closed' WHERE id = ANY($1::int[])`, [found[table]]);
+  }
+  await feedStats.setSetting(SEEKERS_KEY, SEEKERS_RULES);
+  const closed = found.vacancies.length + found.orders.length;
+  if (!closed) return 0;
+  invalidate('home:');
+  console.log(`[свежесть] закрыл просьбы о работе, вышедшие вакансиями и заказами: ${closed}`);
+  await onClosed({ vacancy: found.vacancies, order: found.orders }).catch((err) =>
+    console.error('[свежесть] посты закрытых не поправить:', err.message)
+  );
+  return closed;
+}
+
 // Сразу при старте и раз в час. Ночью сервис спит (см. keepalive.js) — значит,
 // проход просто случится утром.
 function start() {
@@ -189,6 +225,7 @@ function start() {
     for (const [name, step] of [
       ['свежесть', closeStale],
       ['убранные группы', closeRemoved],
+      ['ищут работу', closeSeekers],
       ['копии', closeRepeats],
       ['фильтр', spamSweep.auto],
     ]) {
@@ -199,4 +236,4 @@ function start() {
   setInterval(run, EVERY_MS).unref();
 }
 
-module.exports = { closeStale, closeRepeats, closeRemoved, closedOnSite, start, setOnClosed, VACANCY_DAYS, ORDER_DAYS };
+module.exports = { closeStale, closeRepeats, closeRemoved, closeSeekers, closedOnSite, start, setOnClosed, VACANCY_DAYS, ORDER_DAYS };

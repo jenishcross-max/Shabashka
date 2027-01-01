@@ -118,7 +118,7 @@ test('соискатель — в «Объявления», а не в вака�
     phone: '0700111222',
   };
   reply = [SEEKER, PLUMBER];
-  const [seeker, plumber] = await extract.fromText('пачка из группы: Жумуш керек, студенттерге болот');
+  const [seeker, plumber] = await extract.fromText('Жумуш керек 1 балага 0700111222\nСантехник керек, смеситель 0700111222');
   assert.equal(seeker.is_listing, true);
   assert.equal(seeker.listing_type, 'board');
   assert.equal(seeker.ad_kind, 'job_search');
@@ -128,6 +128,37 @@ test('соискатель — в «Объявления», а не в вака�
   reply = [SEEKER];
   const [ad] = await extract.fromText('/ad', { ad: true });
   assert.equal(ad.listing_type, 'vacancy', 'за рекламу заплачено — тип, как решила модель');
+});
+
+// 1 января 2027: «эртенкиге жумуш керек 3 балабыз» модель пересказала заказом «Нужны 3 парня на
+// завтра», и в пересказе просьбы уже не видно. Решает само сообщение.
+test('модель перевернула просьбу о работе в заказ — из группы не выходит, у админа — «Ищу работу»', async () => {
+  const TURNED = { is_listing: true, listing_type: 'order', title: 'Нужны 3 парня на завтра', description: 'Нужны 3 парня на завтра', phone: '0700111222' };
+  const said = 'Ассалам аллейкум эртенкиге жумуш керек 3 балабыз номер 0700111222';
+  reply = [TURNED];
+  const [group] = await extract.fromText(said, { background: true });
+  assert.equal(group.is_listing, false);
+  assert.equal(group.note, 'человек сам ищет работу');
+
+  reply = [TURNED];
+  const [admin] = await extract.fromText(said);
+  assert.equal(admin.is_listing, true);
+  assert.equal(admin.listing_type, 'board');
+  assert.equal(admin.ad_kind, 'job_search');
+  assert.equal(admin.title, 'Ищу работу');
+  assert.match(admin.description, /жумуш керек 3 балабыз/);
+  assert.doesNotMatch(admin.description, /Нужны/);
+  assert.doesNotMatch(admin.description, /0700/, 'номер — в своём поле');
+
+  // Слов «нужна работа» нет, но человек говорит о себе, а работника не зовёт.
+  reply = [TURNED];
+  const [self] = await extract.fromText('Биз 3 балабыз, грузга чыгабыз 0700111222', { background: true });
+  assert.equal(self.is_listing, false);
+
+  reply = [TURNED];
+  const [real] = await extract.fromText('Эртенкиге 3 бала керек 0700111222', { background: true });
+  assert.equal(real.listing_type, 'order');
+  assert.equal(real.title, 'Нужны 3 парня на завтра');
 });
 
 test('«false» строкой — тоже «не объявление»', async () => {

@@ -72,7 +72,7 @@ const CUT_REASONS = [
   ['grp.no.recruit', 'вербовка'],
   ['grp.no.appliances', 'серия про бытовую технику'],
   ['grp.no.abroad', 'заграница'],
-  ['grp.no.seeker', 'ищут работу сами, пока норма выбрана'],
+  ['grp.no.seeker', 'ищут работу сами'],
   ['grp.no.service', 'услуги: их подают сами мастера'],
   ['grp.blocked', 'номер в чёрном списке'],
   ['grp.dup', 'повторы'],

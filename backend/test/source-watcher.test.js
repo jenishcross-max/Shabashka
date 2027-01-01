@@ -349,28 +349,46 @@ test('ждущий нормы пост живёт 18 ч, а что не дожд
   assert.equal(inboxRows.size, 0);
 });
 
-test('пока норма выбрана, ищущих работу к модели не пускаем; отпустило — снова разбираем', async (t) => {
+// 1 января 2027: «жумуш керек 3 балабыз» вышло заказом «Нужны 3 парня», и человеку звонили. Просьбу о
+// работе узнаём словами и к модели не пускаем никогда, а не только когда норма выбрана.
+test('ищущих работу к модели не пускаем', async () => {
+  const before = parsed.length;
+  const out = ingested.length;
+  const seekers = stats.counters['grp.no.seeker'] || 0;
+  answer = () => [{ is_listing: true, listing_type: 'order', title: 'Нужны 3 парня на завтра', phone: '+996700212121' }];
+  await post('Ассалам аллейкум эртенкиге жумуш керек 3 балабыз номер 700212121');
+  await post('Ищу работу водителем, есть права B, C. 0700 222 222');
+  await wait(20);
+  assert.equal(parsed.length, before, 'к модели не пошли');
+  assert.equal(ingested.length, out, 'и не вышли');
+  assert.equal(stats.counters['grp.no.seeker'], seekers + 2);
+
+  answer = () => [{ is_listing: true, listing_type: 'order', title: 'Нужны 3 парня на монтаж', phone: '+996700202020' }];
+  await post('Жумуш бар 3-бала керек монтаж. 0700 202 020');
+  await wait(20);
+  assert.equal(parsed.length, before + 1, 'работодатель разобран');
+  assert.equal(ingested.length, out + 1);
+});
+
+test('пока норма выбрана, не ждёт и тот, в ком есть хоть намёк на поиск работы', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 6 * 24 * 3600 * 1000 });
   inboxRows.clear();
   answer = () => {
     throw limitError(Date.now() + 3 * 3600 * 1000);
   };
-  await post('Нужен электрик в магазин, Джал. 0700 202 020');
+  await post('Нужен электрик в магазин, Джал. 0700 303 030');
   await tick();
   const before = parsed.length;
   const seekers = stats.counters['grp.no.seeker'] || 0;
-  await post('Ищу работу грузчиком, мне 25 лет. 0700 212 121');
+  await post('Ищу работу, если есть кому нужен повар. Нужен график 2/2. 0700 313 131');
   await tick();
-  assert.equal(parsed.length, before, 'ищущий к модели не пошёл');
+  assert.equal(parsed.length, before, 'к модели не пошёл');
   assert.equal(stats.counters['grp.no.seeker'], seekers + 1);
 
-  answer = () => [{ is_listing: true, listing_type: 'order', title: 'Электрик', phone: '+996700202020' }];
+  answer = () => [{ is_listing: true, listing_type: 'order', title: 'Электрик', phone: '+996700303030' }];
   t.mock.timers.tick(3 * 3600 * 1000 + 20 * 1000);
   await tick();
-  answer = () => [{ is_listing: true, listing_type: 'board', title: 'Ищу работу', phone: '+996700222222' }];
-  await post('Ищу работу водителем, есть права B, C. 0700 222 222');
-  await tick();
-  assert.equal(parsed.length, before + 2, 'электрик разобран, ищущий — тоже: норма снова есть');
+  assert.equal(parsed.length, before + 1, 'норма снова есть — электрик разобран');
 });
 
 test('пост уже выходил на неделе — публикуем по прежнему разбору, без модели', async () => {

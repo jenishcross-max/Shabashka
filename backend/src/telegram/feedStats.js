@@ -47,6 +47,7 @@ function reasonOf(listing) {
   if (/сетев|должност|професси/.test(note)) return 'mlm';
   if (/чужи\S* документ|доверенност|подставн/.test(note)) return 'drop';
   if (/вербовк/.test(note)) return 'recruit';
+  if (/сам ищет работу/.test(note)) return 'seeker';
   if (listing.abroad || /за\s*границ|за\s*рубеж/.test(note)) return 'abroad';
   return 'other';
 }

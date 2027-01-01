@@ -54,4 +54,128 @@ function isSeekerListing({ title, description } = {}) {
   return SEEKER.some((re) => re.test(head) || re.test(body));
 }
 
-module.exports = { isSeekerListing };
+// Само сообщение из чата, до модели. 1 января 2027 «эртенкиге жумуш керек 3 балабыз» (нужна работа,
+// нас трое) модель пересказала как «Нужны 3 парня на завтра», и проверка выше, которая видит только
+// пересказ, пропустила: заказ вышел с номером человека, и ему звонили. Здесь читаем слова по
+// порядку: КОМУ что нужно, решает слово перед «керек», а не само «керек».
+const WORK = /^(?:жум[уы][шж](?:тар)?|иш|п[оа]др[оа]б[оа]тк[аиу]|шабашк[аиу]|работ[аыу])$/u;
+const KEREK = /^(?:керек|керег|керекк|крк|кк)$/u;
+// Между «жумуш» и «керек»: когда, сколько, кому.
+const FILLER =
+  /^(?:срочно?|тез|эле|абдан|аябай|да|дагы|бугун\p{L}*|эртен\p{L}*|азыр\p{L}*|кечинде|кечке|чейин|л[юи]бой|любая|кунумдук|туруктуу|жакшы|мага|бизге|озумо|балага|балдарга|кызга|кыздарга|адамга|кишиге|\d+)$/u;
+// То же между «ищу» или «нужна» и «работа»: «ищу срочно любую работу». Другое слово — уже кого ищут:
+// «ищем девушек работа в офисе», «нужен парень работа лёгкая».
+const LINK =
+  /^(?:\p{L}+(?:ая|ую)|нибудь|срочно|очень|мне|нам|себе|на|сегодня|завтра|сейчас|ночь|вечер|день|выходные|в|бишкеке?|оше?)$/u;
+const TO = /^(?:на|для|в)$/u; // «нужны на работу»
+const OPEN = /^(?:п[оа]др[оа]б[оа]тка|шабашка|работа|жумуш)$/u;
+const IF = /^бол(?:со|гон)/u; // «болсо» — «если»
+const THOSE = /^де(?:ген|п)/u; // «жумуш керек дегендер» — зовут таких людей
+const SEEK_RU = /^(?:ищу|ищю|ишу|ищем|ишем|ущу|ущю|исчу|ишшю|ишю)$/u;
+// «3 балабыз», «2 адамбыз», «студентмин», «жашым 20да» — человек говорит о себе.
+const SELF = /^(?:бала|балдар|кыз|адам|киши|жигит|студент|грузчик|уста|мастер|водитель|сварщик)(?:б[ыу]з|м[ыиу]н)$|^(?:жашым|барбыз)$/u;
+const CALLS =
+  /^(?:требу[ею]тся|набира[ею]м|принима[ею]м|приглаша[ею]м|вакансия|ищете|ищите|ищешь|ищут|ищет|алабыз|чакырабыз|кабыл|талап)$/u;
+const DO = /^(?:кыл|иште|жаса)\p{L}*(?:м|б[ыи]з)$/u; // «любой жумуш кылабыз»
+const CREW = /^(?:бала|балдар|бригада|биргада)$/u; // «2 бала бар» — есть кому работать
+
+// Точку между фразами сохраняем: «Жумуш керек. Болсо чалгыла» — просьба, «Жумуш керек болсо,
+// чалгыла» — приглашение.
+const wordsOf = (text) =>
+  flat(
+    String(text || '')
+      .replace(/(\d)(?=\p{L})/gu, '$1 ') // «3балабыз»
+      .replace(/[.,;:!…()\n]+/g, ' точкаа ')
+      .replace(/\?/g, ' ? ')
+  )
+    .replace(/точкаа/g, '.')
+    .split(' ')
+    .filter(Boolean);
+
+function read(text) {
+  const w = wordsOf(text);
+  const at = (i) => w[i] || '';
+  const near = (from, to, re) => w.slice(Math.max(0, from), Math.max(0, to)).some((x) => re.test(x));
+  const until = (i, n) => {
+    const next = w.slice(i + 1, i + 1 + n);
+    const stop = next.findIndex((x) => x === '.' || x === '?');
+    return stop === -1 ? next : next.slice(0, stop);
+  };
+  // «Жумуш» перед словом i — рядом или через «срочно», «2 балага».
+  const workBefore = (i) => {
+    let p = i - 1;
+    while (p >= 0 && FILLER.test(w[p])) p -= 1;
+    return WORK.test(at(p));
+  };
+  // «Работа» после слова i — и то же самое наоборот: «работу ищу», «работа нужна срочно».
+  const workAfter = (i) => {
+    const next = until(i, 4);
+    const k = next.findIndex((x) => WORK.test(x));
+    if (k !== -1) return next.slice(0, k).every((x) => LINK.test(x)) && !TO.test(next[k - 1] || '') && !/^(?:\?|с|любящ\p{L}*)$/u.test(at(i + k + 2));
+    return WORK.test(at(i - 1)) && (!next.length || LINK.test(next[0]));
+  };
+  let asks = false; // просит работу
+  let offers = false; // предлагает себя
+  let hires = false; // зовёт работника — или непонятно кого
+  for (let i = 0; i < w.length; i++) {
+    if (KEREK.test(at(i))) {
+      let p = i - 1;
+      while (p >= 0 && FILLER.test(w[p])) p -= 1;
+      let n = i + 1;
+      while (n < w.length && FILLER.test(w[n])) n += 1;
+      const work = WORK.test(at(p)) || ((p < 0 || w[p] === '.') && WORK.test(at(n)) && !/[гк][ае]н$/u.test(at(n + 1)));
+      if (!work) {
+        // «Грузчик керек болсо чалгыла» — предлагает себя.
+        if (IF.test(at(i + 1))) offers = true;
+        else hires = true;
+      } else if (IF.test(at(i + 1)) || THOSE.test(at(i + 1)) || at(i + 1) === '?' || near(p - 3, p, /^ким/u)) hires = true;
+      else asks = true;
+    } else if (/^изде(?:йм|йб[иу]з|п)$/u.test(at(i))) {
+      if (workBefore(i) && !/^(?:жатса|журсо|жаткан|журго|жатасы)/u.test(at(i + 1))) asks = true;
+      else hires = true;
+    } else if (/^изде(?:ген|се)/u.test(at(i)) || CALLS.test(at(i))) {
+      hires = true;
+    } else if (SEEK_RU.test(at(i))) {
+      if (workAfter(i)) asks = true;
+      else hires = true;
+    } else if (/^нуж(?:на|но|ен|ны)$/u.test(at(i))) {
+      // Пишут и «нужно работа», и «нужен работу»; «нужны на работу» — уже работодатель.
+      if (workAfter(i)) asks = true;
+      else if (/^(?:если|кому)$/u.test(at(i - 1))) offers = true;
+      else hires = true;
+    } else if (/^бар(?:бы|ма)$/u.test(at(i)) || (at(i) === 'бар' && /^(?:бы|ма|болсо|беле|бекен)$/u.test(at(i + 1)))) {
+      if (workBefore(i)) asks = true;
+      else hires = true;
+    } else if (at(i) === 'бар' && WORK.test(at(i - 1))) {
+      hires = true;
+    } else if (WORK.test(at(i)) && IF.test(at(i + 1))) {
+      asks = true; // «жумуш болсо айткыла»
+    } else if (at(i) === 'есть' && (OPEN.test(at(i - 1)) || near(i + 1, i + 3, OPEN))) {
+      if (near(i + 1, i + 4, /^\?$/u)) asks = true;
+      // «Нужно работа, есть права» — «есть» здесь не про работу.
+      else if (!near(i - 4, i - 1, /^(?:нуж(?:на|но|ен)|ищу|ищем)$/u)) hires = true;
+    } else if ((at(i) === 'бар' && CREW.test(at(i - 1))) || (/^жумуш(?:ту)?$/u.test(at(i)) && DO.test(at(i + 1)) && !THOSE.test(at(i + 2)))) {
+      offers = true;
+    } else if (/^иште(?:йм|йбиз)$/u.test(at(i)) && (/^(?:жумушка|бала)$/u.test(at(i - 1)) || /^л[юи]бой$/u.test(at(i + 1))) && !THOSE.test(at(i + 1))) {
+      offers = true; // «жумушка иштейбиз» — а «кафе 24/7 иштейбиз» не о себе
+    } else if (SELF.test(at(i)) || (at(i) === 'нас' && /^(?:\d+|дво[ей]|трое|четверо|пятеро)$/u.test(at(i + 1)))) {
+      offers = true;
+    }
+  }
+  return { asks, offers, hires };
+}
+
+// Человек просит работу, и работника в сообщении не зовут.
+function seeksWork(text) {
+  const { asks, hires } = read(text);
+  return asks && !hires;
+}
+
+// То же — или хотя бы говорит о себе («3 балабыз грузга чыгабыз»). Слабее: «2 кызбыз, квартира
+// издейбиз» — тоже о себе, поэтому смотрим так только на то, что модель назвала заказом или вакансией.
+function offersSelf(text) {
+  const { asks, offers, hires } = read(text);
+  return (asks || offers) && !hires;
+}
+
+module.exports = { isSeekerListing, seeksWork, offersSelf };

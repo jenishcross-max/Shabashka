@@ -33,6 +33,7 @@ const rejected = require('./rejected');
 const groupInbox = require('./groupInbox');
 const adGroups = require('./adGroups');
 const { isSeeker } = require('./groupSeekers');
+const { seeksWork } = require('../seekers');
 const { isHiring } = require('./hiring');
 const { settlePhones } = require('./listingPhones');
 const spam = require('../spam');
@@ -339,11 +340,11 @@ async function handleMessage(message, { extra = false } = {}) {
     return;
   }
 
-  // Пока суточная норма выбрана, ищущий работу («ищу работу, 0700…») к модели
-  // не идёт: место в очереди — вакансиям и заказам. В обычное время такие посты
-  // разбираются, как раньше, и выходят в «Объявления» (аудит 10.12, п.5).
-  if (limited() && isSeeker(text)) {
-    console.log('[источник] норма выбрана, а это ищущий работу — не разбираю');
+  // Ищущий работу («жумуш керек, 3 балабыз») к модели не идёт: 1 января 2027 она пересказала такое
+  // заказом «Нужны 3 парня на завтра», и человеку стали звонить (см. seekers.js). Пока суточная норма
+  // выбрана, хватает и слабого признака: место в очереди — вакансиям и заказам (аудит 10.12, п.5).
+  if (seeksWork(text) || (limited() && isSeeker(text))) {
+    console.log('[источник] человек сам ищет работу — не разбираю');
     feedStats.bump('grp.no.seeker');
     return;
   }

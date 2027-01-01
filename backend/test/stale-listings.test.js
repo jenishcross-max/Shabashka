@@ -200,3 +200,34 @@ test('объявления из убранных групп закрываютс
   for (const id of [both, good, channel, unknown, paid, pinned]) assert.equal(await status(id), 'open', `#${id}`);
   assert.equal(await stale.closeRemoved(), 0);
 });
+
+// 1 января 2027: «жумуш керек» вышло заказом с номером человека, который сам ищет работу. Вышедшее
+// раньше сверяем с самим сообщением (seekers.js).
+test('вакансии и заказы, вышедшие из просьбы о работе, закрываются', async () => {
+  const from = async (raw, { isAd = false, ...opts } = {}) => {
+    const id = await vacancy('Подработка', '+996700400001', opts);
+    await db.query(
+      `INSERT INTO imported_listings (source, raw_text, status, vacancy_id, is_ad) VALUES ('channel', $2, 'published', $1, $3)`,
+      [id, raw, isAd]
+    );
+    return id;
+  };
+  const turned = await from('Эртенкиге жумуш керек 3 балабыз 0700400001');
+  const real = await from('Эртенкиге 3 бала керек 0700400002');
+  const paid = await from('Ищу работу поваром 0700400003', { isAd: true });
+  const pinned = await from('Ищу работу поваром 0700400004', { pinned: 1 });
+  const site = await vacancy('Ищу работу', '+996700400005', { imported: false });
+  let told = null;
+  stale.setOnClosed(async (closed) => {
+    told = closed;
+  });
+  assert.equal(await stale.closeSeekers(), 1);
+  stale.setOnClosed(null);
+  assert.deepEqual(told.vacancy, [turned], 'пост в группе станет «Набор закрыт»');
+  assert.equal(await status(turned), 'closed');
+  for (const id of [real, paid, pinned, site]) assert.equal(await status(id), 'open', `#${id}`);
+
+  // Админ открыл снова — второй раз не закрываем.
+  await db.query(`UPDATE vacancies SET status = 'open' WHERE id = $1`, [turned]);
+  assert.equal(await stale.closeSeekers(), 0);
+});
